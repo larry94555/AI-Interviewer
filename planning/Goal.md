@@ -32,7 +32,8 @@ Ideally there is no limit on the form the content takes. To start, it is fine to
 ### How mastery is evaluated
 
 - Mastery is evaluated **solely by asking questions** and judging how well the answers match the content being asked about.
-- The interviewer first works out the set of **topics** in the content, then chooses questions that cover as many of them as the time allows.
+- The interviewer first works out the set of **topics** in the content, organized from high level categories down to details, then chooses questions that cover as many of them as the time allows.
+- The interview is **breadth first**. It checks the high level categories before going deeper into any one of them, and moves on to details only once the core of the content has been examined.
 
 ## Scores
 
@@ -41,6 +42,12 @@ Each interview produces two scores, both on a scale from **0.00 to 100.00**.
 ### Mastery Score
 
 The estimated percentage of the content the person has mastered, based on the quality of their answers to the topics that were asked about.
+
+The score follows the breadth first structure of the interview:
+
+- The high level categories carry the most weight. The less a person has mastered them, the lower the score, whatever they know about details.
+- Core information is easier to master than detailed information, so the score should rise quickly at first, as the person shows mastery of the core categories.
+- As the person masters more of the breadth of the content, each further gain comes from finer detail, so the score gets harder to increase the closer it gets to 100.00.
 
 ### Accuracy Score
 
@@ -54,6 +61,11 @@ The ends of the scale are defined as:
 
 - **100.00**: complete coverage. Every topic in the content was examined, so the Mastery Score reflects the whole content.
 - **0.00**: no coverage. No topic was examined, so the Mastery Score is no better than a random guess.
+
+## Transcript and review
+
+- Every interview produces a **transcript** of the full conversation between the AI and the user, together with the scores.
+- The transcript can be reviewed to evaluate **how well the AI interviewer is doing**: whether its questions were fair and relevant, whether it covered the right topics, and whether its judgments of the answers and its scores were sound.
 
 ## Time
 
@@ -78,7 +90,7 @@ The goal looks achievable. These are the points to settle during the state of th
 
 1. **Using the Claude subscription from a local app.** Confirm the supported way to drive Claude with a subscription from a local program (for example through Claude Code or the Claude Agent SDK) and that the terms allow this kind of personal use.
 2. **Voice.** Choose speech to text and text to speech options that run locally or cheaply and sound natural, and decide how much latency is acceptable between an answer and the next question.
-3. **Topic extraction.** Define what a "topic" is for each kind of content, and whether topics are weighted (a core idea should count more than a detail).
+3. **Topic extraction.** Define what a "topic" is for each kind of content, and how to build the hierarchy from high level categories down to details that the breadth first interview and the weighting of the Mastery Score rely on.
 4. **Scoring model.** Define exactly how answers become a Mastery Score and how coverage and time become an Accuracy Score, so the two scores are reproducible and the time estimate follows from them.
 5. **Large content.** Decide how to handle content too large to fit in one model context, such as a big repository or a long video.
-6. **Calibration.** Find a way to check the scores, for example by interviewing people (or simulated answerers) with known levels of mastery and comparing the results.
+6. **Calibration.** Find a way to check the scores, for example by interviewing people (or simulated answerers) with known levels of mastery and comparing the results, and by reviewing transcripts.
