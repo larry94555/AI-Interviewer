@@ -1,21 +1,21 @@
 # Proposal: How to build the AI Interviewer
 
-This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on.
+This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on. Revision 2 addresses the first review: the mastery model (5.1 to 5.4), the Accuracy definition (5.5), ground truth for calibration (6), grading inside the turn (5.7), and subscription only operation as an M0 gate (3.1).
 
 ## 1. Summary
 
-**The goal is achievable** as a single user app on a laptop, driven by Larry's own Claude subscription, with one important caveat on terms (section 3.1) and a few places where the goal as written needs a decision (section 8).
+**The goal looks achievable** as a single user app on a laptop, driven by Larry's own Claude subscription, subject to two feasibility gates checked first in milestone M0: that the terms permit this personal app on the subscription, and that the plan has the capacity for full interviews (section 3.1). A few places where the goal as written conflicts with itself need Larry's decision (section 8).
 
 Recommendations in one paragraph each:
 
-1. **Model access.** Use the **Claude Agent SDK (Python)** signed in with Larry's own Claude plan. Anthropic's current support article says the Agent SDK and `claude -p` "still draw from your subscription limits" when signed in with a plan [S2], and the terms forbid only offering Claude.ai login to *other* users or routing *their* requests through a plan [S1]. Put the model behind a small adapter so an API key can be swapped in if the terms change, which they already did once in 2026 [S2].
+1. **Model access.** Use the **Claude Agent SDK (Python)** signed in with Larry's own Claude plan, **subscription only**, as the Goal requires. Anthropic's current support article says the Agent SDK and `claude -p` "still draw from your subscription limits" when signed in with a plan [S2], and the terms forbid offering Claude.ai login to *other* users or routing *their* requests through a plan [S1]. That working sign in is not by itself proof the terms cover this app, so permitted use and plan capacity are **M0 gates**. A separately billed API key is not part of the plan; it would be a scope change only if Larry agrees.
 2. **Architecture.** A local Python server with a browser chat page on `localhost`. Keep the LLM in charge of *language* (building the topic tree, phrasing questions, grading answers) and keep plain code in charge of *decisions and numbers* (which topic to ask next, the scores, the time estimate). That split is what makes the scores reproducible and auditable.
-3. **Interview flow.** Keep the Goal's depth first default, but add a **breadth floor**: one quick question on every core (level 1) topic first, then adaptive depth first rounds. The topic for each round is chosen by expected reduction in Mastery Score uncertainty, with the Goal's random sampling kept as the baseline policy to compare against.
+3. **Interview flow.** Keep the Goal's depth first default, but add a **breadth floor**: one quick question on every core (level 1) topic first, then adaptive depth first rounds. The topic for each round is chosen by expected reduction in uncertainty, with the Goal's random sampling kept as the baseline policy. Depth first decisions use a fast **provisional grade** made in the same model call as the next question; the full grade follows in the background and corrects the policy if needed (5.7).
 4. **Grading.** Follow the pattern HackerRank's Chakra uses [S4]: a **separate grader** that rates each answer against explicit expectations ("knowledge claims") on a Met / Partially met / Not met / Not assessed scale, and that must quote the **verbatim words** in the transcript that justify each rating. Grade each answer several times and use agreement as a confidence signal [S7].
-5. **Scoring.** Keep the Goal's hierarchical weights unchanged. Estimate each topic's mastery with a **hierarchical Bayesian model** so that topics the interview never reached get an estimate from their parent and siblings, with wide uncertainty, instead of a silent zero or a silent omission.
-6. **Accuracy.** Define the Accuracy Score as the **probability that the Mastery Score is within ±5 points of the score full coverage would give**, rescaled so no coverage is 0.00 and full coverage is 100.00. The Goal's 10 sample consistency idea is kept as a baseline and compared against this (section 5.6). It has structural problems that I expect will make it lose.
+5. **Scoring.** Claims live at every level of the topic tree, not only the leaves. The Goal's equal share weights on their own do not deliver its breadth first behavior (a person clear on every core idea can score 0.00), so the proposal adds a **core share** α: half of each node's weight goes to its own core claims (5.2, worked through on the Goal's example). This changes the Goal's default and is Larry's call. Mastery is estimated with **one joint hierarchical model**, so evidence is counted once and topics the interview never reached get a prediction with wide uncertainty rather than a silent zero or credit for untested detail (5.3, 5.4).
+6. **Accuracy.** Define the Accuracy Score as the **probability that the Mastery Score is within ±5 points of the score full claim coverage would give**, and check on the harness that this probability is calibrated. Full coverage gives exactly 100.00; no coverage gives a small chance level rather than 0.00, which is the one departure from the Goal (5.5). The time estimate uses the same probability. The Goal's 10 sample consistency idea is kept as a baseline and compared against this (5.8); it has structural problems that I expect will make it lose.
 7. **Voice.** Local speech in and out: Silero VAD for turn detection, Whisper (whisper.cpp or faster-whisper) or Parakeet for speech to text, and Kokoro-82M for text to speech, streamed sentence by sentence [S9][S10]. Final choices depend on Larry's laptop (open issue 1).
-8. **Calibration.** Build an evaluation harness early with **simulated candidates of known mastery**, and compare every default against its alternative on that harness before trusting any score.
+8. **Calibration.** Build a minimal evaluation harness **in M0**, before the app: ground truth comes from **claim level profiles specified independently** (not from an LLM that read part of the content), tested first on simulated grades and then on controlled answers. Report bias per profile, including uneven ones, not just average error. Validate on real answers graded independently by Larry and on a fuller assessment (section 6).
 
 Complexity: **medium**. Roughly 10 components, 5 to 9 thousand lines of Python and TypeScript, about 8 to 12 weeks of part time work for one developer working with Claude Code (section 7). The hardest parts are not the plumbing but the measurement: getting grading that agrees with a human and an Accuracy Score that is actually calibrated.
 
@@ -44,13 +44,14 @@ What Anthropic's pages say today:
 - The Claude Code legal page: OAuth (subscription) sign in "is designed to support ordinary use of Claude Code and other native Anthropic applications". Developers "building products or services ... including those using the Agent SDK, should use API key authentication". Anthropic "does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users." Advertised plan limits "assume ordinary, individual usage of Claude Code and the Agent SDK." [S1]
 - The support article on Agent SDK usage (updated 7 October 2026): "when you're signed in with your Claude plan, the Claude Agent SDK and claude -p still draw from your subscription limits." On 15 June 2026 Anthropic "paused the previously-announced changes to Claude Agent SDK usage". Max, Ultra and Team plans now also include monthly API credits that cover the Agent SDK when run with an API key. [S2]
 
-**Conclusion.** Larry running his own tool, on his own laptop, signed in to his own plan through the Agent SDK (which runs the unmodified Claude Code binary) matches the "ordinary, individual usage" the terms describe. It would **not** be allowed to share the app with other people using Larry's sign in, or to add a "log in with Claude" feature for others. The Goal already puts hosting for others out of scope, so this fits.
+**Reading.** Larry running his own tool, on his own laptop, signed in to his own plan through the Agent SDK (which runs the unmodified Claude Code binary) appears to match the "ordinary, individual usage" the terms describe. It would **not** be allowed to share the app with other people using Larry's sign in, or to add a "log in with Claude" feature for others; the Goal already puts that out of scope.
 
-**Caveats.** The policy changed and then was paused within 2026, and the legal page reserves the right to enforce "without prior notice" [S1]. So:
+**But a working sign in does not establish permission.** The legal page steers developers "building products or services ... including those using the Agent SDK" to API keys, and it is not explicit about a custom personal app. The policy also changed and was then paused within 2026, and Anthropic reserves the right to enforce "without prior notice" [S1]. This is my reading of public pages, not legal advice. So subscription use is treated as a **feasibility gate**, not an assumption:
 
-- The app talks to the model only through one `ModelClient` interface, with two implementations: Agent SDK on the subscription (default) and the Anthropic API with a key (fallback). If Larry is on a Max plan, the included API credits [S2] make the fallback close to free.
+- **Gate 1, permitted use (M0).** Confirm that a personal, single user app built on the Agent SDK with Larry's own plan is permitted, by re-reading the terms at build time and, for certainty, asking Anthropic through the contact the legal page offers [S1]. If the answer is no or unclear, stop and decide with Larry before building further.
+- **Gate 2, plan capacity (M0).** Run a full topic build plus a full 30 minute interview (with repeated grading) on Larry's actual plan and record usage. If it does not fit in his plan's limits, the design must shrink (fewer grader runs, smaller contexts, cheaper models) or Larry decides on a plan change.
+- **Subscription only.** The Goal requires the subscription and no separately billed service, so the design has no API key path. A `ModelClient` interface keeps one, so adding an API key implementation later is small, but that would be an **optional scope change that needs Larry's agreement**, even though Max plans now include some API credits [S2].
 - The app never reads, stores or passes on Claude.ai credentials; sign in happens through Claude Code's own flow.
-- This is my reading of public pages, not legal advice. If Larry wants certainty, the legal page offers a sales contact for questions about permitted authentication [S1].
 
 **A useful side effect.** The Agent SDK gives Claude Code's file tools (Read, Grep, Glob) for free. That is exactly what exploring a large code repository needs when building the topic tree.
 
@@ -81,7 +82,7 @@ Feasible for text and code, partly feasible for video and slides.
 
 ### 3.4 Large content
 
-Feasible. The topic tree is built map reduce style: summarize each chunk (file, directory, chapter, transcript segment), then merge summaries upward into a hierarchy. Every leaf keeps **pointers to its source spans** (file and line range, page, timestamp). During the interview only the spans for the current topic are put in context, which keeps each turn small and fast. No vector database is needed at first because the pointers are explicit.
+Feasible. The topic tree is built map reduce style: summarize each chunk (file, directory, chapter, transcript segment), then merge summaries upward into a hierarchy. Every claim keeps **pointers to its source spans** (file and line range, page, timestamp). During the interview only the spans for the current topic are put in context, which keeps each turn small and fast. No vector database is needed at first because the pointers are explicit.
 
 ## 4. High level design
 
@@ -115,11 +116,11 @@ Feasible. The topic tree is built map reduce style: summarize each chunk (file, 
 | # | Component | LLM or code | Responsibility |
 |---|---|---|---|
 | 1 | **Ingest and normalize** | Code | Turn the input into the working form of section 3.3, in a content workspace. |
-| 2 | **Topic modeler** | LLM (strongest model, offline) | Build the topic tree: level 1 core ideas down to leaves. Each leaf holds 1 to 5 **knowledge claims** (short, checkable statements with source pointers) and a difficulty guess. Output is `topics.json`, which Larry can review and edit before interviewing. Built once per content and cached. |
-| 3 | **Question policy** | Code | Decide the next topic and depth (section 5.2). Deterministic given a seed, so a run can be replayed. |
-| 4 | **Interviewer** | LLM (fast model) | Phrase the next question about the chosen claims, in conversational style, using only the relevant source spans and the recent dialog. Ask one thing at a time. Never reveal the answer. Streams text. |
-| 5 | **Grader** | LLM (strong model, asynchronous) | After each answer, rate each targeted claim Met, Partially met, Not met or Not assessed, quoting the exact words that justify it. Run k = 3 times (more when they disagree); keep the majority and the agreement. Runs in the background so it never delays the next question. |
-| 6 | **Estimator** | Code | Hierarchical Bayesian update of topic mastery; Mastery Score, Accuracy Score, time to target (sections 5.3 to 5.5). Recomputes from stored grades, so scores are reproducible. |
+| 2 | **Topic modeler** | LLM (strongest model, offline) | Build the topic tree: level 1 core ideas down to details. Every node holds 1 to 5 **knowledge claims** (short, checkable statements with source pointers) and a difficulty guess (5.1). Output is `topics.json`, which Larry can review and edit before interviewing. Built once per content and cached. |
+| 3 | **Question policy** | Code | Decide the next node and its claims, and the next move for each possible grade (5.6). Deterministic given a seed, so a run can be replayed. |
+| 4 | **Interviewer** | LLM (fast model) | When an answer arrives, return a provisional grade of the targeted claims and the next question for the branch that grade selects, in one call (5.7). Conversational, one thing at a time, never reveals the answer. Streams text. |
+| 5 | **Grader** | LLM (strong model, asynchronous) | Final grade: rate each targeted claim Met, Partially met, Not met or Not assessed, quoting the exact words that justify it. Run k = 3 times (more when they disagree); keep the majority and the agreement. Runs in the background; only final grades enter the scores. |
+| 6 | **Estimator** | Code | Joint hierarchical model of node abilities; Mastery Score, Accuracy Score, time to target (5.2 to 5.5). Recomputes from stored final grades, so scores are reproducible. |
 | 7 | **Voice I/O** | Local models | VAD, STT, TTS, barge in (speaking stops TTS), adjustable pause tolerance. |
 | 8 | **Interview controller** | Code | Runs the loop and the clock; ends near the time budget or when the target accuracy is reached. |
 | 9 | **Storage and transcript** | Code | Per interview: `transcript.jsonl` (every turn with timestamps), `grades.jsonl` (all grader runs with evidence), `topics.json` snapshot, `scores.json`, model names and versions, prompts version, and a readable `report.md`. Audio is optional. |
@@ -129,7 +130,7 @@ Feasible. The topic tree is built map reduce style: summarize each chunk (file, 
 ### 4.2 Why this split
 
 - **Reproducibility.** The Goal asks that the scores be reproducible. LLM output is not deterministic, so the only variable LLM step in scoring is the grade of each claim, and every grade is stored with its evidence. Given the stored grades, the scores are a pure function and recompute exactly.
-- **Latency.** The fast path for each turn is only the interviewer call; grading happens in the background (section 7.2).
+- **Latency.** The fast path for each turn is one fast model call that both grades provisionally and asks the next question; the full grading happens in the background (5.7, 7.2).
 - **Auditability.** Every point of Mastery Score traces back to grades, and every grade traces to quoted words, which is what makes transcript review useful.
 - **Prompt injection.** Content is data. The interviewer and grader prompts put the content inside clearly marked blocks, the Agent SDK runs with no write or shell tools during the interview, and the topic modeler only gets read tools inside the content workspace [S6].
 
@@ -137,102 +138,158 @@ Feasible. The topic tree is built map reduce style: summarize each chunk (file, 
 
 - **Backend: Python 3.12, FastAPI, WebSocket.** Python because the Agent SDK has a Python package, and the voice and document libraries (faster-whisper, Kokoro, MarkItDown, Docling, Silero) are Python first.
 - **Frontend: a small TypeScript page** served by the backend and opened in the browser. A desktop wrapper (Tauri or Electron) is not needed for one user and can come later.
-- **Models (via the Agent SDK `model` option):** strongest available model (Opus 5.5) for the topic tree and grading; a fast model (Sonnet 5.5, or Haiku 5.5 if latency demands) for interviewer turns. Agent SDK streaming with `include_partial_messages=True` feeds TTS as text arrives [S13]. Structured outputs for topic and grade JSON.
+- **Models (via the Agent SDK `model` option):** strongest available model (Opus 5.5) for the topic tree and final grading; a fast model (Sonnet 5.5, or Haiku 5.5 if latency demands) for interviewer turns and provisional grades. Which models a plan allows, and how fast they use its limits, is part of Gate 2. Agent SDK streaming with `include_partial_messages=True` feeds TTS as text arrives [S13]. Structured outputs for topic and grade JSON.
 - **Persistent session.** Keep one long-lived Agent SDK session per role for the interview, so the Claude Code process start up cost is paid once, not per turn.
 
 ## 5. Interview and scoring design
 
 ### 5.1 Topics and claims
 
-A **topic** is a node of the tree; a **leaf** is a topic small enough that 1 to 3 questions can test it; a **claim** is one checkable statement in a leaf. Per kind of content:
+A **topic** is a node of the tree. A **claim** is one short, checkable statement with a source pointer and a difficulty guess (easy, medium, hard). **Every node has claims, not only the leaves**: a level 1 node holds the claims that state its core idea, a level 2 node the claims that state its own idea, and a leaf the specific details. A question always targets the claims of one node, so an answer is evidence about that node and nothing else directly. Per kind of content:
 
-- **Code:** level 1 is the system's main responsibilities or architecture parts; lower levels are modules, data flows, key design decisions, then specific behaviors, edge cases and reasons ("why does X retry before Y"). This is where AI written code is most revealing: the claims about *why* and *what happens when* are the ones a person who only skimmed the code cannot answer.
+- **Code:** level 1 is the system's main responsibilities or architecture parts; lower levels are modules, data flows and key design decisions, then specific behaviors, edge cases and reasons ("why does X retry before Y"). This is where AI written code is most revealing: claims about *why* and *what happens when* are the ones a person who only skimmed the code cannot answer.
 - **Documents and talks:** level 1 is the core arguments; lower levels are supporting points, then specifics (definitions, numbers, examples).
 
-Larry can review and edit the tree before an interview. Weighting stays exactly as in the Goal (equal share of parent).
+Shape constraints the topic modeler must meet: 3 to 8 level 1 topics (more get grouped under an extra level), 2 to 8 children per node, 1 to 5 claims per node. Larry can review and edit the tree before an interview.
 
-### 5.2 Interview flow (recommended policy)
+### 5.2 Weights, and why equal shares alone do not give breadth first behavior
 
-1. **Breadth floor** (first ~25% of the time): one question on each level 1 topic, in random order. Core topics carry the most weight, so this gives the fastest drop in uncertainty and matches the Goal's "score should rise quickly at first" expectation.
-2. **Adaptive depth first rounds:** pick the level 1 topic whose further questioning is expected to reduce the variance of the Mastery Score the most (its weight squared times its current uncertainty, with a small random term to keep variety). Inside it, go **depth first**: descend while answers are Met; when an answer is Not met, or two in a row are Partially met, treat that as where mastery breaks down, then check the **breadth** of the sibling subtopics at that level with one question each. Then start a new round.
-3. **Stop** at the time budget, or early if the target Accuracy is reached.
+The Goal states two things about the score: the equal share arithmetic (mastering all of topic A scores exactly 25.00; two of A's five subtopics score 10.00) and the breadth first behavior ("a person with deep knowledge of some areas still scores lower than a person who is clear on all of the core ideas"). **With claims only at the leaves, these conflict**: a person clear on all four core ideas but no detail has demonstrated no leaf at all, and a person who knows all of A scores 25.00, so depth wins.
 
-This keeps the Goal's depth first character and its random starts, and adds two things best practice supports: guaranteed coverage of the core [S4] and information based choice of where to spend time [S8]. The Goal's default policy (purely random topic choice, then depth then breadth) is kept as a selectable policy, and the harness compares them (section 6).
+The fix is to let each node's own claims count. For every node with children:
 
-**Follow ups.** The interviewer can ask one follow up on a vague answer ("can you be more specific about what happens to the queue?") before the grader decides. Questions favor *why* and *how* over recall [S6]. One question at a time, never stacked [S5].
+> **node score = α × (score of its own claims) + (1 − α) × (average score of its children)**
 
-### 5.3 From answers to topic scores
+A leaf's score is the score of its own claims. α is the **core share**. α = 0 is the Goal's arithmetic as written; the recommendation is **α = 0.5**. Goal's example (4 level 1 topics, A has 5 leaf subtopics):
 
-Each graded claim gives evidence about its leaf: Met = 1, Partially met = 0.5, Not met = 0 (Not assessed gives none), weighted by grader agreement.
+| Person | α = 0 (Goal as written) | α = 0.5 (recommended) |
+|---|---|---|
+| Masters all of A (core and all 5 subtopics), nothing else | 25.00 | 25.00 |
+| Masters 2 of A's subtopics, nothing else | 10.00 | 5.00 |
+| Clear on all 4 core ideas, no detail | 0.00 demonstrated | **50.00** |
+| All 4 core ideas plus all of A | 25.00 | 62.50 |
 
-Each topic's mastery is a probability with a **Beta distribution**. The model is hierarchical:
+With α = 0.5, mastering a whole subtree still scores exactly that subtree's share, the score rises quickly as core ideas are shown and slowly near 100, and breadth beats depth in one area whenever α > 1 / (number of level 1 topics). The cost is that the Goal's "2 subtopics = 10.00" becomes 5.00, because half of every node's weight now belongs to its core idea. **This changes the Goal's default scoring, so it is Larry's decision** (open issue 3); α stays a setting either way.
 
-- A leaf's prior is centered on its parent's current estimate, so evidence on siblings moves the estimate of an untested leaf (partial pooling).
-- Evidence on a leaf updates the leaf, and flows up to its parent and the level 1 topic.
-- A difficulty adjustment (deeper and harder claims are expected to be met less often) is estimated from the topic modeler's difficulty guess and refined with data.
+### 5.3 The mastery model
 
-The **Mastery Score** is the Goal's formula unchanged: the weighted sum of leaf mastery, times 100, with each topic's score being the average of its subtopics.
+One joint statistical model, so evidence is counted once and every number comes from the same posterior.
+
+- **Latent ability per node.** Each node n has an ability a_n on a logit scale. Level 1 nodes: a ~ Normal(μ, σ²). A child c of node n: a_c ~ Normal(a_n − d, τ²), where **d ≥ 0 is a depth penalty** (details are harder than the idea they belong to) and τ is how much children of the same parent differ.
+- **Grades.** Each graded claim j at node n has outcome Not met, Partially met or Met, modelled as ordered logistic in a_n − b_j, where b_j is the claim's difficulty (seeded from the modeler's guess and refined across interviews).
+- **Claim mastery.** For a claim that was asked, its value is the observed grade (0, 0.5 or 1). For a claim that was not asked, its value is the posterior predictive expectation of that grade.
+- **Scores.** Node scores, then the Mastery Score, follow from the claim values by the weighting of 5.2.
+- **Inference.** Exact joint posterior by MCMC (NumPyro or PyMC) or a Laplace approximation; a tree of a few hundred nodes should take well under a second (estimate, checked in M0). Each grade enters the likelihood once, at the node it was observed on; the hierarchy priors do the propagation. There are no separate upward and downward passes, so nothing is double counted.
+
+How a core answer affects details: a good answer on a core claim raises a_n, which raises the *prior* for that node's children by way of a_c ~ Normal(a_n − d, τ²). Because of the depth penalty d and the spread τ, an untested child is predicted at a moderate level with **wide uncertainty**, not credited as mastered. Detail mastery is only ever demonstrated by a graded detail claim.
+
+d, τ, μ and σ start from priors and are fit on the harness (section 6), then refined from Larry's real interviews (empirical Bayes).
 
 ### 5.4 Topics the interview never reaches
 
 This was an open question in the Goal. The recommendation:
 
-- The **headline Mastery Score** uses the posterior mean, so an unreached leaf counts at what its parent and siblings suggest, and a completely untouched level 1 topic counts at the overall average with very wide uncertainty. This is the unbiased estimate.
-- The report also shows a **Demonstrated score** (unreached = 0, the lower bound of what was actually shown) and the fraction of weight that was actually examined.
-- The uncertainty from unreached topics flows directly into the Accuracy Score, so a large unexplored area cannot hide.
+- The **headline Mastery Score** is the model estimate (5.3): asked claims at their grades, unasked claims at their posterior predictive value. This minimizes expected squared error *if the model is right*; it is not guaranteed to be unbiased, so the harness measures its bias separately for each kind of profile (6.1), for example whether it overrates details for someone who only knows the core.
+- The report also shows a **Demonstrated score** (unasked claims count 0, the lower bound of what was actually shown) and the share of claim weight that was examined.
+- The uncertainty from unasked claims is exactly what the Accuracy Score measures (5.5), so a large unexplored area cannot hide.
 
-Alternative (open issue 4): make the Demonstrated score the headline. It is simpler to explain but systematically underestimates anyone who was not asked about everything, which is nearly everyone in 30 minutes.
+Alternative (open issue 5): make the Demonstrated score the headline. Simpler to explain, but it systematically underrates anyone not asked about everything, which is nearly everyone in 30 minutes.
 
 ### 5.5 Accuracy Score
 
-The Goal defines accuracy as "the probability that the interview's sample of topics is representative of the person's actual mastery", 0.00 with no coverage and 100.00 with complete coverage. Recommended formula:
+Definitions, so that the score is a real probability:
 
-- Let **M** be the Mastery Score that complete coverage would give and **M̂** the current estimate. From the posterior, compute **P = Pr(|M̂ − M| ≤ δ)**, with δ = 5 points by default.
-- Let **P₀** be the same probability before any questions (from the prior alone).
-- **Accuracy = 100 × (P − P₀) / (1 − P₀)**, clipped to 0..100.
+- **Coverage** means claims, not topics. **Full coverage** means every claim in the tree asked once and graded.
+- **M\*** (the full coverage reference) is the Mastery Score that full coverage would produce, with the same grader. **M̂** is the current Mastery Score (5.3).
+- M̂ and M\* differ only through the unasked claims: M̂ − M\* is a weighted sum, over unasked claims, of (predicted value − grade it would get). Its distribution comes from the posterior predictive.
+- **P = Pr(|M̂ − M\*| ≤ δ | answers so far)**, with δ = 5 points by default.
 
-This reads directly as "the chance the score is within 5 points of the full coverage score", it is 0.00 with no coverage and 100.00 with complete coverage, and it falls out of the same model as the Mastery Score. It also gives the **time estimate**: simulate continuing the interview from the current posterior (Monte Carlo over likely answers), find how many more questions reach the target Accuracy, and multiply by Larry's measured seconds per exchange. Before the interview starts, the estimate uses the content's topic tree and a typical answer rate from past interviews or the harness.
+**Recommended: Accuracy Score = 100 × P**, the probability itself. At full coverage the sum is empty, so P = 1 and Accuracy is exactly 100.00, whatever residual uncertainty remains about the person's underlying ability. With no answers, P equals a chance level P₀ (typically about 0.15 to 0.3 for δ = 5, depending on the prior), shown next to the score as the "chance level".
 
-Note on grader error: if the grades themselves are noisy, even complete coverage does not give a perfect score. The formula above treats sampling uncertainty only, to keep 100.00 meaning complete coverage as the Goal defines. Grading reliability is shown next to it as a separate **Grading confidence** (average grader agreement and the share of deferred grades). Whether to fold grading error into the Accuracy Score is open issue 3.
+This departs from the Goal in one place: with no coverage the score is P₀, not 0.00. The Goal's endpoint can only be had with a rescaled index such as 100 × (P − P₀) / (1 − P₀), and that index is **not** a probability (with P₀ = 0.4 and P = 0.7 it reads 50 while the predicted hit rate is 70%). If Larry wants the 0.00 endpoint, the proposal shows the index separately, labelled **Coverage index**, and keeps the Accuracy Score as the probability (open issue 4).
 
-### 5.6 Evaluation of the 10 sample consistency hypothesis
+**Calibration.** P must mean what it says: among interviews with Accuracy about 70, M̂ should be within ±δ of M\* about 70% of the time. The harness (section 6) measures this with a reliability plot and, if needed, fits a monotone recalibration on harness data before the score is trusted.
+
+**Grading error** is excluded by construction, because M\* is defined with the same grader. It is reported separately as **Grading confidence** (agreement between repeated gradings, share of deferred grades) and measured against Larry's own grading (6.3).
+
+**Time estimate** uses the same P: simulate continuing the interview with the active policy from the current posterior (Monte Carlo over likely answers), find how many more questions bring P to the target, and multiply by the measured seconds per exchange. Before the interview, the estimate uses the tree and the fitted priors.
+
+### 5.6 Interview flow (recommended policy)
+
+1. **Breadth floor.** One question on the core claims of each level 1 topic, in random order, using at most 25% of the expected exchanges (about 6 to 10 questions in 30 minutes). Because the tree has at most 8 level 1 topics (5.1), the floor normally covers all of them; if a time budget is too short for that, the floor samples level 1 topics at random without replacement, and the uncovered ones keep the largest uncertainty, so step 2 picks them first.
+2. **Adaptive depth first rounds.** Pick the level 1 topic whose questioning is expected to reduce the uncertainty of |M̂ − M\*| the most (from the posterior, with a small random term for variety). Inside it go **depth first**: descend to a child while answers are Met; when an answer is Not met, or two in a row are Partially met, mastery has broken down at that level, so check the **breadth** of the sibling subtopics there with one question each. Then start a new round.
+3. **Stop** at the time budget, or early when the target Accuracy is reached.
+
+The Goal's default (random topic, depth then breadth, no floor) is kept as a selectable policy, and the harness compares them.
+
+**Follow ups.** The interviewer may ask one follow up on a vague answer ("can you be more specific about what happens to the queue?") before the claim is graded. Questions favor *why* and *how* over recall [S6]. One question at a time, never stacked [S5].
+
+### 5.7 Grading inside the turn: provisional and final grades
+
+Depth first needs the grade of the last answer to choose the next question, but the full grader (strong model, 3 runs) is too slow for the turn. Two stages:
+
+- **Provisional grade (on the critical path).** Before the answer arrives, the policy already knows its next move for each outcome (descend if Met, go to siblings if Not met, and so on). The single fast model call made when the answer arrives returns both a provisional grade of the targeted claims (structured output) and the question for the branch that grade selects. One call, so no extra round trip.
+- **Final grade (off the critical path).** The full grader runs in the background. **Scores only ever use final grades.**
+- **Reconciliation.** When a final grade arrives and differs from the provisional one in a way that would have changed the policy's move, the policy corrects at its next decision: for example it stops descending, or queues the skipped siblings. At the start of each new round, the controller waits up to 3 seconds for any outstanding final grades, then proceeds with what it has.
+- **Measured together.** M0 and the harness record the provisional versus final agreement, how often the policy's move would have differed, and the latency of each turn, so the trade between speed and decision quality is visible rather than assumed.
+
+### 5.8 Evaluation of the 10 sample consistency hypothesis
 
 The idea: split the interview into ~10 independent samples of topics, score each, and treat close agreement as evidence the score is representative. Findings:
 
-- **Corrected, it is a known method.** Agreement between sub-samples measured by their standard deviation is the idea behind the **jackknife and split-half** estimates of a standard error. The right quantity is the standard deviation divided by √(number of samples), not the raw spread. With that correction, it becomes a reasonable, model free estimate.
+- **Corrected, it is a known method.** Agreement between sub-samples measured by their standard deviation is the idea behind **jackknife and split-half** estimates of a standard error. The right quantity is the standard deviation divided by √(number of samples), not the raw spread. With that correction it becomes a reasonable, model free estimate.
 - **Samples are too small.** A 30 minute interview has roughly 25 to 40 exchanges (section 7.2). Ten samples are 3 or 4 answers each, so each sample's score is very noisy, and the method will report low accuracy even when the overall estimate is good.
-- **It confuses real unevenness with error.** A person who knows topic A well and topic B not at all will produce disagreeing samples whatever the coverage. Spread measures how uneven the person is as much as how trustworthy the score is.
+- **It confuses real unevenness with error.** A person who knows topic A well and topic B not at all produces disagreeing samples whatever the coverage. Spread measures how uneven the person is as much as how trustworthy the score is.
 - **The adaptive flow breaks independence.** Depth first questioning chooses later questions based on earlier answers, so later samples are not independent random draws.
 - **It does not reach 100.00 at full coverage** unless a finite population correction is added.
 
-Recommendation: implement it, corrected as a jackknife over rounds with the finite population correction, as the **baseline Accuracy method**, and compare it with the Bayesian Accuracy (section 5.5) and a bootstrap over answers. The test is **calibration**: on simulated candidates with known true mastery, the fraction of interviews where the true score lies within ±5 of the estimate should match the stated Accuracy. My expectation is that the Bayesian method is better calibrated, but the harness decides.
+Recommendation: implement it, corrected as a jackknife over rounds with the finite population correction, as the **baseline Accuracy method**, and compare it with the model based P (5.5) and a bootstrap over answers. The test is the same calibration check as in 5.5. I expect the model based P to calibrate better, but the harness decides.
 
 ## 6. Calibration and evaluation plan
 
-The Goal's defaults are baselines, so evaluation is part of the product, not an afterthought.
+The Goal's defaults are baselines, so evaluation is part of the product and starts in M0, before the bulk of the app is built.
 
-1. **Simulated candidates.** An LLM answers the interview while given only part of the content: a chosen subset of leaves, so its true mastery under the Goal's weights is known exactly. Profiles: knows the core only, knows one area deeply, knows everything vaguely, random 50%, and so on. Known weakness: LLMs leak general knowledge beyond what they were given, so the simulated answerer prompt must forbid it and the harness measures leakage on held out leaves.
-2. **Comparisons on the harness**, each with 30+ simulated interviews per content:
-   - Interview policy: Goal default vs. recommended (5.2) vs. pure breadth.
-   - Accuracy method: 10 sample baseline vs. jackknife vs. bootstrap vs. Bayesian.
-   - Unreached topic handling: posterior vs. zero.
-   - Weighting: Goal equal share vs. importance weights from the topic modeler (reported as an alternative score, not replacing the default).
-   - Metrics: mean absolute error of the Mastery Score, calibration of the Accuracy Score, questions needed to reach Accuracy 80.
-3. **Grader agreement with a human.** Larry regrades a sample of answers in the review UI; measure Cohen's κ against the grader. This is the one measurement simulation cannot replace.
-4. **Self tests.** Larry interviews on content he knows well, content he studied for 30 minutes, and content he has not seen. Scores should be clearly ordered.
-5. **Transcript review checklist.** Was each question relevant and fair, was the answer leaked in the question, did coverage match the plan, does each grade's evidence support it.
+### 6.1 Ground truth by construction
+
+An LLM given part of the content does not have an exactly known mastery: it brings general knowledge, and what it "knows" from a passage is not a clean subset of claims. So exact ground truth comes from profiles specified independently, at the claim level:
+
+- **Tier 0, grades only (no LLM).** A profile assigns every claim a true outcome (Met, Partially met, Not met). The simulator draws observed grades from the true outcome through a grader noise model (confusion rates measured in 6.3). This tests the estimator, the policies, the Accuracy calibration and the time estimate exactly and cheaply: thousands of interviews in minutes. **Built in M0.**
+- **Tier 1, controlled answers.** The same profile drives an LLM answerer that is shown the claim table and told, per claim, to answer correctly, partly, or with "I don't know" or a plausible misconception. A check pass verifies each generated answer matches its assigned outcome before it is used. This adds the real interviewer and grader to the loop while keeping M\* known exactly. **Built in M1.**
+
+Profiles must be uneven, not just "50% of everything": core only; one branch deep, rest absent; details without core; uniform partial; misconception prone; random. Metrics are reported **per profile**: bias (signed error), not only mean absolute error, plus the Accuracy reliability plot and questions needed to reach Accuracy 80.
+
+### 6.2 Comparisons on the harness
+
+Each with enough Tier 0 runs for tight intervals and 30+ Tier 1 runs per content:
+
+- Interview policy: Goal default vs. recommended (5.6) vs. pure breadth.
+- Accuracy method: corrected 10 sample baseline vs. bootstrap vs. model based P.
+- Unasked claims: model estimate vs. counted as zero.
+- Core share α: 0 vs. 0.5 (and the effect on each profile's score).
+- Provisional grading: decision change rate and its effect on score error.
+
+### 6.3 Validation with realistic answers
+
+Tier 0 and Tier 1 show the method is internally sound; they do not show it measures a real person. For that:
+
+- **Independent grading.** Larry grades a sample of real answers in the review UI, blind to the AI grade; measure Cohen's κ. These confusion rates also feed the Tier 0 noise model.
+- **Fuller assessment as reference.** For a few pieces of content, a long untimed session asks every claim (or a large stratified sample), giving a near full coverage M\*. A normal 30 minute interview on the same content and person is then compared with it.
+- **Self tests.** Content Larry knows well, content he studied for 30 minutes, and content he has not seen; scores must come out in that order.
+- **Transcript review checklist.** Was each question relevant and fair, did the question leak the answer, did coverage match the plan, does each grade's evidence support it.
 
 ## 7. Quality and performance expectations
 
-These are targets for the recommended approach. Numbers marked *estimate* come from component specs and the sources, not from measurement on Larry's laptop; milestone M0 measures them.
+These are targets for the recommended approach. Numbers marked *estimate* come from component specs and the sources, not from measurement on Larry's laptop or plan; M0 measures them.
 
 ### 7.1 Quality targets
 
 | Measure | Target | Basis |
 |---|---|---|
 | Grader agreement with Larry (3 levels) | Cohen's κ ≥ 0.6 | Literature shows 0.34 to 0.51 for an open 72B model on unconstrained rubrics [S7]; claim level rubrics, a frontier model and deferral should do better. Unproven. |
-| Mastery Score error on simulated candidates, 30 min, content with ≤ 60 leaves | Mean absolute error ≤ 8 points | Estimate. |
-| Accuracy Score calibration | Stated accuracy within 10 points of observed hit rate | Estimate. This is the core research risk. |
+| Mastery Score error on ground truth profiles (Tier 0 and 1), 30 min, content with ≤ 60 nodes | Mean absolute error ≤ 8 points overall, and **signed bias within ±5 points for every profile type**, including uneven ones (6.1) | Estimate. |
+| Accuracy Score calibration | Observed hit rate within 10 points of the stated probability in every Accuracy band | Estimate. This is the core research risk. |
+| Provisional vs. final grade | Policy move would have differed in ≤ 15% of turns; no measurable increase in score error compared with waiting for final grades | Estimate; measured jointly with latency (5.7). |
+| Near full coverage reference (6.3) | 30 minute score within ±10 points of the fuller assessment | Estimate. |
 | Same person, same content, two interviews | Mastery Scores within ±10 points | Estimate; depends on mastery being stable. |
 | Self tests ordered correctly | Known > studied > unseen, every time | Sanity check. |
 | Questions judged fair and relevant in review | ≥ 90% | Review checklist. |
@@ -241,33 +298,34 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 
 | Measure | Target | Notes |
 |---|---|---|
-| End of speech to first spoken word of next question | p50 ≤ 2.5 s, p90 ≤ 4 s | *Estimate:* end of turn silence 0.6 to 0.8 s, final transcription 0.2 to 0.5 s, model time to first sentence 1 to 2 s, first TTS audio 0.2 to 0.4 s. The subscription path through Claude Code may add overhead; measured in M0. |
+| End of speech to first spoken word of next question | p50 ≤ 2.5 s, p90 ≤ 4 s | *Estimate:* end of turn silence 0.6 to 0.8 s, final transcription 0.2 to 0.5 s, fast model call with provisional grade to first sentence 1 to 2 s, first TTS audio 0.2 to 0.4 s. The subscription path through Claude Code may add overhead. Wait for final grades at round starts adds at most 3 s, a few times per interview. |
 | Exchanges in 30 minutes | 25 to 40 | Spoken answers of 30 to 60 s plus questions of 10 to 15 s. |
 | Topic tree build | ≤ 10 min for a 20k line repo or a 100 page PDF; cached | Map reduce over chunks; one time per content. |
-| Grading lag | Every answer graded before the next is finished | Grading is asynchronous. |
-| Subscription usage per interview | Fits comfortably in a Pro plan usage window for small content; Max recommended for large repos | *Estimate:* ~40 interviewer turns at small context, ~40 × 3 grader calls, plus the one time topic build. Measured in M0. |
+| Final grading lag | Usually done before the next answer ends | Background; at most a few answers behind. |
+| Estimator update | < 1 s for a few hundred nodes | *Estimate*, checked in M0. |
+| Subscription usage | A topic build plus one full interview fits in Larry's plan limits (**Gate 2**) | *Estimate:* ~40 fast turns at small context, ~40 × 3 final grader calls, plus the one time topic build. Unknown until measured. |
 
 ### 7.3 How well this satisfies the goal
 
 | Goal requirement | Expected result |
 |---|---|
-| Local app on the laptop, Claude subscription | **Met**, under current terms (3.1). |
+| Local app on the laptop, Claude subscription only | **Expected to be met, pending Gates 1 and 2** (3.1). If either fails, the Goal's constraint cannot be met as written. |
 | Single chat window, natural voice, typed or spoken answers | **Met**, turn based (3.2). |
 | Content of any form | **Met for code, documents, web, and speech in audio and video.** Visual only content is not covered in the first version. |
 | Mastery judged only by questions | **Met.** |
-| Topic hierarchy, breadth first scoring with the default weights | **Met**, unchanged. |
-| Depth first flow, compared with state of the art | **Met**, with the breadth floor and a harness comparison. |
-| Mastery and Accuracy scores, 0.00 to 100.00 | **Met.** Accuracy calibration is the main risk. |
+| Topic hierarchy, breadth first scoring | **Met only with the core share α** (5.2). With the Goal's weights as written, breadth first behavior is not guaranteed. |
+| Depth first flow, compared with state of the art | **Met**, with the breadth floor, provisional grades and a harness comparison. |
+| Mastery and Accuracy scores, 0.00 to 100.00 | **Met**, except that Accuracy at zero coverage is a chance level, not 0.00, unless Larry prefers the Coverage index (5.5). Calibration is the main risk. |
 | About 30 minutes; time estimate for a target accuracy | **Met.** The estimate is rough before the interview and improves during it. |
-| Saved transcripts for review | **Met**, with grades, evidence and overrides. |
+| Saved transcripts for review | **Met**, with provisional and final grades, evidence and overrides. |
 | Defaults used as baselines | **Met**, via the evaluation harness. |
 
 ### 7.4 Where it will not satisfy the goal
 
 - **Mastery is measured as the ability to explain.** Someone who understands code but explains poorly out loud will score lower; someone fluent at talking will look better than they are. Typed answers reduce this but do not remove it.
-- **Unreached topics are inferred, not measured.** In 30 minutes on large content, a sizable share of the weight will be estimated from neighbors. The Accuracy Score will say so, but the score is still partly an inference.
-- **The topic tree is the ruler.** If the LLM leaves out an important idea or splits the content oddly, the equal share weights faithfully measure the wrong thing. Review of `topics.json` mitigates this; nothing removes it.
-- **100.00 Accuracy is reachable only for small content.** For a large repository, full coverage would take hours.
+- **Unreached claims are predicted, not measured.** In 30 minutes on large content, a sizable share of the weight will be predicted by the model. The Accuracy Score says how much that matters, but the score is still partly an inference, and only as good as the model's assumptions (which the harness tests per profile).
+- **The topic tree is the ruler.** If the LLM leaves out an important idea or splits the content oddly, the weights faithfully measure the wrong thing. Review of `topics.json` mitigates this; nothing removes it.
+- **100.00 Accuracy is reachable only for small content.** For a large repository, full claim coverage would take hours.
 - **Not a fully natural conversation.** No talking over each other, and pauses of 2 to 4 seconds between turns.
 - **Visual only content** (diagrams, on screen demos) is not examined in the first version.
 - **No cheat detection** (out of scope by the Goal): nothing stops the person from reading the content while answering.
@@ -278,27 +336,30 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 | # | Issue | Recommendation |
 |---|---|---|
 | 1 | **Laptop and OS** (Apple Silicon? NVIDIA GPU? RAM?) decide the speech models. | Tell me; default assumption is Apple Silicon with 16 GB or more, using whisper.cpp and Kokoro. |
-| 2 | **Claude plan** (Pro or Max) decides how much content and how many interviews per day fit in usage limits. | Measure in M0. Max is safer for large repos and gives API credits for the fallback [S2]. |
-| 3 | **Does Accuracy include grading error?** The Goal defines 100.00 as complete coverage, which only holds if grading error is excluded. | Exclude it, and show Grading confidence separately (5.5). |
-| 4 | **Headline score for unreached topics:** posterior estimate or demonstrated lower bound? | Posterior as headline, demonstrated shown beside it (5.4). |
-| 5 | **Should Larry review the topic tree before each interview?** | Optional, on by default for new content. |
-| 6 | **Weights:** keep equal share only, or also show importance weighted? | Keep equal share as the score; report importance weighted as a comparison in the harness. |
-| 7 | **What counts as "mastery breaks down"** in depth first rounds? | One Not met, or two Partially met in a row, at a level (5.2). Tuned in the harness. |
-| 8 | **May the person look at the content during the interview?** | No, by convention; not enforced. |
-| 9 | **Language.** | English only at first. |
-| 10 | **Accuracy tolerance δ.** | ±5 points by default, configurable. |
+| 2 | **Claude plan** (Pro, Max or Ultra) decides whether Gate 2 passes and how much content fits. | Measure in M0 on the actual plan. |
+| 3 | **Core share α.** The Goal's arithmetic (α = 0) and its breadth first behavior conflict (5.2). | α = 0.5. Changes the Goal's "2 subtopics = 10.00" example to 5.00. |
+| 4 | **Accuracy at zero coverage:** calibrated probability (chance level P₀ at zero) or rescaled index (0.00 at zero, not a probability)? | Probability as the Accuracy Score; the index, if wanted, shown separately as Coverage index (5.5). |
+| 5 | **Headline score for unasked claims:** model estimate or demonstrated lower bound? | Model estimate as headline, demonstrated shown beside it (5.4). |
+| 6 | **If Gate 1 or 2 fails:** stop, change plan, or allow an API key? | Decide then; an API key is a scope change only Larry can approve (3.1). |
+| 7 | **Should Larry review the topic tree before each interview?** | Optional, on by default for new content. |
+| 8 | **Importance weights** in addition to equal shares? | Keep equal shares (with α) as the score; importance weighting only as a harness comparison. |
+| 9 | **What counts as "mastery breaks down"** in depth first rounds? | One Not met, or two Partially met in a row (5.6). Tuned in the harness. |
+| 10 | **May the person look at the content during the interview?** | No, by convention; not enforced. |
+| 11 | **Language and δ.** | English only at first; δ = ±5 points, configurable. |
 
 ## 9. Risks
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| Anthropic changes the subscription terms for the Agent SDK | Medium (it changed once in 2026) | High | `ModelClient` adapter with API key fallback; Max plan credits. |
-| Grader does not agree with a human well enough | Medium | High | Claim level rubric, 3 levels, repeated grading with deferral, human override in review, κ measured early (M0). |
-| Accuracy Score is badly calibrated | Medium | High | Harness compares four methods; calibration is a release criterion. |
-| Simulated candidates leak knowledge, making the harness optimistic | High | Medium | Leakage check on held out leaves; confirm with Larry's self tests. |
-| Topic tree is poor for some content | Medium | Medium | Review and edit step; source pointers on every leaf; regenerate a subtree. |
-| Turn latency feels slow | Medium | Medium | Asynchronous grading, sentence streaming, fast model for turns, persistent session; measured in M0. |
-| Subscription usage limits hit during an interview | Low to medium | Medium | Cache topic tree; small per turn context; fallback to API key mid interview. |
+| Terms do not permit this app on a subscription, or change later | Medium (it changed once in 2026) | High | Gate 1 in M0 before substantial building; re-check before each release; any fallback needs Larry's agreement. |
+| Plan capacity too small for full interviews | Medium | High | Gate 2 in M0; fewer grader runs, smaller contexts, cheaper models for provisional grades. |
+| Grader does not agree with a human well enough | Medium | High | Claim level rubric, 3 levels, repeated grading with deferral, human override in review, κ measured in M0. |
+| Accuracy Score is badly calibrated | Medium | High | Calibration on Tier 0 from M0; recalibration fitted on harness data; release criterion. |
+| Model assumptions (depth penalty, pooling) bias certain profiles | Medium | High | Per profile bias on ground truth profiles; Demonstrated score shown beside the estimate. |
+| Tier 1 controlled answers drift from assigned outcomes | Medium | Medium | Check pass on every generated answer; Tier 0 does not depend on it. |
+| Provisional grades steer the interview wrongly | Medium | Medium | Reconciliation at the next decision; scores use final grades only; decision change rate measured. |
+| Topic tree is poor for some content | Medium | Medium | Review and edit step; source pointers on every claim; regenerate a subtree. |
+| Turn latency feels slow | Medium | Medium | One fast call per turn, background final grading, sentence streaming, persistent session; measured in M0. |
 | Prompt injection in content | Low (own content) | Medium | Content in marked blocks, no write or shell tools during interviews. |
 | Speech recognition mangles technical terms | Medium | Low to medium | Bias STT with topic terms; show the transcription and let Larry correct it before sending. |
 | The interviewer leaks the answer in the question | Medium | Medium | Interviewer prompt rule plus a grader check that flags questions containing the claim. |
@@ -307,14 +368,14 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 
 | Milestone | Scope | Exit criteria | Rough effort |
 |---|---|---|---|
-| **M0 Spikes** | Agent SDK on subscription with streaming and a persistent session; voice loop with VAD, STT and TTS; grader agreement mini study on 50 answers. | Latency, usage and κ measured; open issues 1 to 3 settled. | 1 week |
-| **M1 Text interview** | Ingest Markdown and code; topic modeler; policy; interviewer; grader; estimator; storage; plain report. | A typed 30 minute interview on a repo produces both scores and a transcript. | 2 to 3 weeks |
+| **M0 Gates and spikes** | Gate 1 (permitted use) and Gate 2 (plan capacity with a full interview's worth of calls). Agent SDK streaming and persistent session. Voice loop latency. Grader agreement mini study on 50 answers. **Minimal harness:** Tier 0 simulator, estimator, policies, Accuracy calibration. | Both gates pass (or Larry decides open issue 6). Latency, usage and κ measured. Tier 0 shows the estimator is unbiased enough per profile and P is calibrated, or the model is revised before M1. Open issues 1 to 5 settled. | 1.5 to 2 weeks |
+| **M1 Text interview** | Ingest Markdown and code; topic modeler; interviewer with provisional grades; final grader; estimator; storage; plain report. **Tier 1 controlled answers** in the harness. | A typed 30 minute interview on a repo produces both scores and a transcript; Tier 1 results within 7.1 targets or the gaps named. | 2 to 3 weeks |
 | **M2 Voice** | Voice I/O in the browser, barge in, pause tolerance. | Latency targets met; spoken interview works end to end. | 1 to 2 weeks |
 | **M3 Formats** | PDF, Word, slides, web, audio and video ingestion. | Each format produces a usable topic tree. | 1 to 2 weeks |
-| **M4 Harness** | Simulated candidates, policy and accuracy comparisons. | Comparison report; defaults confirmed or replaced on evidence. | 2 to 3 weeks |
-| **M5 Review and calibration** | Review UI with overrides; time estimate; self tests. | Quality targets in 7.1 measured and reported. | 1 to 2 weeks |
+| **M4 Comparisons** | Full policy, Accuracy method, α and provisional grade comparisons (6.2). | Comparison report; defaults confirmed or replaced on evidence. | 1 to 2 weeks |
+| **M5 Validation** | Review UI with overrides; independent grading by Larry; fuller assessment reference; self tests; time estimate. | Quality targets in 7.1 measured and reported. | 1 to 2 weeks |
 
-Total: about 8 to 12 weeks of part time work. Size estimate: 5 to 9 thousand lines (about 70% Python backend, the rest frontend and prompts). The plumbing (M1 to M3) is routine; M4 and M5 carry the uncertainty, because they are where the app finds out whether its scores mean what they claim.
+Total: about 8 to 12 weeks of part time work. Size estimate: 5 to 9 thousand lines (about 70% Python backend, the rest frontend and prompts). The plumbing (M1 to M3) is routine. The uncertainty sits in M0, M4 and M5, which is why the gates and a minimal harness come first: they find out early whether the app can run on the subscription and whether its scores can mean what they claim.
 
 ## Sources
 
