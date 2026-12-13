@@ -50,22 +50,32 @@ Because the topics are a random sample, the interview is a sample of the person'
 
 ### Default scoring
 
-The content is organized as a tree of topics. Level 1 topics are the core ideas, level 2 topics are the subtopics of a level 1 topic, and so on.
+The content is organized as a tree of topics. Level 1 topics are the core ideas, level 2 topics are the subtopics of a level 1 topic, and so on down to the details.
 
-- **Weight by inverse depth.** Each topic's weight is its share of its parent:
-  - A level 1 topic has weight 1 / (number of level 1 topics).
-  - A level 2 topic has weight (its level 1 parent's weight) / (number of subtopics of that parent), and so on down the tree.
-  - So the deeper a topic is, the smaller its weight, and a subtopic can count for at most its share of the topic it falls under.
-- **Breadth score per topic.** Each topic gets a mastery score from 0 to 1. A topic with no subtopics is scored from the answers about it. A topic with subtopics is scored from the breadth of its subtopics: the average of their scores.
-- **Overall score.** The Mastery Score is the weighted average of the level 1 topic scores, times 100.
+- **Level weights.** Each level of the tree gets its own share of the total score, set per content. The shares add up to 100. For example, with 2 levels, level 1 (the core ideas) might be worth 75 and level 2 (the subtopics) 25. Core ideas get the largest share.
+- **Topic weights within a level.** A level's share is split among its topics. Level 1 topics split the level 1 share by their importance; by default they are equal. At each deeper level, a topic's share of that level is split equally among its subtopics, so each subtopic gets its parent's share divided by the number of subtopics of that parent.
+- **Shallow branches.** If a topic has no subtopics, the shares of the levels below it in its branch go to that topic, so mastering a whole topic always earns that topic's full share of the content.
+- **Topic score.** Each topic gets a mastery score from 0 to 1 for its own idea, from the answers about it. A topic's score does not depend on its parent: knowing a subtopic earns its share even if the core idea above it is not known.
+- **Overall score.** The Mastery Score is the sum, over all topics at all levels, of the topic's score times its weight.
 
 What follows from this:
 
-- If a person masters an entire subtopic, their score is exactly the percentage of the content that the subtopic covers.
-- A topic is never 100% mastered until all of its subtopics are 100% mastered.
-- Because the core topics carry the largest weights, a gap in a core idea costs more than any amount of depth in one area, which gives the breadth first behavior described under Mastery Score.
+- Knowing every core idea earns the full level 1 share, however little detail the person knows.
+- Mastering an entire topic, with all of its subtopics, earns exactly that topic's share of the content, which is its share at every level added together.
+- Because the core level carries the largest share, a gap in the core costs more than depth in one area, which gives the breadth first behavior described under Mastery Score.
+- The score rises quickly as core ideas are shown, and more slowly as the remaining gains come from finer detail.
 
-**Example.** Content has 4 level 1 topics, so each is worth 25%. Topic A has 5 subtopics, each worth 5% of the total. A person who fully masters A and nothing else scores 25.00. A person who fully masters 2 of A's subtopics and nothing else scores 10.00.
+**Worked examples.** Content has 4 level 1 topics, A to D, of equal importance, each with 4 subtopics. Unless stated otherwise, there are 2 levels with shares of 75 (level 1) and 25 (level 2).
+
+| # | Person | Score | Working |
+|---|---|---|---|
+| 1 | Explains all 4 core ideas clearly, knows no subtopics (with a level 1 share of 25) | 25.00 | All of the level 1 share. |
+| 2 | Masters topic A completely (core, all subtopics and details), nothing of B, C or D | 25.00 | A's share at every level: (1/4) × 100. |
+| 3 | Knows all core ideas and all subtopics but none of the details | Not possible | A subtopic is made of its details: knowing it means knowing them. |
+| 4 | Knows the core ideas of A and B only, no subtopics | 37.50 | (2/4) × 75. |
+| 5 | Two topics A and B instead of four. Knows nothing of A's core idea, but answers 2 of A's 4 subtopics correctly | 6.25 | 25 × (1/2) × (2/4). |
+| 6 | Knows all 4 core ideas, plus all of A's subtopics and details | 81.25 | 75 + 25 × (1/4). |
+| 7 | Masters everything except one detail in topic D, taken as 90% of D's level 2 | 99.375 | 75 + 25 × (3/4 + (1/4) × 0.9). |
 
 ### Default accuracy
 

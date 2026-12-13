@@ -1,6 +1,6 @@
 # Proposal: How to build the AI Interviewer
 
-This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on. Revision 2 addresses the first review: the mastery model (5.1 to 5.4), the Accuracy definition (5.5), ground truth for calibration (6), grading inside the turn (5.7), and subscription only operation as an M0 gate (3.1).
+This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on. Revision 2 addresses the first review: the mastery model (5.1 to 5.4), the Accuracy definition (5.5), ground truth for calibration (6), grading inside the turn (5.7), and subscription only operation as an M0 gate (3.1). Revision 3 replaces the proposed core share with Larry's level shares model, now also in Goal.md (5.2).
 
 ## 1. Summary
 
@@ -12,7 +12,7 @@ Recommendations in one paragraph each:
 2. **Architecture.** A local Python server with a browser chat page on `localhost`. Keep the LLM in charge of *language* (building the topic tree, phrasing questions, grading answers) and keep plain code in charge of *decisions and numbers* (which topic to ask next, the scores, the time estimate). That split is what makes the scores reproducible and auditable.
 3. **Interview flow.** Keep the Goal's depth first default, but add a **breadth floor**: one quick question on every core (level 1) topic first, then adaptive depth first rounds. The topic for each round is chosen by expected reduction in uncertainty, with the Goal's random sampling kept as the baseline policy. Depth first decisions use a fast **provisional grade** made in the same model call as the next question; the full grade follows in the background and corrects the policy if needed (5.7).
 4. **Grading.** Follow the pattern HackerRank's Chakra uses [S4]: a **separate grader** that rates each answer against explicit expectations ("knowledge claims") on a Met / Partially met / Not met / Not assessed scale, and that must quote the **verbatim words** in the transcript that justify each rating. Grade each answer several times and use agreement as a confidence signal [S7].
-5. **Scoring.** Claims live at every level of the topic tree, not only the leaves. The Goal's equal share weights on their own do not deliver its breadth first behavior (a person clear on every core idea can score 0.00), so the proposal adds a **core share** α: half of each node's weight goes to its own core claims (5.2, worked through on the Goal's example). This changes the Goal's default and is Larry's call. Mastery is estimated with **one joint hierarchical model**, so evidence is counted once and topics the interview never reached get a prediction with wide uncertainty rather than a silent zero or credit for untested detail (5.3, 5.4).
+5. **Scoring.** Claims live at every level of the topic tree, not only the leaves. Weights follow Larry's **level shares** model, now in Goal.md: each level gets a share of the total set per content (for example 75 for core ideas, 25 for subtopics), split among that level's topics, and each topic is scored on its own claims. Larry's seven worked examples are the estimator's acceptance tests (5.2). Mastery is estimated with **one joint hierarchical model**, so evidence is counted once and topics the interview never reached get a prediction with wide uncertainty rather than a silent zero or credit for untested detail (5.3, 5.4).
 6. **Accuracy.** Define the Accuracy Score as the **probability that the Mastery Score is within ±5 points of the score full claim coverage would give**, and check on the harness that this probability is calibrated. Full coverage gives exactly 100.00; no coverage gives a small chance level rather than 0.00, which is the one departure from the Goal (5.5). The time estimate uses the same probability. The Goal's 10 sample consistency idea is kept as a baseline and compared against this (5.8); it has structural problems that I expect will make it lose.
 7. **Voice.** Local speech in and out: Silero VAD for turn detection, Whisper (whisper.cpp or faster-whisper) or Parakeet for speech to text, and Kokoro-82M for text to speech, streamed sentence by sentence [S9][S10]. Final choices depend on Larry's laptop (open issue 1).
 8. **Calibration.** Build a minimal evaluation harness **in M0**, before the app: ground truth comes from **claim level profiles specified independently** (not from an LLM that read part of the content), tested first on simulated grades and then on controlled answers. Report bias per profile, including uneven ones, not just average error. Validate on real answers graded independently by Larry and on a fuller assessment (section 6).
@@ -152,24 +152,29 @@ A **topic** is a node of the tree. A **claim** is one short, checkable statement
 
 Shape constraints the topic modeler must meet: 3 to 8 level 1 topics (more get grouped under an extra level), 2 to 8 children per node, 1 to 5 claims per node. Larry can review and edit the tree before an interview.
 
-### 5.2 Weights, and why equal shares alone do not give breadth first behavior
+### 5.2 Weights: level shares
 
-The Goal states two things about the score: the equal share arithmetic (mastering all of topic A scores exactly 25.00; two of A's five subtopics score 10.00) and the breadth first behavior ("a person with deep knowledge of some areas still scores lower than a person who is clear on all of the core ideas"). **With claims only at the leaves, these conflict**: a person clear on all four core ideas but no detail has demonstrated no leaf at all, and a person who knows all of A scores 25.00, so depth wins.
+The first version of the Goal split weight only by equal shares of each parent, with scores coming from the leaves. That arithmetic and the Goal's breadth first behavior conflicted: a person clear on all four core ideas but no detail demonstrated no leaf and scored 0.00, while a person who knew all of topic A scored 25.00, so depth beat breadth. Larry resolved this with **level shares**, now in [Goal.md](Goal.md) under Default scoring:
 
-The fix is to let each node's own claims count. For every node with children:
+- Each level gets its own share of the total, set per content and adding up to 100 (for example 75 for level 1 and 25 for level 2).
+- A level's share is split among its topics: level 1 by importance (equal by default), deeper levels equally among a parent's subtopics.
+- A topic with no subtopics takes the shares of the levels below it in its branch, so mastering a whole topic earns exactly its share of the content.
+- Each topic is scored on its **own claims** (5.1), independently of its parent: partial credit deeper down counts even when the core idea above it is missing.
+- **Mastery Score = Σ over all topics of (topic score × topic weight)**, times 100 when the weights are fractions.
 
-> **node score = α × (score of its own claims) + (1 − α) × (average score of its children)**
+Larry's worked examples (4 equal level 1 topics with 4 subtopics each; 2 levels at 75 / 25 unless stated) are the acceptance tests for the estimator:
 
-A leaf's score is the score of its own claims. α is the **core share**. α = 0 is the Goal's arithmetic as written; the recommendation is **α = 0.5**. Goal's example (4 level 1 topics, A has 5 leaf subtopics):
-
-| Person | α = 0 (Goal as written) | α = 0.5 (recommended) |
+| # | Person | Score |
 |---|---|---|
-| Masters all of A (core and all 5 subtopics), nothing else | 25.00 | 25.00 |
-| Masters 2 of A's subtopics, nothing else | 10.00 | 5.00 |
-| Clear on all 4 core ideas, no detail | 0.00 demonstrated | **50.00** |
-| All 4 core ideas plus all of A | 25.00 | 62.50 |
+| 1 | All 4 core ideas, no subtopics (level 1 share 25) | 25.00 |
+| 2 | All of A (core, subtopics, details), nothing else | 25.00 |
+| 3 | All core ideas and subtopics, no details | Not possible: a subtopic is made of its details |
+| 4 | Core ideas of A and B only | 37.50 |
+| 5 | Two topics; A's core unknown but 2 of A's 4 subtopics answered | 6.25 |
+| 6 | All 4 core ideas plus all of A | 81.25 |
+| 7 | Everything except one detail in D (90% of D's level 2) | 99.375 |
 
-With α = 0.5, mastering a whole subtree still scores exactly that subtree's share, the score rises quickly as core ideas are shown and slowly near 100, and breadth beats depth in one area whenever α > 1 / (number of level 1 topics). The cost is that the Goal's "2 subtopics = 10.00" becomes 5.00, because half of every node's weight now belongs to its core idea. **This changes the Goal's default scoring, so it is Larry's decision** (open issue 3); α stays a setting either way.
+This gives the intended breadth first behavior whenever the level 1 share is larger than one level 1 topic's whole share (with 4 equal topics, a level 1 share above 25): knowing every core idea then beats mastering any one topic. The level shares are a **per content setting** (open issue 3): the topic modeler proposes them with the tree, and Larry can change them before an interview. For content with more than 2 levels, a suggested starting point is shares that fall with depth, such as 60 / 25 / 15, to be tuned on the harness.
 
 ### 5.3 The mastery model
 
@@ -178,7 +183,7 @@ One joint statistical model, so evidence is counted once and every number comes 
 - **Latent ability per node.** Each node n has an ability a_n on a logit scale. Level 1 nodes: a ~ Normal(μ, σ²). A child c of node n: a_c ~ Normal(a_n − d, τ²), where **d ≥ 0 is a depth penalty** (details are harder than the idea they belong to) and τ is how much children of the same parent differ.
 - **Grades.** Each graded claim j at node n has outcome Not met, Partially met or Met, modelled as ordered logistic in a_n − b_j, where b_j is the claim's difficulty (seeded from the modeler's guess and refined across interviews).
 - **Claim mastery.** For a claim that was asked, its value is the observed grade (0, 0.5 or 1). For a claim that was not asked, its value is the posterior predictive expectation of that grade.
-- **Scores.** Node scores, then the Mastery Score, follow from the claim values by the weighting of 5.2.
+- **Scores.** Each topic's score is the average value of its own claims; the Mastery Score is the level share weighted sum of 5.2.
 - **Inference.** Exact joint posterior by MCMC (NumPyro or PyMC) or a Laplace approximation; a tree of a few hundred nodes should take well under a second (estimate, checked in M0). Each grade enters the likelihood once, at the node it was observed on; the hierarchy priors do the propagation. There are no separate upward and downward passes, so nothing is double counted.
 
 How a core answer affects details: a good answer on a core claim raises a_n, which raises the *prior* for that node's children by way of a_c ~ Normal(a_n − d, τ²). Because of the depth penalty d and the spread τ, an untested child is predicted at a moderate level with **wide uncertainty**, not credited as mastered. Detail mastery is only ever demonstrated by a graded detail claim.
@@ -265,7 +270,7 @@ Each with enough Tier 0 runs for tight intervals and 30+ Tier 1 runs per content
 - Interview policy: Goal default vs. recommended (5.6) vs. pure breadth.
 - Accuracy method: corrected 10 sample baseline vs. bootstrap vs. model based P.
 - Unasked claims: model estimate vs. counted as zero.
-- Core share α: 0 vs. 0.5 (and the effect on each profile's score).
+- Level shares: a few settings per content shape (for example 75 / 25 vs. 50 / 50, and falling shares for deeper trees), and their effect on each profile's score.
 - Provisional grading: decision change rate and its effect on score error.
 
 ### 6.3 Validation with realistic answers
@@ -313,7 +318,7 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 | Single chat window, natural voice, typed or spoken answers | **Met**, turn based (3.2). |
 | Content of any form | **Met for code, documents, web, and speech in audio and video.** Visual only content is not covered in the first version. |
 | Mastery judged only by questions | **Met.** |
-| Topic hierarchy, breadth first scoring | **Met only with the core share α** (5.2). With the Goal's weights as written, breadth first behavior is not guaranteed. |
+| Topic hierarchy, breadth first scoring | **Met** with the level shares model now in Goal.md (5.2), when the level 1 share exceeds one level 1 topic's share. |
 | Depth first flow, compared with state of the art | **Met**, with the breadth floor, provisional grades and a harness comparison. |
 | Mastery and Accuracy scores, 0.00 to 100.00 | **Met**, except that Accuracy at zero coverage is a chance level, not 0.00, unless Larry prefers the Coverage index (5.5). Calibration is the main risk. |
 | About 30 minutes; time estimate for a target accuracy | **Met.** The estimate is rough before the interview and improves during it. |
@@ -337,12 +342,12 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 |---|---|---|
 | 1 | **Laptop and OS** (Apple Silicon? NVIDIA GPU? RAM?) decide the speech models. | Tell me; default assumption is Apple Silicon with 16 GB or more, using whisper.cpp and Kokoro. |
 | 2 | **Claude plan** (Pro, Max or Ultra) decides whether Gate 2 passes and how much content fits. | Measure in M0 on the actual plan. |
-| 3 | **Core share α.** The Goal's arithmetic (α = 0) and its breadth first behavior conflict (5.2). | α = 0.5. Changes the Goal's "2 subtopics = 10.00" example to 5.00. |
+| 3 | **Level shares per content.** Settled in principle by Larry (5.2); the open part is the default for each tree depth. | Topic modeler proposes; 75 / 25 for 2 levels, falling shares such as 60 / 25 / 15 for 3; tune on the harness. |
 | 4 | **Accuracy at zero coverage:** calibrated probability (chance level P₀ at zero) or rescaled index (0.00 at zero, not a probability)? | Probability as the Accuracy Score; the index, if wanted, shown separately as Coverage index (5.5). |
 | 5 | **Headline score for unasked claims:** model estimate or demonstrated lower bound? | Model estimate as headline, demonstrated shown beside it (5.4). |
 | 6 | **If Gate 1 or 2 fails:** stop, change plan, or allow an API key? | Decide then; an API key is a scope change only Larry can approve (3.1). |
 | 7 | **Should Larry review the topic tree before each interview?** | Optional, on by default for new content. |
-| 8 | **Importance weights** in addition to equal shares? | Keep equal shares (with α) as the score; importance weighting only as a harness comparison. |
+| 8 | **Importance weights** for level 1 topics? | Goal.md now allows them; default equal, set by Larry when reviewing the tree. |
 | 9 | **What counts as "mastery breaks down"** in depth first rounds? | One Not met, or two Partially met in a row (5.6). Tuned in the harness. |
 | 10 | **May the person look at the content during the interview?** | No, by convention; not enforced. |
 | 11 | **Language and δ.** | English only at first; δ = ±5 points, configurable. |
@@ -372,7 +377,7 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 | **M1 Text interview** | Ingest Markdown and code; topic modeler; interviewer with provisional grades; final grader; estimator; storage; plain report. **Tier 1 controlled answers** in the harness. | A typed 30 minute interview on a repo produces both scores and a transcript; Tier 1 results within 7.1 targets or the gaps named. | 2 to 3 weeks |
 | **M2 Voice** | Voice I/O in the browser, barge in, pause tolerance. | Latency targets met; spoken interview works end to end. | 1 to 2 weeks |
 | **M3 Formats** | PDF, Word, slides, web, audio and video ingestion. | Each format produces a usable topic tree. | 1 to 2 weeks |
-| **M4 Comparisons** | Full policy, Accuracy method, α and provisional grade comparisons (6.2). | Comparison report; defaults confirmed or replaced on evidence. | 1 to 2 weeks |
+| **M4 Comparisons** | Full policy, Accuracy method, level share and provisional grade comparisons (6.2). | Comparison report; defaults confirmed or replaced on evidence. | 1 to 2 weeks |
 | **M5 Validation** | Review UI with overrides; independent grading by Larry; fuller assessment reference; self tests; time estimate. | Quality targets in 7.1 measured and reported. | 1 to 2 weeks |
 
 Total: about 8 to 12 weeks of part time work. Size estimate: 5 to 9 thousand lines (about 70% Python backend, the rest frontend and prompts). The plumbing (M1 to M3) is routine. The uncertainty sits in M0, M4 and M5, which is why the gates and a minimal harness come first: they find out early whether the app can run on the subscription and whether its scores can mean what they claim.
