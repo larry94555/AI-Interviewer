@@ -33,7 +33,36 @@ Ideally there is no limit on the form the content takes. To start, it is fine to
 
 - Mastery is evaluated **solely by asking questions** and judging how well the answers match the content being asked about.
 - The interviewer first works out the set of **topics** in the content, organized from high level categories down to details, then chooses questions that cover as many of them as the time allows.
-- The exact flow of the interview will follow the most effective approach that current best practice supports, to be settled by the state of the art analysis. The expectation is that it will be **depth first**: following a line of questioning down until it finds where the person's mastery breaks down.
+- The exact flow of the interview will follow the most effective approach that current best practice supports, to be settled by the state of the art analysis. The expectation is that it will be **depth first**: following a line of questioning down until it finds where the person's mastery breaks down. The starting point is the default strategy below.
+
+## Defaults as a baseline
+
+The interview strategy and scoring described in this section are **defaults**. They serve as a **baseline**: state of the art ideas found in the analysis will be compared against them to evaluate how effective those ideas are, and the defaults will be adjusted where best practice does better.
+
+### Default interview strategy
+
+1. Go **depth first** down a topic until the person's mastery breaks down.
+2. Then evaluate the **breadth** of each subtopic at that level, to see how much of it the person has mastered.
+3. Repeat for the next topic.
+
+### Default scoring
+
+The content is organized as a tree of topics. Level 1 topics are the core ideas, level 2 topics are the subtopics of a level 1 topic, and so on.
+
+- **Weight by inverse depth.** Each topic's weight is its share of its parent:
+  - A level 1 topic has weight 1 / (number of level 1 topics).
+  - A level 2 topic has weight (its level 1 parent's weight) / (number of subtopics of that parent), and so on down the tree.
+  - So the deeper a topic is, the smaller its weight, and a subtopic can count for at most its share of the topic it falls under.
+- **Breadth score per topic.** Each topic gets a mastery score from 0 to 1. A topic with no subtopics is scored from the answers about it. A topic with subtopics is scored from the breadth of its subtopics: the average of their scores.
+- **Overall score.** The Mastery Score is the weighted average of the level 1 topic scores, times 100.
+
+What follows from this:
+
+- If a person masters an entire subtopic, their score is exactly the percentage of the content that the subtopic covers.
+- A topic is never 100% mastered until all of its subtopics are 100% mastered.
+- Because the core topics carry the largest weights, a gap in a core idea costs more than any amount of depth in one area, which gives the breadth first behavior described under Mastery Score.
+
+**Example.** Content has 4 level 1 topics, so each is worth 25%. Topic A has 5 subtopics, each worth 5% of the total. A person who fully masters A and nothing else scores 25.00. A person who fully masters 2 of A's subtopics and nothing else scores 10.00.
 
 ## Scores
 
@@ -93,6 +122,6 @@ The goal looks achievable. These are the points to settle during the state of th
 2. **Voice.** Choose speech to text and text to speech options that run locally or cheaply and sound natural, and decide how much latency is acceptable between an answer and the next question.
 3. **Interview flow.** Confirm from current best practice whether a depth first flow (probing until mastery breaks down) is the most effective, and how it combines with the need to cover enough core ideas for a reliable breadth first score in about 30 minutes.
 4. **Topic extraction.** Define what a "topic" is for each kind of content, and how to build the hierarchy from core ideas down to details that the interview flow and the breadth first weighting of the Mastery Score rely on.
-5. **Scoring model.** Define exactly how answers become a Mastery Score and how coverage and time become an Accuracy Score, so the two scores are reproducible and the time estimate follows from them.
+5. **Scoring model.** Starting from the default scoring, define exactly how answers become a topic score, how topics the interview never reached are treated, and how coverage and time become an Accuracy Score, so the two scores are reproducible and the time estimate follows from them.
 6. **Large content.** Decide how to handle content too large to fit in one model context, such as a big repository or a long video.
 7. **Calibration.** Find a way to check the scores, for example by interviewing people (or simulated answerers) with known levels of mastery and comparing the results, and by reviewing transcripts.
