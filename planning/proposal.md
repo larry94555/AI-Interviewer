@@ -213,7 +213,7 @@ Definitions, so that the score is a real probability:
 
 This departs from the Goal in one place: with no coverage the score is P₀, not 0.00. The Goal's endpoint can only be had with a rescaled index such as 100 × (P − P₀) / (1 − P₀), and that index is **not** a probability (with P₀ = 0.4 and P = 0.7 it reads 50 while the predicted hit rate is 70%). If Larry wants the 0.00 endpoint, the proposal shows the index separately, labelled **Coverage index**, and keeps the Accuracy Score as the probability (open issue 4).
 
-**Calibration.** P must mean what it says: among interviews with Accuracy about 70, M̂ should be within ±δ of M\* about 70% of the time. The harness (section 6) measures this with a reliability plot and, if needed, fits a monotone recalibration on harness data before the score is trusted.
+**Calibration.** P must mean what it says: among interviews with Accuracy about 70, M̂ should be within ±δ of M\* about 70% of the time. The harness (section 6) measures this with a reliability plot against the sampling reference M\*, fits any monotone recalibration on training runs, and reports reliability on held out profiles and runs before the score is trusted.
 
 **Grading error** is excluded by construction, because M\* is defined with the same grader. It is reported separately as **Grading confidence** (agreement between repeated gradings, share of deferred grades) and measured against Larry's own grading (6.3).
 
@@ -258,8 +258,15 @@ The Goal's defaults are baselines, so evaluation is part of the product and star
 
 An LLM given part of the content does not have an exactly known mastery: it brings general knowledge, and what it "knows" from a passage is not a clean subset of claims. So exact ground truth comes from profiles specified independently, at the claim level:
 
-- **Tier 0, grades only (no LLM).** A profile assigns every claim a true outcome (Met, Partially met, Not met). The simulator draws observed grades from the true outcome through a grader noise model (confusion rates measured in 6.3). This tests the estimator, the policies, the Accuracy calibration and the time estimate exactly and cheaply: thousands of interviews in minutes. **Built in M0.**
-- **Tier 1, controlled answers.** The same profile drives an LLM answerer that is shown the claim table and told, per claim, to answer correctly, partly, or with "I don't know" or a plausible misconception. A check pass verifies each generated answer matches its assigned outcome before it is used. This adds the real interviewer and grader to the loop while keeping M\* known exactly. **Built in M1.**
+- **Tier 0, grades only (no LLM).** A profile assigns every claim a true outcome (Met, Partially met, Not met). For each simulated interview, the simulator **pre-generates a complete noisy grade vector**: one observed grade for every claim, drawn from its true outcome through a grader noise model (confusion rates measured in 6.3). The policy only sees the grades of the claims it selects. This tests the estimator, the policies, the Accuracy calibration and the time estimate cheaply: thousands of interviews in minutes. **Built in M0.**
+- **Tier 1, controlled answers.** The same profile drives an LLM answerer that is shown the claim table and told, per claim, to answer correctly, partly, or with "I don't know" or a plausible misconception. A check pass verifies each generated answer matches its assigned outcome before it is used. Every claim's controlled answer is also graded once by the real grader, giving a **complete graded reference** for that run; the interview itself sees only the claims it asks. This adds the real interviewer and grader to the loop. **Built in M1.**
+
+Each run is scored against **two different references**, because they answer different questions:
+
+- **Sampling reference M\*** (5.5): the level share weighted score of the full grade vector (Tier 0) or the complete graded reference (Tier 1), with the asked claims keeping the grades they actually received. Accuracy calibration is measured only against this one, since it is what the Accuracy Score claims to predict.
+- **True mastery M_true**: the weighted score of the assigned true outcomes. Comparing M\* and M̂ against it measures grading error and overall mastery error, which the Accuracy Score deliberately excludes.
+
+**Fit and test on separate data.** Priors (d, τ, μ, σ, claim difficulty) and any Accuracy recalibration are fitted on training runs. Reliability plots, bias and error are reported on **held out profiles and held out runs**, never on the runs used for fitting.
 
 Profiles must be uneven, not just "50% of everything": core only; one branch deep, rest absent; details without core; uniform partial; misconception prone; random. Metrics are reported **per profile**: bias (signed error), not only mean absolute error, plus the Accuracy reliability plot and questions needed to reach Accuracy 80.
 
