@@ -69,7 +69,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R27 | Open issues 1 to 5 of the proposal. **Decided 2026-12-14 (Larry):** 1 and 2 are known (his laptop, Max plan); 3 is his level share rule; 4 and 5 are replaced by his scoring rule (unreached topics score 0; Accuracy is above 0 from the first answer and 0 with none). R27 only records the M0 measurements. |
 | R28 | If Gate 1 or Gate 2 failed: stop, change plan, or allow an API key (GATE-3). Only Larry can decide; building M1 waits for it. |
 | R33 | Frontend build. Technical choice made by Claude (2026-12-14), which Larry can change: plain TypeScript bundled with `esbuild`, no framework *(default)*. |
-| R40 | Default target Accuracy for stopping early. The simplest option is 80 *(default)*, the level the harness reports questions for (EVAL-6). |
+| R40 | **Decided 2026-12-14 (Larry):** target Accuracy 90, set in `interviewer.toml`, lowered later if interviews run too long. The interview stops at the time budget, or earlier only when every topic it can still reach is covered to the target; Accuracy alone never stops it. |
 | R57 | Whisper model size, picked by the measurements in R24. |
 | R64 | Audio recording format. The simplest option is off by default, saved as WebM Opus from the browser *(default)*. |
 | R68 | Web crawl limits. Technical choice made by Claude (2026-12-14), which Larry can change: same site only, depth 1 by default, at most 50 pages *(default)*. |
@@ -206,7 +206,7 @@ This is the minimal M0 harness (HARNESS-0): a simulator with known truth that te
 - Picks the topic whose next question raises the Accuracy Score most, with a small random term; keeps asking from a topic's pool until its confidence reaches the target or mastery breaks down.
 - Descends into a topic's subtopics only when the topic was answered well (Larry's rule).
 - Breakdown: one Not met, or two Partially met in a row (Not answered does not count); then one question on each sibling subtopic and a new round.
-- Stops at the time budget, or early at the target Accuracy.
+- Stops at the time budget, or earlier only when every topic it can still reach is covered to the target Accuracy (90 by default).
 - **Can show:** a simulated "one branch deep" candidate gets a deep round in that branch and shallow checks elsewhere, visible in the policy log.
 
 ### R18. Harness runner and references (Medium) · items EVAL-3, EVAL-4, HARNESS-0 (part 1)
@@ -217,7 +217,7 @@ This is the minimal M0 harness (HARNESS-0): a simulator with known truth that te
 - **Can show:** `interviewer harness run` writes a results file with the Mastery Score, M\*, M_true, Accuracy and each P_t for each run, split into training and held out.
 
 ### R19. Per profile metrics and report (Medium) · items EVAL-6, HARNESS-0 (part 2)
-- Per profile signed bias and mean absolute error of the Mastery Score against M\*, a per topic confidence reliability plot and questions needed to reach Accuracy 80, on held out runs only.
+- Per profile signed bias and mean absolute error of the Mastery Score against M\*, a per topic confidence reliability plot and questions needed to reach the target Accuracy (90), on held out runs only.
 - Writes an HTML report with the plots.
 - **Can show:** the report shows, for each profile type, bias and error against T-2 and the reliability plot against T-3.
 
@@ -234,7 +234,7 @@ This is the minimal M0 harness (HARNESS-0): a simulator with known truth that te
 ### R22. Time estimate prototype (Medium) · items TIME-1 (partial), HARNESS-0 (part 3)
 - Monte Carlo continuation with the active policy from the current per topic estimates, giving the number of questions to reach a target Accuracy.
 - Checked in the harness against the questions actually needed.
-- **Can show:** the report compares predicted and actual questions to reach Accuracy 80 per profile.
+- **Can show:** the report compares predicted and actual questions to reach the target Accuracy per profile.
 
 ### R23. Harness exit report (Simple) · item HARNESS-0 (part 4)
 - Runs the full harness and records the exit result in `planning/m0-results.md`: Mastery bias against M\* per profile type, calibration of P_t, and whether the method must be revised before M1.
@@ -345,7 +345,7 @@ The interview itself, typed: storage, the one call per turn interviewer, the con
 
 ### R40. Interview controller (Medium) · items FLOW-8, FLOW-9, FLOW-10, MODEL-7 (part 2)
 - Runs the loop and the clock with the policy, the interviewer and storage; one long lived session per role for the whole interview.
-- Settings: English only, δ = ±5, time budget (30 minutes by default), target Accuracy (80 by default, decision row R40).
+- Settings in `interviewer.toml`: English only, δ = ±10 points per topic, time budget (30 minutes by default), target Accuracy (90 by default, decision row R40).
 - The start screen reminds the person not to look at the content (not enforced).
 - Log lines: `interview.start`, `interview.turn`, `interview.end` (with reason: time or target).
 - **Can show:** Larry starts a typed interview from the chat page, answers a few questions and ends it; the folder holds the transcript and the policy log.
@@ -354,7 +354,7 @@ The interview itself, typed: storage, the one call per turn interviewer, the con
 - The per topic estimates (R11) on provisional grades update after each answer and feed the adaptive policy and the early stop.
 - The policies from R16 and R17 run unchanged on the live estimates.
 - Log lines: `live.update` (time, Mastery, Accuracy).
-- **Can show:** during a typed interview the policy log shows each move with the live Mastery and Accuracy, and an interview with a low target Accuracy stops early.
+- **Can show:** during a typed interview the policy log shows each move with the live Mastery and Accuracy, and an interview on a small tree stops early once every reachable topic is covered to the target.
 
 ## Milestone 9: Final grading and scoring gate
 
@@ -565,7 +565,7 @@ The M5 validation: Larry reviews interviews and overrides grades when he chooses
 
 ### R80. Time estimate during the interview (Medium) · item TIME-1
 - The Monte Carlo time estimate from R22, using the measured seconds per exchange, shown live and improving during the interview.
-- **Can show:** the chat shows "about N minutes to reach Accuracy 80", and the number changes as answers come in.
+- **Can show:** the chat shows "about N minutes to reach Accuracy 90", and the number changes as answers come in.
 
 ### R81. Pre-interview time estimate (Simple) · item TIME-2
 - An estimate from the tree and the fitted priors before the interview starts.
