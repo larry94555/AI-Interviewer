@@ -56,20 +56,24 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 - Tests that need Claude or a microphone are marked `manual` and are run by hand on Larry's laptop; their results go in the PR's proof.
 - Everything runs on Larry's laptop, tests included. GitHub is for version control only: no CI there (Larry, 2026-12-14). A single command, `scripts\check.bat`, runs the tests, lint and type checks, and each PR's proof shows its output.
 
-**Decisions.** This table lists only decisions that change what Larry sees or does, and what he decided. Technical details (libraries, build tools, file formats, internal settings) are decided in the PR that needs them and explained in its description; the entries below mark such choices *(default)*.
+**Decisions.** This table lists only decisions that change what Larry sees or does. Every row is one decision, and every row is decided. Technical details (libraries, build tools, file formats, internal settings, run counts) are decided in the PR that needs them and explained in its description; the entries mark such choices *(default)*. A new decision gets its own row once it is made, starting with "Decided", with the date, what was picked and what was rejected, and it is recorded in `features.md` too.
 
 | Before | Decision |
 |---|---|
-| R1 | **Decided 2026-12-14 (Larry):** no question is sent to Anthropic. Gate 1 is a recorded reading of the terms at build time, re-checked before each release, because the app is for Larry alone, on his own laptop and plan, which matches the "ordinary, individual usage" the terms describe. Rejected: Larry sending Anthropic a drafted question, as more effort than a single user tool needs. |
-| R2 | **Decided 2026-12-14 (Larry):** the standard `pip` and `venv`, with a pinned `requirements.txt` (so `interviewer audit verify` can rebuild with the same versions), plus `pytest`, `ruff` and `mypy`. Rejected: `uv`, faster but an extra tool with no real gain for a single user project. |
-| R7 | **Decided 2026-12-14 (Larry):** the repository is not fixed in the plan. Every command that needs content takes the repository as an argument, and Larry picks it when he runs the program. When a check during development needs a repository, it uses this project's own repository (AI Interviewer). Gate 2 runs on the subscription when Larry runs it, within the usage caps. |
-| R13 | **Decided 2026-12-14 (Larry's scoring rule):** Accuracy is the confidence that each reached topic's sample represents its pool, calculated exactly (no random draws). Default tolerance δ = 10 points on a topic's 0 to 100 scale, a technical choice made by Claude that Larry can change. |
-| R27 | Open issues 1 to 5 of the proposal. **Decided 2026-12-14 (Larry):** 1 and 2 are known (his laptop, Max plan); 3 is his level share rule; 4 and 5 are replaced by his scoring rule (unreached topics score 0; Accuracy is above 0 from the first answer and 0 with none). R27 only records the M0 measurements. |
-| R28 | Only if a gate failed (GATE-3). If Gate 2 failed, usage is shrunk first (cheaper models, fewer grader runs, tighter caps); if that is not enough, or Gate 1 failed, Larry decides to stop or change plan. **Never an API key** (Larry, 2026-12-14). If both gates pass, there is nothing to decide. |
-| R40 | **Decided 2026-12-14 (Larry):** target Accuracy 90, set in `interviewer.toml`, lowered later if interviews run too long. The interview stops at the time budget, or earlier only when every topic it can still reach is covered to the target; Accuracy alone never stops it. |
-| R73 | Which contents the comparisons use: given as arguments when Larry runs them, as in R7, with this project's own repository during development. Comparisons may use the subscription when Larry runs them (Larry, 2026-12-14); the number of Tier 1 runs is an argument, 30 per content by default, within the usage caps. |
-
-Once a decision is made, its row says what was picked, the date, and what was rejected and why, and the decision is recorded in `features.md` too.
+| R1 | **Decided** 2026-12-14 (Larry): no question is sent to Anthropic. Gate 1 is a dated reading of the terms at build time, re-checked before each release, because the app is for Larry alone on his own laptop and plan. Rejected: sending Anthropic a question, as more effort than a single user tool needs. |
+| R1 | **Decided** 2026-12-14 (Larry): never an API key. If Gate 2 fails, usage is shrunk first (cheaper models, fewer grader runs, tighter caps); if that is not enough, or Gate 1 fails, Larry chooses to stop or to change his plan (GATE-3). |
+| R2 | **Decided** 2026-12-14 (Larry): everything runs on Larry's laptop, tests included. GitHub is for version control only, with no CI. Rejected: CI on GitHub. |
+| R2 | **Decided** 2026-12-14 (Larry): the standard `pip` and `venv`. Rejected: `uv`, an extra tool with no real gain here. |
+| R4a | **Decided** 2026-12-14 (Larry): a model configuration file sets each role's model, always the simplest and cheapest model that does the job; nothing above Opus 5.5 and never Fable, enforced by a model gate (MODEL-4, MODEL-10, MODEL-11). |
+| R4b | **Decided** 2026-12-14 (Larry): an optional cap on Claude calls per model, per run and per day, so a run cannot use up the plan (MODEL-12). |
+| R5 | **Decided** 2026-12-14 (Larry): automated tests never use the subscription. When Larry runs the app on his laptop, any check may use it: Gate 2, Tier 1 runs and the comparisons, within the caps. |
+| R7 | **Decided** 2026-12-14 (Larry): no content is fixed in the plan. Every command that needs content, including Gate 2 (R7) and the comparisons (R73), takes it as an argument and Larry picks it when he runs the program. Checks during development use this project's own repository. |
+| R10 | **Decided** 2026-12-14 (Larry): Larry's scoring rule. A topic is scored from the sample of its own question pool that was asked; a topic never reached scores 0, so 100 needs every level reached; the interview goes into a topic's subtopics only after the topic was answered well. Rejected: the proposal's model that estimated unreached topics (proposal 5.3, 5.4). |
+| R13 | **Decided** 2026-12-14 (Larry): the Accuracy Score is the confidence that each reached topic's sample represents its whole pool, weighted by topic; 0 with no answers and above 0 from the first answer. Rejected: closeness to a full coverage score (proposal 5.5). |
+| R24 | **Decided** 2026-12-14 (Larry): the app never depends on Larry grading answers. He checks it through the audit and his own testing at the end of each milestone. Rejected: the grader study, blind grading and review checklist (SPIKE-3, REVIEW-3, REVIEW-4). |
+| R27 | **Decided** 2026-12-14 (Larry): the proposal's open issues 1 to 5 are closed: 1 and 2 are his laptop and Max plan, 3 is his level share rule, 4 and 5 are replaced by his scoring rule (rows R10 and R13). |
+| R40 | **Decided** 2026-12-14 (Larry): target Accuracy 90 by default, set in `interviewer.toml`, to be lowered if interviews run too long. |
+| R40 | **Decided** 2026-12-14 (Larry): an interview stops at the time budget, or earlier only when every topic it can still reach is covered to the target Accuracy. Accuracy alone never stops it. Rejected: stopping as soon as Accuracy reaches the target, which would leave unreached topics at 0. |
 
 ## Milestone 1: Claude access and the gates
 
@@ -79,7 +83,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - Adds `planning/gates.md`: the terms read at build time (with links and dates) and the reading that a personal single user app on the Agent SDK with Larry's own plan is ordinary, individual use. No question is sent to Anthropic (decision row R1).
 - Records the gate failure path from GATE-3 (shrink usage, then stop or change plan; never an API key).
 - No code and no log lines.
-- **Can show:** `planning/gates.md` holds the dated reading of the terms. If the terms have changed so that this use is clearly not allowed, building past M0 stops until Larry decides (decision row R28).
+- **Can show:** `planning/gates.md` holds the dated reading of the terms. If the terms have changed so that this use is clearly not allowed, building past M0 stops until Larry decides (GATE-3).
 
 ### R2. Project skeleton (Simple) · item PLAT-1 (part 1)
 - Python 3.12 package `interviewer` installed with `pip` into a `venv`, with pinned versions in `requirements.txt`; `pytest`, `ruff` (lint and format) and `mypy`; `scripts\check.bat` runs them all on the laptop (no CI on GitHub).
@@ -127,7 +131,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** the spike prints the first turn's start up time, the later turns' times, and the time from interrupt to the stream stopping.
 
 ### R7. Plan capacity measurement (Medium) · items GATE-2, SPIKE-4 (partial)
-- `interviewer spike capacity <repo>` replays a full interview's worth of calls on Larry's plan: a topic build sized workload, 35 interviewer turns on the fast model and k = 3 final grading on the strong model (decision row R7).
+- `interviewer spike capacity <repo>` replays a full interview's worth of calls on Larry's plan: a topic build sized workload, 35 interviewer turns on the fast model and k = 3 final grading on the strong model (decision rows R5 and R7).
 - Records the usage the SDK reports per call and per phase; Larry notes the plan's usage meter before and after.
 - Results go in `planning/gates.md`.
 - Log lines: `capacity.phase.start`, `capacity.phase.end`.
