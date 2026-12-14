@@ -23,7 +23,7 @@ All features start as **Planned** unless marked Conditional.
 | GATE-3 | **Gate failure path.** If Gate 1 or 2 fails, Larry decides: stop, change plan, or allow an API key (a scope change only Larry can approve). | M0 | 8 (#6) | Planned |
 | SPIKE-1 | Agent SDK spike: streaming, persistent session, interrupting a running query. | M0 | 10 | Planned |
 | SPIKE-2 | Voice loop spike: latency and barge in measured on Larry's laptop with STT, TTS, browser and Claude Code running together under load; rated side by side against Larry's Chakra experience. Picks the Whisper model size by measured latency and accuracy on Larry's voice. | M0 | 3.2, 4.4, 10 | Planned |
-| SPIKE-3 | Grader agreement mini study on 50 answers (Cohen's κ against Larry). | M0 | 10 | Planned |
+| SPIKE-3 | Grader agreement mini study on 50 answers (Cohen's κ against Larry). | M0 | 10 | Dropped (Larry, 2026-12-14): the app must not depend on Larry grading. The grader is checked through the audit (evidence quotes, AUDIT-1 to AUDIT-5) and Larry's own testing at each milestone. |
 | HARNESS-0 | **Minimal M0 harness:** Tier 0 simulator (EVAL-1) driving a prototype of the mastery estimator (SCORE-6 to SCORE-8), the question policies (FLOW-1 to FLOW-6), the Accuracy calculation and calibration (ACC-1, ACC-5) and the time estimate (TIME-1, TIME-2), with initial prior fitting on training runs (SCORE-10, EVAL-4). The product versions of these stay in their own milestones. **Exit criteria:** on held out Tier 0 runs the estimator is unbiased enough for every profile type (EVAL-5, EVAL-6) and P is calibrated; otherwise the model is revised before M1. | M0 | 6.1, 10 | Planned |
 | SPIKE-4 | Measure the estimates marked *estimate* in the proposal: model update time, time to results, end of speech latencies, subscription usage. | M0 | 7 | Planned |
 
@@ -37,7 +37,7 @@ All features start as **Planned** unless marked Conditional.
 | MODEL-1 | **Claude Agent SDK (Python)** signed in with Larry's own plan, **subscription only**. No API key path in the design. | M1 | 3.1 | Planned |
 | MODEL-2 | `ModelClient` interface, so an API key implementation could be added later as a small change. Adding one is a scope change that needs Larry's agreement. | M1 | 3.1 | Planned |
 | MODEL-3 | The app never reads, stores or passes on Claude.ai credentials; sign in happens through Claude Code's own flow. | M1 | 3.1 | Planned |
-| MODEL-4 | Model roles through the Agent SDK `model` option, set in the model configuration file (MODEL-10). **Each role uses the simplest and cheapest model that does its job** (Larry, 2026-12-14): starting defaults are Haiku 5.5 for interviewer turns, provisional grades, chunk summaries and the Tier 1 answerer, and Sonnet 5.5 for the topic tree and final grading. A role moves up to a stronger model only when a check shows the cheaper one is not good enough (for example the grading study, SPIKE-3), and **never above Opus 5.5**. | M1 | 4.3 | Changed: cheapest model per role, Opus 5.5 at most |
+| MODEL-4 | Model roles through the Agent SDK `model` option, set in the model configuration file (MODEL-10). **Each role uses the simplest and cheapest model that does its job** (Larry, 2026-12-14): starting defaults are Haiku 5.5 for interviewer turns, provisional grades, chunk summaries and the Tier 1 answerer, and Sonnet 5.5 for the topic tree and final grading. A role moves up to a stronger model only when a check shows the cheaper one is not good enough (Tier 1 known answers, EVAL-2, or Larry's milestone testing), and **never above Opus 5.5**. | M1 | 4.3 | Changed: cheapest model per role, Opus 5.5 at most |
 | MODEL-5 | Streaming with `include_partial_messages=True`, feeding TTS as text arrives. | M1 | 4.3 | Planned |
 | MODEL-6 | Structured outputs for topic tree and grade JSON. | M1 | 4.3 | Planned |
 | MODEL-7 | One long lived Agent SDK session per role for the interview, so start up cost is paid once. | M1 | 4.3, 4.4 | Planned |
@@ -193,8 +193,8 @@ All features start as **Planned** unless marked Conditional.
 |---|---|---|---|---|
 | REVIEW-1 | **Review UI:** transcript with provisional and final grades, evidence inline, interruptions and overrides. | M5 | 4.1 (#10) | Planned |
 | REVIEW-2 | **Grade override:** Larry can override any grade; the gate reruns and the override is saved as calibration data. | M5 | 4.1 (#10) | Planned |
-| REVIEW-3 | **Blind independent grading** mode: Larry grades a sample of real answers without seeing the AI grade; Cohen's κ is computed and the confusion rates feed the Tier 0 noise model. | M5 | 6.3 | Planned |
-| REVIEW-4 | **Transcript review checklist:** was each question relevant and fair, did it leak the answer, did coverage match the plan, does each grade's evidence support it. | M5 | 6.3 | Planned |
+| REVIEW-3 | **Blind independent grading** mode: Larry grades a sample of real answers without seeing the AI grade; Cohen's κ is computed and the confusion rates feed the Tier 0 noise model. | M5 | 6.3 | Dropped (Larry, 2026-12-14): as SPIKE-3; Larry reviews scores through the audit when he chooses. |
+| REVIEW-4 | **Transcript review checklist:** was each question relevant and fair, did it leak the answer, did coverage match the plan, does each grade's evidence support it. | M5 | 6.3 | Dropped (Larry, 2026-12-14): Larry reviews transcripts himself at each milestone, with the review UI (REVIEW-1). |
 | EVAL-1 | **Tier 0 simulator** (no LLM): profiles assign every claim a true outcome; each simulated interview pre-generates a complete noisy grade vector through a grader noise model; the policy sees only the grades it selects. Thousands of runs in minutes. | M0 | 6.1 | Planned |
 | EVAL-2 | **Tier 1 controlled answers:** an LLM answerer given the claim table answers each claim correctly, partly, with "I don't know" or a plausible misconception; a check pass verifies each answer matches its outcome; every claim is graded once by the real grader for a complete graded reference. | M1 | 6.1 | Planned |
 | EVAL-3 | **Two references** per run. **Sampling reference M\***: the level share weighted score in which every **asked claim keeps the grade it actually received in the interview**, and only the remaining claims take their grade from the full grade vector (Tier 0) or the complete graded reference (Tier 1). Accuracy calibration is measured only against M\*. **True mastery M_true**: the weighted score of the assigned true outcomes, which measures grading and overall mastery error. | M0 | 6.1 | Planned |
@@ -212,7 +212,7 @@ A feature is not finished until the targets that depend on it are measured. Targ
 
 | ID | Measure | Target |
 |---|---|---|
-| T-1 | Grader agreement with Larry (3 levels) | Cohen's κ ≥ 0.6 |
+| T-1 | Grader agreement with Larry (3 levels) | Dropped (Larry, 2026-12-14), with SPIKE-3 and REVIEW-3 |
 | T-2 | Mastery error on ground truth profiles (Tier 0 and 1), 30 min, ≤ 60 nodes | MAE ≤ 8 points; signed bias within ±5 for every profile type |
 | T-3 | Accuracy calibration | Observed hit rate within 10 points of the stated probability in every band |
 | T-4 | Provisional vs. final grade | Policy move differs in ≤ 15% of turns; Accuracy in 30 min within 5 points of a run that waited for final grades |
@@ -221,7 +221,7 @@ A feature is not finished until the targets that depend on it are measured. Targ
 | T-7 | Fuller assessment | 30 minute score within ±10 points |
 | T-8 | Repeat interviews | Mastery Scores within ±10 points |
 | T-9 | Self tests | Known > studied > unseen, every time |
-| T-10 | Review | ≥ 90% of questions judged fair and relevant |
+| T-10 | Review | Dropped (Larry, 2026-12-14), with REVIEW-4; Larry judges this in his milestone testing |
 | T-11 | End of speech to first audible response | p50 ≤ 1.5 s |
 | T-12 | End of speech to first word of next question | p50 ≤ 2.0 s, p90 ≤ 3.0 s |
 | T-13 | Interruption to silence | ≤ 300 ms |
@@ -252,12 +252,12 @@ Each requirement in [Goal.md](Goal.md) and the features that deliver it.
 | Accuracy Score 0.00 to 100.00 (deviation at zero coverage, see proposal 7.5) | ACC-1 to ACC-5 |
 | Repeated sampling accuracy hypothesis tested against standard methods | ACC-6, ACC-7, EVAL-7 |
 | About 30 minutes; time estimate for a target accuracy | FLOW-5, FLOW-8, TIME-1, TIME-2 |
-| Transcript for review of how well the interviewer does | STORE-1, STORE-3, REVIEW-1, REVIEW-4 |
+| Transcript for review of how well the interviewer does | STORE-1, STORE-3, REVIEW-1 |
 | Score audit: every input number with a concise reason, recomputable in a spreadsheet from CSV | AUDIT-1 to AUDIT-5, STORE-4, T-5, T-6 |
 | Deterministic gate; Claude supplies inputs only; scoring after the interview | GRADE-4, GRADE-5, GATE-S1 to GATE-S9 |
 | Response time is the priority without losing quality | ASK-1, ASK-7, MODEL-5, MODEL-7, VOICE-3, VOICE-4, VOICE-8, T-11, T-12 |
 | Easy to interrupt; Chakra parity | MODEL-8, VOICE-5, VOICE-6, VOICE-7, SPIKE-2, T-13, T-14 |
-| Calibration of the scores | HARNESS-0, ACC-5, EVAL-1 to EVAL-10, REVIEW-2, REVIEW-3, SCORE-10 |
+| Calibration of the scores | HARNESS-0, ACC-5, EVAL-1 to EVAL-10, REVIEW-2, SCORE-10, AUDIT-1 to AUDIT-5 |
 | Large content | TOPIC-5, TOPIC-6 |
 
 ## 16. Not planned for now
@@ -277,6 +277,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | Decision (Larry): the app is fully AI run and never depends on Larry grading. Dropped SPIKE-3, REVIEW-3, REVIEW-4 and targets T-1 and T-10. The grader is checked through the audit and Larry's own testing at the end of each milestone. |
 | 2026-12-14 | Decisions (Larry): every check, including Gate 2, the grading study, Tier 1 and the comparisons, may use the subscription when Larry runs the app on his laptop. Added MODEL-10 (model configuration file), MODEL-11 (model gate: nothing above Opus 5.5, never Fable) and MODEL-12 (usage cap). MODEL-4 changed to the cheapest model that does each job. |
 | 2026-12-14 | Decision (Larry): Gate 1 is a recorded reading of the terms, with no question sent to Anthropic, because the app is for Larry alone. GATE-1 changed to match. |
 | 2026-12-14 | Alignment fixes from review: added HARNESS-0 (M0 harness scope and exit criteria); SCORE-10 split into initial M0 fit and later refits; units made explicit in SCORE-1 and SCORE-5; EVAL-3 states that asked claims keep their received grades in M\*; GATE-1 adds the re-check before each release. |
