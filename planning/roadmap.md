@@ -227,7 +227,7 @@ This is the minimal M0 harness (HARNESS-0): a simulator with known truth that te
 - **Can show:** the report shows, for each profile type, bias and error against T-2 and the reliability plot against T-3.
 
 ### R20. Prior fitting on training runs (Medium) · item SCORE-10 (part 1)
-- Fits the Beta prior per level on training runs (empirical Bayes) and saves it as versioned priors; the prior affects only the Accuracy Score.
+- Fits the three parameter Dirichlet prior per level on training runs (empirical Bayes) and saves it as versioned priors; the prior affects only the Accuracy Score.
 - The estimator loads the latest priors.
 - Log lines: `priors.fit.end`, `priors.loaded`.
 - **Can show:** held out calibration of P_t in the report improves after fitting, compared with the uniform prior.
@@ -436,9 +436,9 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 - **Can show:** Larry opens the files in a spreadsheet, types the formulas, and gets the reported Mastery (T-5, T-6).
 
 ### R50. Accuracy and checks audit files (Simple) · items AUDIT-2, AUDIT-3, AUDIT-4 (part 2)
-- `audit_accuracy.csv`: a first row naming the method, then one row per reached topic with its weight, pool size, asked, sum of grades, prior, δ and P_t.
+- `audit_accuracy.csv`: a first row naming the method, and the interview's scoring snapshot, then one row per reached topic with its weight, pool size, the three grade counts (Not met, Partially met, Met), the three prior parameters, δ, raw P_t and calibrated P_t.
 - `audit_checks.csv`: the gate's validation results.
-- A test recomputes Accuracy as 100 × SUMPRODUCT(weight, P_t) / SUM(weight) from the file.
+- A test recomputes Accuracy as 100 × SUMPRODUCT(weight, calibrated P_t) / SUM(weight) from the file.
 - **Can show:** that formula in a spreadsheet gives the reported Accuracy.
 
 ### R51. Audit verify command (Medium) · item AUDIT-5
@@ -600,7 +600,7 @@ The M4 comparisons on the harness: the remaining policy and Accuracy methods, th
 - **Can show:** the harness reports the bootstrap method's per topic reliability beside the other two.
 
 ### R73. Comparison runner and configurations (Medium) · item EVAL-7 (part 1)
-- Runs the comparisons with Tier 0 runs and Tier 1 runs per content: policy, per topic Accuracy method and level share settings, each as a named configuration.
+- Runs the comparisons with enough Tier 0 runs (10,000 per configuration by default) and at least 30 Tier 1 runs per content (EVAL-7), within the usage caps: policy, per topic Accuracy method and level share settings, each as a named configuration.
 - The proposal's "unasked claims: model estimate against zero" experiment is not run: Larry's scoring rule settled it, and the old model is not reintroduced.
 - **Can show:** `interviewer harness compare` runs every configuration and writes one results file per configuration.
 
