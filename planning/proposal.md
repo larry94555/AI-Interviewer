@@ -258,7 +258,7 @@ The Goal's default (random topic, depth then breadth, no floor) is kept as a sel
 
 **Natural responses.** The interviewer responds as the model naturally would: it reacts to the answer, adds information when that helps (for example, correcting a misunderstanding the person stated), and asks the next question. The one guard is that added information must not give away claims that have not been asked yet, since that would inflate later answers; the prompt and the grader's question check enforce this.
 
-**Unresponsive or unclear answers.** If the person does not answer (silence, off topic, or an answer too unclear to grade), the interviewer makes a reasonable effort: one rephrase and, if needed, one clarifying follow up, or a gentle prompt after a long silence. If that fails, it moves on to the next topic. Such a claim is graded **Not answered**, which the scoring treats exactly like an unasked claim: it gets a model prediction, not a zero, and it does not count as mastery breaking down in the depth first rule. The exception is an answer that suggests the person is **faking it, pretending, or does not know** ("I don't know", confident but wrong, or vague words that hide a wrong idea): that is graded **Not met**, and the grader must quote the words that show it. Larry's reasoning is that the interview confirms mastery, so missing evidence is not evidence against the person.
+**Unresponsive or unclear answers.** If the person does not answer (silence, off topic, or an answer too unclear to grade), the interviewer makes a reasonable effort (settled with Larry): one rephrase and, if needed, one clarifying follow up, and a gentle prompt after about 20 seconds of silence. If that fails, it moves on to the next topic. Such a claim is graded **Not answered**, which the scoring treats exactly like an unasked claim: it gets a model prediction, not a zero, and it does not count as mastery breaking down in the depth first rule. The exception is an answer that suggests the person is **faking it, pretending, or does not know** ("I don't know", confident but wrong, or vague words that hide a wrong idea): that is graded **Not met**, and the grader must quote the words that show it. Larry's reasoning is that the interview confirms mastery, so missing evidence is not evidence against the person.
 
 ### 5.7 Grading: provisional during the interview, final after it
 
@@ -453,7 +453,7 @@ Where the proposal departs from, or has to interpret, the Goal as written:
 | 9 | **What counts as "mastery breaks down"** in depth first rounds? | One Not met, or two Partially met in a row (5.6). Tuned in the harness. |
 | 10 | **May the person look at the content during the interview?** | No, by convention; not enforced. |
 | 11 | **Language and δ.** | English only at first; δ = ±5 points, configurable. |
-| 12 | **What counts as "reasonable effort"** before moving on from an unresponsive or unclear answer. | One rephrase plus one clarifying follow up, or a prompt after about 20 s of silence; tune in M1 (5.6). |
+| 12 | **What counts as "reasonable effort"** before moving on from an unresponsive or unclear answer. | **Settled by Larry**: one rephrase plus one clarifying follow up, and a prompt after about 20 s of silence (5.6). |
 | 13 | **Background grading during the interview** so the policy can correct a wrong provisional grade? | Off, so scoring stays at the end as Larry asked; turn on only if the harness shows provisional grades cost material Accuracy (5.7). |
 
 ## 9. Risks
