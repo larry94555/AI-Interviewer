@@ -10,24 +10,24 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 
 | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
 |---|---|---|---|---|---|---|
-| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 0% | 0 of 9 | 10.7% |
-| 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights, Mastery and Demonstrated, and Larry's seven worked examples pass. | R8 to R10 | 3 | 0% | 0 of 3 | 3.6% |
-| 3 | **[Mastery estimator](#milestone-3-mastery-estimator).** From partial grades the model predicts the unasked claims in under a second and the Accuracy Score is computed. | R11 to R14 | 4 | 0% | 0 of 4 | 4.8% |
-| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.7% |
+| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 0% | 0 of 9 | 10.8% |
+| 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 0% | 0 of 3 | 3.6% |
+| 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 0% | 0 of 3 | 3.6% |
+| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.8% |
 | 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 3 | 0% | 0 of 3 | 3.6% |
 | 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 0% | 0 of 5 | 6.0% |
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.8% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 6.0% |
-| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery, Demonstrated and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 8.3% |
+| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 8.4% |
 | 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53 | 5 | 0% | 0 of 5 | 6.0% |
 | 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 3 | 0% | 0 of 3 | 3.6% |
-| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65 | 9 | 0% | 0 of 9 | 10.7% |
+| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65 | 9 | 0% | 0 of 9 | 10.8% |
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 4 | 0% | 0 of 4 | 4.8% |
-| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 6 | 0% | 0 of 6 | 7.1% |
-| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 9.5% |
-| | **Total** | | **84** | **0%** | **0 of 84** | **100%** |
+| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 6 | 0% | 0 of 6 | 7.2% |
+| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 9.6% |
+| | **Total** | | **83** | **0%** | **0 of 83** | **100%** |
 
-Sizes: 28 Simple, 56 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
+Sizes: 27 Simple, 56 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
 ## How sizes were judged
 
@@ -64,10 +64,9 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R2 | **Decided 2026-12-14 (Larry):** the standard `pip` and `venv`, with a pinned `requirements.txt` (so `interviewer audit verify` can rebuild with the same versions), plus `pytest`, `ruff` and `mypy`. Rejected: `uv`, faster but an extra tool with no real gain for a single user project. |
 | R7 | **Decided 2026-12-14 (Larry):** the repository is not fixed in the plan. Every command that needs content takes the repository as an argument, and Larry picks it when he runs the program. When a check during development needs a repository, it uses this project's own repository (AI Interviewer). Gate 2 runs on the subscription when Larry runs it, within the usage caps. |
 | R8 | Schema library. Technical choice made by Claude (2026-12-14), which Larry can change: Pydantic v2 *(default)*, which also gives the JSON schemas for structured outputs. |
-| R11 | Inference method for the mastery model (SCORE-7 allows MCMC or Laplace). Technical choice made by Claude (2026-12-14), which Larry can change: a Laplace approximation in NumPy and SciPy *(default)*, because it is fast enough for live updates; NumPyro MCMC is kept as a check in tests if Laplace proves biased. |
-| R13 | Number of simulation draws for Accuracy. Technical choice made by Claude (2026-12-14), which Larry can change: 4,000 draws with a fixed seed *(default)*. |
+| R13 | **Decided 2026-12-14 (Larry's scoring rule):** Accuracy is the confidence that each reached topic's sample represents its pool, calculated exactly (no random draws). Default tolerance δ = 10 points on a topic's 0 to 100 scale, a technical choice made by Claude that Larry can change. |
 | R18 | Training and held out split for the harness. Technical choice made by Claude (2026-12-14), which Larry can change: separate random seeds and separate profile instances, 70% training and 30% held out *(default)*. |
-| R27 | Open issues 1 to 5 of the proposal (laptop and models, plan, level shares, Accuracy at zero coverage, headline score for unasked claims). Larry decides them at the M0 exit; the recommendations in proposal section 8 are the defaults. |
+| R27 | Open issues 1 to 5 of the proposal. **Decided 2026-12-14 (Larry):** 1 and 2 are known (his laptop, Max plan); 3 is his level share rule; 4 and 5 are replaced by his scoring rule (unreached topics score 0; Accuracy is above 0 from the first answer and 0 with none). R27 only records the M0 measurements. |
 | R28 | If Gate 1 or Gate 2 failed: stop, change plan, or allow an API key (GATE-3). Only Larry can decide; building M1 waits for it. |
 | R33 | Frontend build. Technical choice made by Claude (2026-12-14), which Larry can change: plain TypeScript bundled with `esbuild`, no framework *(default)*. |
 | R40 | Default target Accuracy for stopping early. The simplest option is 80 *(default)*, the level the harness reports questions for (EVAL-6). |
@@ -143,11 +142,11 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 
 ## Milestone 2: Scoring core
 
-The scores are the product, so the plain calculations come next: the topic tree data model, level share weights, and Mastery and Demonstrated, proven against Larry's seven worked examples. Everything later builds on these.
+The scores are the product, so the plain calculations come next: the topic tree data model, level share weights, and the Mastery Score by Larry's scoring rule, proven against his seven worked examples. Everything later builds on these.
 
 ### R8. Topic tree model and schema (Medium) · items TOPIC-2 (partial), TOPIC-3
 - Pydantic models for topics, claims (text, source pointer, difficulty guess) and the tree; the JSON schema for `topics.json`.
-- Shape checks: 3 to 8 level 1 topics, 2 to 8 children per node, 1 to 5 claims per node.
+- Shape checks: 3 to 8 level 1 topics, 2 to 8 children per node, a pool of 5 to 15 claims per node.
 - A synthetic tree generator for tests and the harness.
 - `interviewer tree check <topics.json>` reports shape problems.
 - Log lines: `tree.loaded`, `tree.shape_error`.
@@ -155,41 +154,36 @@ The scores are the product, so the plain calculations come next: the topic tree 
 
 ### R9. Level shares and weights (Medium) · items SCORE-1, SCORE-2, SCORE-3
 - Default level shares for 1 to 4 levels (100; 80 / 20; 62 / 31 / 7; 56 / 28 / 13 / 3), overridable per content.
-- Topic weights: level 1 by importance (equal by default), deeper levels equally among a parent's subtopics, claims equally within a topic; shallow branches take the shares of the missing levels.
-- `interviewer tree weights <topics.json>` prints every topic's and claim's weight.
+- Topic weights: level 1 by importance (equal by default), deeper levels equally among a parent's subtopics; shallow branches take the shares of the missing levels.
+- `interviewer tree weights <topics.json>` prints every topic's weight.
 - **Can show:** the printed weights add to 100 points, and a shallow branch visibly takes the shares below it.
 
-### R10. Topic score, Mastery and Demonstrated, with worked examples (Simple) · items SCORE-4, SCORE-5, SCORE-9 (partial), SCORE-12
-- Topic score as the average of its own claims; Mastery as the weighted sum; Demonstrated with unasked claims at 0.
-- Larry's seven worked examples as automated tests (25.00, 25.00, not possible, 37.50, 6.25, 81.25, 99.375).
-- **Can show:** the worked example tests pass, including the "not possible" case being rejected.
+### R10. Topic score and Mastery, with worked examples (Simple) · items SCORE-4, SCORE-5, SCORE-12
+- Larry's scoring rule: a topic's score is the average grade of the claims asked from its pool; a topic never reached scores 0; Not answered claims are left out of the sample.
+- Mastery as the weighted sum of topic scores, so 100 needs every level reached.
+- Larry's seven worked examples as automated tests (25.00, 25.00, not possible, 37.50, 6.25, 81.25, 99.375), plus a test of his A.1 / A.1.1 example.
+- **Can show:** `interviewer score <topics.json> <grades.json>` prints each topic's score and the Mastery Score; the worked example tests pass, including the "not possible" case being rejected.
 
-## Milestone 3: Mastery estimator
+## Milestone 3: Topic estimates and Accuracy
 
-The model that predicts unasked claims and gives the Accuracy Score is the main statistical risk. It is built here as product code, so the harness in Milestone 4 can test it and the live interview can reuse it unchanged.
+Each reached topic's estimate and its confidence, from the sample of its pool that was asked (Larry's scoring rule, 2026-12-14, which replaced the joint mastery model planned here before). It is built as product code, so the harness in Milestone 4 can test it and the live interview can reuse it unchanged.
 
-### R11. Hierarchical mastery model (Medium) · items SCORE-6, SCORE-7 (part 1)
-- Latent ability per node on a logit scale; level 1 from Normal(μ, σ²); children from Normal(a_parent − d, τ²); grades ordered logistic in a − b with claim difficulty seeded from the modeler's guess. Each grade enters the likelihood once.
-- Laplace approximation with a fixed seed *(default)*; NumPyro MCMC used only in a slow test that checks Laplace on small trees.
-- Log lines: `model.fit.start`, `model.fit.end` (with time and node count).
-- **Can show:** a test with planted abilities recovers them within tolerance; the MCMC check agrees on small trees.
+### R11. Per topic estimate (Medium) · items SCORE-6, SCORE-7
+- Beta posterior of each reached topic's pass rate from its asked grades, with a prior per level (uniform until fitted); closed form, no random draws.
+- Beta binomial distribution of the topic's pool score over its unasked claims.
+- Log lines: `estimate.update` (topics, time).
+- **Can show:** tests check the posterior and pool score distribution against hand calculations, and an update of 400 topics takes well under 1 s (T-18).
 
-### R12. Claim values and headline score (Simple) · items SCORE-8, SCORE-9
-- Asked claims take their observed grade (1, 0.5, 0); unasked and Not answered claims take the posterior predictive expectation.
-- Headline Mastery uses these values; Demonstrated and the share of claim weight examined are reported beside it.
-- **Can show:** `interviewer score <topics.json> <grades.json>` prints Mastery, Demonstrated and the examined share.
+### R12. Headline report of the scores (Simple) · items SCORE-8, SCORE-9
+- Asked claims keep their grade; unasked claims in reached topics get no value; unreached topics show 0 with "not reached".
+- Reports, per topic, claims asked out of its pool, and the share of topic weight reached.
+- **Can show:** `interviewer score` prints, per topic, "4 of 12 asked, score 80" or "not reached, 0", and the weight reached.
 
-### R13. Accuracy Score and chance level (Medium) · items ACC-1, ACC-2
-- Draws of M\* from the posterior: asked claims keep their received grade, the rest are drawn; P = share of draws with |M̂ − M\*| ≤ δ, δ = 5 by default; full coverage gives exactly 100.00.
-- Chance level P₀ with no answers.
-- 4,000 draws with a fixed seed *(default)*; the draws are kept for the audit (AUDIT-2).
-- **Can show:** `interviewer score` also prints Accuracy and P₀; a full coverage test gives 100.00 exactly.
+### R13. Accuracy Score (Medium) · items ACC-1, ACC-2
+- For each reached topic, P_t = probability that its pool score is within δ = 10 points of its sample score; the Accuracy Score is 100 × the weighted average of P_t over reached topics; 0.00 with no answers.
+- Exact calculation, so the audit can recompute it (AUDIT-2).
+- **Can show:** `interviewer score` prints each P_t and the Accuracy Score; tests show it is 0 with no answers, above 0 after one answer, and P_t = 1 for a topic whose whole pool was asked.
 
-### R14. Model update speed (Simple) · item SCORE-7 (part 2)
-- `interviewer bench model` times a model update on trees of 60, 200 and 400 nodes on the laptop.
-- If it misses the target, a warm start from the previous solution is added in the same PR.
-- Log lines: `bench.model.result`.
-- **Can show:** the benchmark shows an update under 1 s for a few hundred nodes on the i7-1360P (T-18).
 
 ## Milestone 4: Tier 0 harness
 
@@ -209,40 +203,41 @@ This is the minimal M0 harness (HARNESS-0): a simulator with known truth that te
 - **Can show:** a replay with the same seed gives the same sequence of moves; a test shows the floor stays within its 25% budget.
 
 ### R17. Adaptive depth first rounds, breakdown and stop (Medium) · items FLOW-3, FLOW-4, FLOW-5
-- Picks the level 1 topic expected to reduce the uncertainty of |M̂ − M\*| most, with a small random term; descends while answers are Met.
+- Picks the topic whose next question raises the Accuracy Score most, with a small random term; keeps asking from a topic's pool until its confidence reaches the target or mastery breaks down.
+- Descends into a topic's subtopics only when the topic was answered well (Larry's rule).
 - Breakdown: one Not met, or two Partially met in a row (Not answered does not count); then one question on each sibling subtopic and a new round.
 - Stops at the time budget, or early at the target Accuracy.
 - **Can show:** a simulated "one branch deep" candidate gets a deep round in that branch and shallow checks elsewhere, visible in the policy log.
 
 ### R18. Harness runner and references (Medium) · items EVAL-3, EVAL-4, HARNESS-0 (part 1)
-- Runs many simulated interviews per profile and policy; computes the sampling reference M\* (asked claims keep their received grade) and the true mastery M_true per run.
+- Runs many simulated interviews per profile and policy; computes the sampling reference M\* (every claim of each reached topic asked; unreached topics still 0), each reached topic's true pool score, and the true mastery M_true per run.
 - Separate training and held out runs and profile instances, 70 / 30 *(default)*.
 - Results saved as one row per run.
 - Log lines: `harness.batch.start`, `harness.batch.end`.
-- **Can show:** `interviewer harness run` writes a results file with M̂, M\*, M_true and P for each run, split into training and held out.
+- **Can show:** `interviewer harness run` writes a results file with the Mastery Score, M\*, M_true, Accuracy and each P_t for each run, split into training and held out.
 
 ### R19. Per profile metrics and report (Medium) · items EVAL-6, HARNESS-0 (part 2)
-- Per profile signed bias, mean absolute error, an Accuracy reliability plot and questions needed to reach Accuracy 80, on held out runs only.
+- Per profile signed bias and mean absolute error of the Mastery Score against M\*, a per topic confidence reliability plot and questions needed to reach Accuracy 80, on held out runs only.
 - Writes an HTML report with the plots.
 - **Can show:** the report shows, for each profile type, bias and error against T-2 and the reliability plot against T-3.
 
 ### R20. Prior fitting on training runs (Medium) · item SCORE-10 (part 1)
-- Fits d, τ, μ, σ and claim difficulty adjustments on training runs (empirical Bayes) and saves them as versioned priors.
+- Fits the Beta prior per level on training runs (empirical Bayes) and saves it as versioned priors; the prior affects only the Accuracy Score.
 - The estimator loads the latest priors.
 - Log lines: `priors.fit.end`, `priors.loaded`.
-- **Can show:** held out bias in the report drops after fitting, compared with the hand set priors.
+- **Can show:** held out calibration of P_t in the report improves after fitting, compared with the uniform prior.
 
 ### R21. Accuracy calibration (Medium) · item ACC-5
-- Monotone recalibration of P fitted on training runs; reliability reported on held out profiles and runs, before and after.
+- Monotone recalibration of P_t fitted on training runs; reliability reported on held out profiles and runs, before and after.
 - **Can show:** the reliability plot after recalibration sits within 10 points of the diagonal in every band (T-3), or the report names the bands that miss.
 
 ### R22. Time estimate prototype (Medium) · items TIME-1 (partial), HARNESS-0 (part 3)
-- Monte Carlo continuation with the active policy from the current posterior, giving the number of questions to reach a target Accuracy.
+- Monte Carlo continuation with the active policy from the current per topic estimates, giving the number of questions to reach a target Accuracy.
 - Checked in the harness against the questions actually needed.
 - **Can show:** the report compares predicted and actual questions to reach Accuracy 80 per profile.
 
 ### R23. Harness exit report (Simple) · item HARNESS-0 (part 4)
-- Runs the full harness and records the exit result in `planning/m0-results.md`: estimator bias per profile type, calibration of P, and whether the model must be revised before M1.
+- Runs the full harness and records the exit result in `planning/m0-results.md`: Mastery bias against M\* per profile type, calibration of P_t, and whether the method must be revised before M1.
 - **Can show:** `planning/m0-results.md` states pass or fail against the HARNESS-0 exit criteria, with the report attached.
 
 ## Milestone 5: Voice spike and M0 results
@@ -262,7 +257,7 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 ### R27. M0 results and decisions (Simple) · items SPIKE-4, GATE-3
 - Completes `planning/m0-results.md` with every estimate the proposal marks *estimate*: model update time, time to results, end of speech latencies, subscription usage.
 - Records Gate 1 and Gate 2 outcomes and, if either failed, Larry's decision.
-- Records Larry's decisions on open issues 1 to 5 in `features.md` and in the decision table above.
+- Open issues 1 to 5 were already decided by Larry on 2026-12-14 (decision row R27); this PR only confirms nothing measured in M0 contradicts them.
 - **Can show:** one page shows the M0 exit: both gates, latency, usage and the harness result, each pass or fail.
 
 ## Milestone 6: Content to topic tree
@@ -355,11 +350,11 @@ The interview itself, typed: storage, the one call per turn interviewer, the con
 - Log lines: `interview.start`, `interview.turn`, `interview.end` (with reason: time or target).
 - **Can show:** Larry starts a typed interview from the chat page, answers a few questions and ends it; the folder holds the transcript and the policy log.
 
-### R41. Live model during the interview (Medium) · items SCORE-11, FLOW-5 (part 2)
-- A lighter copy of the mastery model on provisional grades updates after each answer and feeds the adaptive policy and the early stop.
-- The policies from R16 and R17 run unchanged on the live model.
-- Log lines: `live.update` (time, M̂, P).
-- **Can show:** during a typed interview the policy log shows each move with the live M̂ and P, and an interview with a low target Accuracy stops early.
+### R41. Live estimates during the interview (Medium) · items SCORE-11, FLOW-5 (part 2)
+- The per topic estimates (R11) on provisional grades update after each answer and feed the adaptive policy and the early stop.
+- The policies from R16 and R17 run unchanged on the live estimates.
+- Log lines: `live.update` (time, Mastery, Accuracy).
+- **Can show:** during a typed interview the policy log shows each move with the live Mastery and Accuracy, and an interview with a low target Accuracy stops early.
 
 ## Milestone 9: Final grading and scoring gate
 
@@ -384,7 +379,7 @@ After the interview: the strong model grades every answer with verbatim evidence
 
 ### R45. Gate: combine, calculate and cross check (Medium) · items GATE-S5, GATE-S6, GATE-S7, GATE-S9 (part 1), STORE-1 (part 3)
 - Majority grade per claim with agreement rate; no majority is flagged for review and counted at the median.
-- Calculates claim values, topic scores, Demonstrated, Mastery and Accuracy with the fixed seed; cross checks the grader's stated scores; the gate's numbers are always the ones reported.
+- Calculates topic scores, Mastery and Accuracy (exactly, no random draws); cross checks the grader's stated scores; the gate's numbers are always the ones reported.
 - Writes `scores.json` and records every calculation step.
 - Log lines: `gate.scores`, `gate.cross_check_diff`.
 - **Can show:** `interviewer gate <interview>` writes `scores.json`; running it twice gives identical output.
@@ -409,18 +404,19 @@ After the interview: the strong model grades every answer with verbatim evidence
 The audit makes every number checkable by hand in a spreadsheet. The automated spreadsheet check (T-5) is part of R49 and R50.
 
 ### R49. Mastery audit file (Medium) · items AUDIT-1, AUDIT-4 (part 1), GATE-S9 (part 2)
-- `audit_mastery.csv`, one row per claim with weight, value and a concise reason for each (grader runs, turns and quote for asked claims; prediction and its source answers for unasked ones; how the weight follows from the level shares).
-- A test recomputes 100 × SUMPRODUCT(weight, value) and 100 × SUMPRODUCT(weight, value, asked) from the file and matches `scores.json` exactly.
-- **Can show:** Larry opens the file in a spreadsheet, types the formula, and gets the reported Mastery and Demonstrated (T-5, T-6).
+- `audit_claims.csv`, one row per claim: asked, grade, question and answer turns and a concise reason (grader runs, turns and quote).
+- `audit_mastery.csv`, one row per topic: weight and its reason, pool size, asked, sum of grades, score (or 0 and "not reached") and its reason.
+- A test recomputes each topic's asked and sum with COUNTIFS and SUMIFS over the claims file, and 100 × SUMPRODUCT(weight, score), and matches `scores.json` exactly.
+- **Can show:** Larry opens the files in a spreadsheet, types the formulas, and gets the reported Mastery (T-5, T-6).
 
 ### R50. Accuracy and checks audit files (Simple) · items AUDIT-2, AUDIT-3, AUDIT-4 (part 2)
-- `audit_accuracy.csv`: a first row naming the method, draws and seed, then one row per draw with M̂, M\* and the gap.
+- `audit_accuracy.csv`: a first row naming the method, then one row per reached topic with its weight, pool size, asked, sum of grades, prior, δ and P_t.
 - `audit_checks.csv`: the gate's validation results.
-- A test recomputes Accuracy with the COUNTIF formula from the file.
-- **Can show:** the COUNTIF formula in a spreadsheet gives the reported Accuracy.
+- A test recomputes Accuracy as 100 × SUMPRODUCT(weight, P_t) / SUM(weight) from the file.
+- **Can show:** that formula in a spreadsheet gives the reported Accuracy.
 
 ### R51. Audit verify command (Medium) · item AUDIT-5
-- `interviewer audit verify <interview>` regenerates the model predictions and the simulation draws from the stored inputs with the fixed seed and pinned library versions, and reports any difference.
+- `interviewer audit verify <interview>` recomputes every topic score and each P_t from the stored inputs with the pinned library versions, and reports any difference.
 - **Can show:** `interviewer audit verify` on a finished interview reports "identical".
 
 ### R52. Transcript page (Simple) · item STORE-3
@@ -428,7 +424,7 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 - **Can show:** the turn numbers in `transcript.html` match the question and answer turns named in `audit_mastery.csv`.
 
 ### R53. Report (Medium) · item STORE-4
-- `report.md`: both scores, Demonstrated, chance level, grading confidence, examined share, the spreadsheet formulas, the gate's results beside Claude's stated scores, provisional status and the evasion flag.
+- `report.md`: both scores, each topic's score and confidence (asked out of its pool, or not reached), grading confidence, the share of topic weight reached, the spreadsheet formulas, the gate's results beside Claude's stated scores, provisional status and the evasion flag.
 - Results appear in the browser when the interview ends.
 - Log lines: `report.written`.
 - **Can show:** after a typed interview, the report opens in the browser within 3 minutes of the end (T-17).
@@ -596,10 +592,9 @@ The M5 validation: Larry reviews interviews and overrides grades when he chooses
 
 These are not in any count.
 
-- **Coverage index** (ACC-3). Conditional in `features.md`: built only if Larry asks for the Goal's 0.00 endpoint. If he does, it is one Simple PR beside R13.
 - **Background grading during the interview** (ASK-8). Conditional in `features.md`: built only if R74 shows that provisional grades cost material Accuracy. If so, it is one Medium PR after R74.
 
-The items in `features.md` section 16 (not planned for now) are out of scope and are not listed here. Items marked Dropped in `features.md` (SPIKE-3, REVIEW-3 and REVIEW-4, dropped by Larry on 2026-12-14) are not planned either.
+The items in `features.md` section 16 (not planned for now) are out of scope and are not listed here. Items marked Dropped in `features.md` (SPIKE-3, REVIEW-3, REVIEW-4 and ACC-3, dropped by Larry on 2026-12-14) are not planned either.
 
 ## Other merged PRs
 
@@ -623,5 +618,5 @@ The items in `features.md` section 16 (not planned for now) are out of scope and
 - Ids R1, R2, … are roadmap ids, not GitHub PR numbers.
 - Items refer to the stable feature ids in `features.md` (for example `SCORE-6`), which are never reused or renumbered.
 - A PR added later beside an existing one gets a letter (`R12a`, `R12b`; one beside R12a is `R12a2`), so no other id changes.
-- R26, R78 and R79 were removed on 2026-12-14 when Larry dropped the grading by him (SPIKE-3, REVIEW-3, REVIEW-4). Their ids are not reused.
+- R26, R78 and R79 were removed on 2026-12-14 when Larry dropped the grading by him (SPIKE-3, REVIEW-3, REVIEW-4), and R14 when his scoring rule made the estimate closed form. Their ids are not reused.
 - PRs are built in the order they appear in this file, not in id order. On first creation the two are the same.
