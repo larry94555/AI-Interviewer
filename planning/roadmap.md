@@ -606,6 +606,7 @@ The items in `features.md` section 16 (not planned for now) are out of scope and
 | [#1](https://github.com/larry94555/ai-interviewer/pull/1) | Added `planning/Goal.md`, the project goal |
 | [#2](https://github.com/larry94555/ai-interviewer/pull/2) | Added `planning/proposal.md`, the implementation proposal |
 | [#3](https://github.com/larry94555/ai-interviewer/pull/3) | Added `planning/features.md`, the planned feature list |
+| [#4](https://github.com/larry94555/ai-interviewer/pull/4) | Planning only: first `planning/roadmap.md` |
 
 ## About this plan
 
