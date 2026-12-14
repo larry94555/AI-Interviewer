@@ -1,6 +1,6 @@
 # Proposal: How to build the AI Interviewer
 
-This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on. Revision 2 addresses the first review: the mastery model (5.1 to 5.4), the Accuracy definition (5.5), ground truth for calibration (6), grading inside the turn (5.7), and subscription only operation as an M0 gate (3.1). Revision 3 replaces the proposed core share with Larry's level shares model, now also in Goal.md (5.2). Revision 4 adds Larry's constraints for a spreadsheet audit (simplified in revision 5 to CSV files with a reason per input number; revision 5 also lists all deviations from the Goal in 7.5), a deterministic scoring gate with scoring at the end, and responsiveness and interruption matching Chakra (4.4, 5.7, 5.9).
+This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on. Revision 2 addresses the first review: the mastery model (5.1 to 5.4), the Accuracy definition (5.5), ground truth for calibration (6), grading inside the turn (5.7), and subscription only operation as an M0 gate (3.1). Revision 3 replaces the proposed core share with Larry's level shares model, now also in Goal.md (5.2). Revision 4 adds Larry's constraints for a spreadsheet audit (simplified in revision 5 to CSV files with a reason per input number; revision 5 also lists all deviations from the Goal in 7.5; revision 6 records Larry's answers: default level shares, natural responses, unanswered questions scored as unasked, Max plan, the deviations accepted as trial defaults, and Larry's laptop hardware (3.2, 4.4, 5.2, 5.6, 7.5, 8), a deterministic scoring gate with scoring at the end, and responsiveness and interruption matching Chakra (4.4, 5.7, 5.9).
 
 ## 1. Summary
 
@@ -14,7 +14,7 @@ Recommendations, one paragraph each:
 4. **Grading.** Follow the pattern HackerRank's Chakra uses [S4]: a **separate grader** that rates each answer against explicit expectations ("knowledge claims") on a Met / Partially met / Not met / Not assessed scale, and that must quote the **verbatim words** in the transcript that justify each rating. Grade each answer several times and use agreement as a confidence signal [S7].
 5. **Scoring.** Claims live at every level of the topic tree, not only the leaves. Weights follow Larry's **level shares** model, now in Goal.md: each level gets a share of the total set per content (for example 75 for core ideas, 25 for subtopics), split among that level's topics, and each topic is scored on its own claims. Larry's seven worked examples are acceptance tests for the scoring gate (5.2). Mastery is estimated with **one joint hierarchical model**, so evidence is counted once and topics the interview never reached get a prediction with wide uncertainty rather than a silent zero or credit for untested detail (5.3, 5.4).
 6. **Accuracy.** Define the Accuracy Score as the **probability that the Mastery Score is within ±5 points of the score full claim coverage would give**, and check on the harness that this probability is calibrated. Full coverage gives exactly 100.00; no coverage gives a small chance level rather than 0.00, which is the one departure from the Goal (5.5). The time estimate uses the same probability. The Goal's 10 sample consistency idea is kept as a baseline and compared against this (5.8); it has structural problems that I expect will make it lose.
-7. **Voice.** Local speech in and out: Silero VAD for turn detection, Whisper (whisper.cpp or faster-whisper) or Parakeet for speech to text, and Kokoro-82M for text to speech, streamed sentence by sentence [S9][S10]. Final choices depend on Larry's laptop (open issue 1).
+7. **Voice.** Local speech in and out, all on the CPU of Larry's Windows laptop (no GPU): Silero VAD for turn detection, faster-whisper `small.en` (int8) for speech to text, and Kokoro-82M for text to speech, streamed sentence by sentence [S9][S10]. Smaller or faster fallbacks are listed in 3.2.
 8. **Deterministic scoring and audit.** Claude only supplies **scoring inputs** (grades with verbatim evidence tied to transcript turns). A **deterministic scoring gate** in plain code validates them and calculates the scores after the interview ends. Every interview exports **audit CSV files**: each input number with a concise reason (where it came from and the value used, with transcript turn numbers), from which the scores can be recomputed in a spreadsheet (5.9).
 9. **Responsiveness.** Response time is the priority as long as quality holds, and the interviewer stops talking as soon as the person speaks or types. Nothing slow runs during a turn. Next questions are prepared while the person is still answering, and speech is streamed (4.4). Chakra publishes no latency figures, so parity is judged against Larry's experience of it in M0.
 10. **Calibration.** Build a minimal evaluation harness **in M0**, before the app: ground truth comes from **claim level profiles specified independently** (not from an LLM that read part of the content), tested first on simulated grades and then on controlled answers. Report bias per profile, including uneven ones, not just average error. Validate on real answers graded independently by Larry and on a fuller assessment (section 6).
@@ -59,13 +59,15 @@ What Anthropic's pages say today:
 
 ### 3.2 Voice
 
-Feasible with local models on a recent laptop. Current options [S9][S10][S11]:
+**Larry's laptop:** Windows 11 Home, Intel Core i7-1360P (12 cores, 16 threads), 15.7 GB RAM, integrated Intel Iris Xe graphics (no NVIDIA GPU, no CUDA), 106 GB free disk. Every speech model therefore has to run well **on the CPU**. GPU-only voices (Chatterbox, Orpheus, Qwen3-TTS) and Apple-specific stacks are out, and Whisper `large-v3` or `large-v3-turbo` is likely too slow for live turns on this CPU. Current CPU-friendly options [S9][S10][S11]:
 
 | Job | Recommended | Alternatives | Notes |
 |---|---|---|---|
-| Turn detection | Silero VAD | Browser VAD | Needs a tunable silence threshold; thinking pauses must not end a turn [S5]. |
-| Speech to text | whisper.cpp (Apple Silicon, Metal) or faster-whisper (NVIDIA or CPU), `large-v3-turbo` | Parakeet (via parakeet-mlx or NeMo), Moonshine on weak hardware, Chrome's on-device Web Speech API | Whisper handles technical vocabulary well; pass the topic tree's key terms as a prompt to bias recognition. |
-| Text to speech | Kokoro-82M (Apache 2.0, runs on CPU, ~0.03 real-time factor on a good GPU) | Chatterbox Turbo (MIT, more expressive, needs ~4 to 6 GB VRAM), Orpheus 3B (needs ~8 to 12 GB VRAM), OS voices | Stream by sentence so speech starts before the LLM finishes. Avoid XTTS, F5 and Fish weights for anything beyond personal use: their licenses are non-commercial. |
+| Turn detection | Silero VAD (ONNX, CPU) | Browser VAD | Needs a tunable silence threshold; thinking pauses must not end a turn [S5]. |
+| Speech to text | faster-whisper `small.en` with int8 on CPU, streamed in short chunks | faster-whisper `base.en` if latency demands; whisper.cpp; Moonshine or Parakeet via ONNX for faster streaming; Chrome's on-device Web Speech API | `small.en` balances accuracy on technical words against CPU latency; pass the topic tree's key terms as a prompt to bias recognition. Model size is picked in M0 by measured latency and accuracy on Larry's voice. |
+| Text to speech | Kokoro-82M (Apache 2.0) on CPU via ONNX | Piper (very light, less natural); Windows' built-in voices | Kokoro runs on CPU; measured in M0 for time to first audio. Stream by sentence so speech starts before the model finishes. Avoid XTTS, F5 and Fish weights: their licenses are non-commercial. |
+
+Speech recognition and synthesis share the CPU with the browser and the Claude Code process, so M0 measures them together under load, not one at a time.
 
 Speech to speech models (the kind that make voice assistants feel fully conversational) are not available through a Claude subscription, so the interview will be a **turn based pipeline**: listen, transcribe, think, speak. It can feel natural, but not like a human talking over you.
 
@@ -123,7 +125,7 @@ Feasible. The topic tree is built map reduce style: summarize each chunk (file, 
 | 2 | **Topic modeler** | LLM (strongest model, offline) | Build the topic tree: level 1 core ideas down to details. Every node holds 1 to 5 **knowledge claims** (short, checkable statements with source pointers) and a difficulty guess (5.1). Output is `topics.json`, which Larry can review and edit before interviewing. Built once per content and cached. |
 | 3 | **Question policy** | Code | Decide the next node and its claims, and the next move for each possible grade (5.6). Deterministic given a seed, so a run can be replayed. |
 | 4 | **Interviewer** | LLM (fast model) | When an answer arrives, return a provisional grade of the targeted claims and the next question for the branch that grade selects, in one call (5.7). Conversational, one thing at a time, never reveals the answer. Streams text. |
-| 5 | **Grader** | LLM (strong model, after the interview) | Final grade: rate each targeted claim Met, Partially met, Not met or Not assessed, quoting the exact words that justify it, k = 3 runs. Writes the **scoring inputs** (5.9). |
+| 5 | **Grader** | LLM (strong model, after the interview) | Final grade: rate each targeted claim Met, Partially met, Not met or Not answered (scored as unasked, 5.6), quoting the exact words that justify it, k = 3 runs. Writes the **scoring inputs** (5.9). |
 | 6 | **Scoring gate** | Code (deterministic) | Validate the scoring inputs and their traceability, run the mastery model with a fixed seed, calculate Mastery, Demonstrated and Accuracy, and record every step (5.2 to 5.5, 5.9). During the interview, a lighter copy of the model on provisional grades guides the policy and the time estimate. |
 | 7 | **Voice I/O** | Local models | VAD, streaming STT, sentence TTS, barge in, spoken controls, adjustable pause tolerance (4.4). |
 | 8 | **Interview controller** | Code | Runs the loop and the clock; ends near the time budget or when the target accuracy is reached. |
@@ -140,6 +142,7 @@ Feasible. The topic tree is built map reduce style: summarize each chunk (file, 
 
 ### 4.3 Technology choices
 
+- **Platform: Windows 11** (Larry's laptop). Claude Code and the Agent SDK run natively on Windows; all speech models are CPU builds.
 - **Backend: Python 3.12, FastAPI, WebSocket.** Python because the Agent SDK has a Python package, and the voice and document libraries (faster-whisper, Kokoro, MarkItDown, Docling, Silero) are Python first.
 - **Frontend: a small TypeScript page** served by the backend and opened in the browser. A desktop wrapper (Tauri or Electron) is not needed for one user and can come later.
 - **Models (via the Agent SDK `model` option):** strongest available model (Opus 5.5) for the topic tree and final grading; a fast model (Sonnet 5.5, or Haiku 5.5 if latency demands) for interviewer turns and provisional grades. Which models a plan allows, and how fast they use its limits, is part of Gate 2. Agent SDK streaming with `include_partial_messages=True` feeds TTS as text arrives [S13]. Structured outputs for topic and grade JSON.
@@ -154,7 +157,7 @@ What the design does for speed:
 - **Nothing slow on the turn.** Final grading and scoring happen after the interview (5.7). Each turn is one fast model call.
 - **Streaming speech recognition.** The answer is transcribed while the person speaks, so the text is ready when they stop.
 - **Speculative questions.** While the person is answering, the controller asks the fast model for the next question for each likely outcome of the policy, using the partial transcript. When the answer ends, a matching prepared question can be spoken at once, while the provisional grade call confirms the branch; if the answer changed the picture, the normal call's question is used instead.
-- **Short, neutral acknowledgement.** A brief local phrase ("Okay.", "Got it.") can play the moment the answer ends, so the person hears a response almost at once. It must never hint at whether the answer was right. This is optional (open issue 12).
+- **Natural first words.** The interviewer responds as the model naturally would (5.6); because speech starts with the first streamed sentence, the person hears the start of the reaction quickly even when the full turn is longer.
 - **Sentence streaming.** Speech starts as soon as the first sentence of the question exists.
 - **Warm sessions.** Long lived Agent SDK sessions and loaded speech models, so no start up cost per turn.
 
@@ -198,7 +201,7 @@ Larry's worked examples (4 equal level 1 topics with 4 subtopics each; 2 levels 
 | 6 | All 4 core ideas plus all of A | 81.25 |
 | 7 | Everything except one detail in D (90% of D's level 2) | 99.375 |
 
-This gives the intended breadth first behavior whenever the level 1 share is larger than one level 1 topic's whole share (with 4 equal topics, a level 1 share above 25): knowing every core idea then beats mastering any one topic. The level shares are a **per content setting** (open issue 3): the topic modeler proposes them with the tree, and Larry can change them before an interview. For content with more than 2 levels, a suggested starting point is shares that fall with depth, such as 60 / 25 / 15, to be tuned on the harness.
+This gives the intended breadth first behavior whenever the level 1 share is larger than one level 1 topic's whole share (with 4 equal topics, a level 1 share above 25): knowing every core idea then beats mastering any one topic. The level shares are a **per content setting**: the topic modeler proposes them with the tree, and Larry can change them before an interview. The defaults follow Larry's rule (now in Goal.md): each level at most half of the level above it, and the last level about 25% of the level above it. That gives 100; 80 / 20; 62 / 31 / 7; and 56 / 28 / 13 / 3 for 1 to 4 levels. The worked examples above state their own shares (75 / 25), so they stay valid as tests.
 
 ### 5.3 The mastery model
 
@@ -252,6 +255,10 @@ This departs from the Goal in one place: with no coverage the score is P₀, not
 The Goal's default (random topic, depth then breadth, no floor) is kept as a selectable policy, and the harness compares them.
 
 **Follow ups.** The interviewer may ask one follow up on a vague answer ("can you be more specific about what happens to the queue?") before the claim is graded. Questions favor *why* and *how* over recall [S6]. One question at a time, never stacked [S5].
+
+**Natural responses.** The interviewer responds as the model naturally would: it reacts to the answer, adds information when that helps (for example, correcting a misunderstanding the person stated), and asks the next question. The one guard is that added information must not give away claims that have not been asked yet, since that would inflate later answers; the prompt and the grader's question check enforce this.
+
+**Unresponsive or unclear answers.** If the person does not answer (silence, off topic, or an answer too unclear to grade), the interviewer makes a reasonable effort: one rephrase and, if needed, one clarifying follow up, or a gentle prompt after a long silence. If that fails, it moves on to the next topic. Such a claim is graded **Not answered**, which the scoring treats exactly like an unasked claim: it gets a model prediction, not a zero, and it does not count as mastery breaking down in the depth first rule. The exception is an answer that suggests the person is **faking it, pretending, or does not know** ("I don't know", confident but wrong, or vague words that hide a wrong idea): that is graded **Not met**, and the grader must quote the words that show it. Larry's reasoning is that the interview confirms mastery, so missing evidence is not evidence against the person.
 
 ### 5.7 Grading: provisional during the interview, final after it
 
@@ -332,7 +339,7 @@ Each run is scored against **two different references**, because they answer dif
 
 **Fit and test on separate data.** Priors (d, τ, μ, σ, claim difficulty) and any Accuracy recalibration are fitted on training runs. Reliability plots, bias and error are reported on **held out profiles and held out runs**, never on the runs used for fitting.
 
-Profiles must be uneven, not just "50% of everything": core only; one branch deep, rest absent; details without core; uniform partial; misconception prone; random. Metrics are reported **per profile**: bias (signed error), not only mean absolute error, plus the Accuracy reliability plot and questions needed to reach Accuracy 80.
+Profiles must be uneven, not just "50% of everything": core only; one branch deep, rest absent; details without core; uniform partial; misconception prone; evasive (often does not answer); random. Metrics are reported **per profile**: bias (signed error), not only mean absolute error, plus the Accuracy reliability plot and questions needed to reach Accuracy 80.
 
 ### 6.2 Comparisons on the harness
 
@@ -376,14 +383,14 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 
 | Measure | Target | Notes |
 |---|---|---|
-| End of speech to first audible response | p50 ≤ 1.0 s | A neutral acknowledgement or a prepared question (4.4). |
+| End of speech to first audible response | p50 ≤ 1.5 s | First streamed sentence of the natural response, or a prepared question (4.4). |
 | End of speech to first spoken word of next question | p50 ≤ 2.0 s, p90 ≤ 3.0 s; lower when a speculative question matches | *Estimate:* end of turn silence 0.6 to 0.8 s, streaming STT finalization ≤ 0.2 s, fast model call to first sentence 1 to 2 s, first TTS audio 0.2 to 0.4 s. The subscription path through Claude Code may add overhead. |
 | Interruption: person starts speaking or typing to interviewer silent | ≤ 300 ms | VAD detection plus stopping playback; the model stream is cancelled at the same time. |
 | Chakra parity | Larry rates responsiveness and interruption as comparable to Chakra in a side by side session | No public Chakra figures exist to compare with (4.4). |
 | Exchanges in 30 minutes | 25 to 40 | Spoken answers of 30 to 60 s plus questions of 10 to 15 s. |
 | Topic tree build | ≤ 10 min for a 20k line repo or a 100 page PDF; cached | Map reduce over chunks; one time per content. |
 | Results after the interview ends | Scores and audit ready in ≤ 3 minutes | Final grading (k = 3) plus the gate. *Estimate*, measured in M0. |
-| Model update during the interview | < 1 s for a few hundred nodes | *Estimate*, checked in M0. |
+| Model update during the interview | < 1 s for a few hundred nodes on the i7-1360P | *Estimate*, checked in M0. |
 | Subscription usage | A topic build plus one full interview fits in Larry's plan limits (**Gate 2**) | *Estimate:* ~40 fast turns at small context, ~40 × 3 final grader calls, plus the one time topic build. Unknown until measured. |
 
 ### 7.3 How well this satisfies the goal
@@ -422,8 +429,8 @@ Where the proposal departs from, or has to interpret, the Goal as written:
 
 | # | Goal.md says | Proposal | Status |
 |---|---|---|---|
-| 1 | Accuracy is 0.00 with no coverage | Accuracy is a calibrated probability, so with no coverage it shows a small chance level P₀ (5.5) | **Deviation**, open issue 4. Choosing the rescaled index removes it, at the cost of Accuracy no longer being a probability. |
-| 2 | Mastery is "based on the quality of their answers to the topics that were asked about" | The headline counts unasked claims at a model prediction from related answers; the Demonstrated score (unasked = 0) is shown beside it (5.4) | **Interpretation**, open issue 5. Making Demonstrated the headline is the literal reading. |
+| 1 | Accuracy is 0.00 with no coverage | Accuracy is a calibrated probability, so with no coverage it shows a small chance level P₀ (5.5) | **Deviation, accepted by Larry as a trial default**; revisit after trying it. |
+| 2 | Mastery is "based on the quality of their answers to the topics that were asked about" | The headline counts unasked claims at a model prediction from related answers; the Demonstrated score (unasked = 0) is shown beside it (5.4) | **Interpretation, accepted by Larry as a trial default**; revisit after trying it. |
 | 3 | Accuracy measures whether the sample of topics is representative | Accuracy covers sampling only; grading error is reported separately as Grading confidence (5.5) | Interpretation, consistent with the Goal's definition. |
 | 4 | Default interview strategy: random topic, then depth, then breadth | Recommended policy adds a breadth floor and picks rounds by expected uncertainty reduction; the Goal's default is kept as the baseline and compared (5.6) | Allowed by the Goal (defaults are baselines). |
 | 5 | Accuracy by repeated sampling (hypothesis) | Implemented as a corrected baseline; the model based probability is the recommended default, decided by calibration on the harness (5.8) | Allowed by the Goal (hypothesis to be tested). |
@@ -435,18 +442,18 @@ Where the proposal departs from, or has to interpret, the Goal as written:
 
 | # | Issue | Recommendation |
 |---|---|---|
-| 1 | **Laptop and OS** (Apple Silicon? NVIDIA GPU? RAM?) decide the speech models. | Tell me; default assumption is Apple Silicon with 16 GB or more, using whisper.cpp and Kokoro. |
-| 2 | **Claude plan** (Pro, Max or Ultra) decides whether Gate 2 passes and how much content fits. | Measure in M0 on the actual plan. |
-| 3 | **Level shares per content.** Settled in principle by Larry (5.2); the open part is the default for each tree depth. | Topic modeler proposes; 75 / 25 for 2 levels, falling shares such as 60 / 25 / 15 for 3; tune on the harness. |
-| 4 | **Accuracy at zero coverage:** calibrated probability (chance level P₀ at zero) or rescaled index (0.00 at zero, not a probability)? | Probability as the Accuracy Score; the index, if wanted, shown separately as Coverage index (5.5). |
-| 5 | **Headline score for unasked claims:** model estimate or demonstrated lower bound? | Model estimate as headline, demonstrated shown beside it (5.4). |
+| 1 | **Laptop and OS.** | **Settled**: Windows 11, i7-1360P, 15.7 GB RAM, no GPU. CPU models: faster-whisper `small.en` int8 (or `base.en`) and Kokoro on ONNX, with Piper as fallback (3.2). |
+| 2 | **Claude plan.** Larry is on **Max**. Plan limits decide how many interviews and how large a content fit (Gate 2). | Settled; Gate 2 still measures a full interview's usage on Max in M0. |
+| 3 | **Level shares per content.** | **Settled by Larry**: each level at most half of the one above, last level about 25% of the one above (5.2). |
+| 4 | **Accuracy at zero coverage.** | **Settled**: probability, as a trial default (7.5). |
+| 5 | **Headline score for unasked claims.** | **Settled**: model estimate, Demonstrated beside it, as a trial default (7.5). |
 | 6 | **If Gate 1 or 2 fails:** stop, change plan, or allow an API key? | Decide then; an API key is a scope change only Larry can approve (3.1). |
 | 7 | **Should Larry review the topic tree before each interview?** | Optional, on by default for new content. |
 | 8 | **Importance weights** for level 1 topics? | Goal.md now allows them; default equal, set by Larry when reviewing the tree. |
 | 9 | **What counts as "mastery breaks down"** in depth first rounds? | One Not met, or two Partially met in a row (5.6). Tuned in the harness. |
 | 10 | **May the person look at the content during the interview?** | No, by convention; not enforced. |
 | 11 | **Language and δ.** | English only at first; δ = ±5 points, configurable. |
-| 12 | **Neutral acknowledgement** ("Okay.") the moment an answer ends? | On, if Larry finds it natural in M0; it must never signal correctness. |
+| 12 | **What counts as "reasonable effort"** before moving on from an unresponsive or unclear answer. | One rephrase plus one clarifying follow up, or a prompt after about 20 s of silence; tune in M1 (5.6). |
 | 13 | **Background grading during the interview** so the policy can correct a wrong provisional grade? | Off, so scoring stays at the end as Larry asked; turn on only if the harness shows provisional grades cost material Accuracy (5.7). |
 
 ## 9. Risks
@@ -461,12 +468,14 @@ Where the proposal departs from, or has to interpret, the Goal as written:
 | Tier 1 controlled answers drift from assigned outcomes | Medium | Medium | Check pass on every generated answer; Tier 0 does not depend on it. |
 | Provisional grades steer the interview wrongly | Medium | Medium | Scores use final grades only; decision change rate measured; optional background grading (5.7). |
 | Scoring inputs fail the gate's checks (for example, an evidence quote not verbatim) | Medium | Medium | Strict structured output, automatic regrade of failed records, scores marked provisional until fixed; failures listed in the audit. |
-| Responsiveness falls short of Chakra | Medium | High | Speculative questions, neutral acknowledgement, streaming STT, fast model per turn, warm sessions; measured against Larry's side by side rating in M0. |
+| Responsiveness falls short of Chakra | Medium | High | Speculative questions, sentence streaming of the natural response, streaming STT, fast model per turn, warm sessions; measured against Larry's side by side rating in M0. |
 | Topic tree is poor for some content | Medium | Medium | Review and edit step; source pointers on every claim; regenerate a subtree. |
 | Barge in triggers on the interviewer's own voice | Medium | Medium | Browser echo cancellation; VAD threshold raised while speaking; headphones as a fallback. |
 | Prompt injection in content | Low (own content) | Medium | Content in marked blocks, no write or shell tools during interviews. |
+| CPU-only speech is too slow or too inaccurate on Larry's laptop | Medium | Medium | Smaller Whisper model, Moonshine or Parakeet on ONNX, Piper for speech out; typed answers always available; measured under load in M0. |
 | Speech recognition mangles technical terms | Medium | Low to medium | Bias STT with topic terms; show the transcription and let Larry correct it before sending. |
-| The interviewer leaks the answer in the question | Medium | Medium | Interviewer prompt rule plus a grader check that flags questions containing the claim. |
+| Evasion: a person avoids hard questions, which are then scored as unasked rather than wrong | Medium | Medium | Accepted by design (Larry: the interview confirms mastery). Not answered claims keep their uncertainty, so Accuracy stays lower; a pattern of evasion is flagged in the report; an "evasive" profile is added to the harness. |
+| The interviewer leaks the answer in the question or in added information | Medium | Medium | Interviewer prompt rule plus a grader check that flags questions containing the claim. |
 
 ## 10. Plan and complexity
 

@@ -33,6 +33,7 @@ Ideally there is no limit on the form the content takes. To start, it is fine to
 
 - Mastery is evaluated **solely by asking questions** and judging how well the answers match the content being asked about.
 - The interviewer first works out the set of **topics** in the content, organized from high level categories down to details, then chooses questions that cover as many of them as the time allows.
+- If the person is **not responsive, or does not answer a question clearly**, the interviewer makes a reasonable effort (for example, rephrasing or asking a clarifying follow up) and then moves on to the next topic. That question is then scored **as if it had not been asked**, not as wrong, because the interview is meant to confirm mastery. The exception is an answer that suggests the person is **faking it, pretending, or does not know the answer**: that is scored as not mastered.
 - The exact flow of the interview will follow the most effective approach that current best practice supports, to be settled by the state of the art analysis. The expectation is that it will be **depth first**: following a line of questioning down until it finds where the person's mastery breaks down. The starting point is the default strategy below.
 
 ## Defaults as a baseline
@@ -52,7 +53,14 @@ Because the topics are a random sample, the interview is a sample of the person'
 
 The content is organized as a tree of topics. Level 1 topics are the core ideas, level 2 topics are the subtopics of a level 1 topic, and so on down to the details.
 
-- **Level weights.** Each level of the tree gets its own share of the total score, set per content. The shares add up to 100. For example, with 2 levels, level 1 (the core ideas) might be worth 75 and level 2 (the subtopics) 25. Core ideas get the largest share.
+- **Level weights.** Each level of the tree gets its own share of the total score, set per content. The shares add up to 100, and core ideas get the largest share. By default, each level's share is **at most half** of the level above it, and the **last level is about 25%** of the level above it. Default shares:
+
+  | Levels | Default shares |
+  |---|---|
+  | 1 | 100 |
+  | 2 | 80, 20 |
+  | 3 | 62, 31, 7 |
+  | 4 | 56, 28, 13, 3 |
 - **Topic weights within a level.** A level's share is split among its topics. Level 1 topics split the level 1 share by their importance; by default they are equal. At each deeper level, a topic's share of that level is split equally among its subtopics, so each subtopic gets its parent's share divided by the number of subtopics of that parent.
 - **Shallow branches.** If a topic has no subtopics, the shares of the levels below it in its branch go to that topic, so mastering a whole topic always earns that topic's full share of the content.
 - **Topic score.** Each topic gets a mastery score from 0 to 1 for its own idea, from the answers about it. A topic's score does not depend on its parent: knowing a subtopic earns its share even if the core idea above it is not known.
@@ -140,6 +148,7 @@ The ends of the scale are defined as:
 ## Responsiveness
 
 - **Response time is the priority**: the interviewer should answer as quickly as possible, as long as speed does not reduce the quality of the questions or the scores.
+- The interviewer responds **as the language model naturally would**. What matters is the question, the evaluation of the answer, and adding information when it is needed.
 - The interviewer must be **easy to interrupt**: when the person starts speaking or typing, the interviewer stops talking at once and listens.
 - The benchmark is the experience of **HackerRank's Chakra** interviewer; as much as possible, responsiveness and interruptibility should match it.
 
