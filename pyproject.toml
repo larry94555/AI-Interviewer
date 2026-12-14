@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "interviewer"
+version = "0.1.0"
+description = "AI Interviewer: scores how well a person understands a body of content."
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[project.scripts]
+interviewer = "interviewer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "manual: needs Claude or a microphone; run by hand on Larry's laptop, never by check.bat",
+]
+
+[tool.coverage.run]
+source = ["interviewer"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
