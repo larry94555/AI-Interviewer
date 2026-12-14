@@ -125,9 +125,10 @@ The ends of the scale are defined as:
 
 ## Score audit
 
-- Every interview produces an **audit** of the Mastery Score and the Accuracy Score that shows **how each score was calculated**.
-- The audit maps every number used in a calculation back to the transcript: each individual score links to **the exact question and answer** that produced it.
-- A person can **check every calculation by hand in a spreadsheet**. The audit is downloadable in a format that loads into **Google Sheets**, with the calculations as working formulas and with links from each score to its question and answer in the transcript.
+- Every interview produces an **audit** of the Mastery Score and the Accuracy Score.
+- The audit lists **every input number** used to build the scores. Each input has a **concise reason** that says where the number came from and the specific value used: for a grade, the question and answer in the transcript that led to it; for a weight, how it follows from the level shares.
+- An input that is a judgment, such as the grade of an answer, does not have to be re-derived; its reason is enough.
+- The only requirement is that, **given all the input numbers, the scores can be recomputed and checked in a spreadsheet**. A CSV file is enough; links are not required.
 
 ## Deterministic scoring
 
@@ -153,7 +154,7 @@ The ends of the scale are defined as:
 - Uses the user's Claude subscription for the language model, not a separately billed service.
 - Speech in and out should sound and feel natural enough that the interview feels like a conversation.
 - Response time is minimized without reducing quality, and the interviewer can be interrupted at any time (see Responsiveness).
-- Final scores come only from the deterministic gate, and every score can be audited in a spreadsheet against the transcript (see Score audit and Deterministic scoring).
+- Final scores come only from the deterministic gate, and the scores can be recomputed in a spreadsheet from the audited inputs (see Score audit and Deterministic scoring).
 
 ## Out of scope for now
 

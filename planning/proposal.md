@@ -1,6 +1,6 @@
 # Proposal: How to build the AI Interviewer
 
-This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on. Revision 2 addresses the first review: the mastery model (5.1 to 5.4), the Accuracy definition (5.5), ground truth for calibration (6), grading inside the turn (5.7), and subscription only operation as an M0 gate (3.1). Revision 3 replaces the proposed core share with Larry's level shares model, now also in Goal.md (5.2). Revision 4 adds Larry's constraints for a spreadsheet audit, a deterministic scoring gate with scoring at the end, and responsiveness and interruption matching Chakra (4.4, 5.7, 5.9).
+This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on. Revision 2 addresses the first review: the mastery model (5.1 to 5.4), the Accuracy definition (5.5), ground truth for calibration (6), grading inside the turn (5.7), and subscription only operation as an M0 gate (3.1). Revision 3 replaces the proposed core share with Larry's level shares model, now also in Goal.md (5.2). Revision 4 adds Larry's constraints for a spreadsheet audit (simplified in revision 5 to CSV files with a reason per input number; revision 5 also lists all deviations from the Goal in 7.5), a deterministic scoring gate with scoring at the end, and responsiveness and interruption matching Chakra (4.4, 5.7, 5.9).
 
 ## 1. Summary
 
@@ -15,7 +15,7 @@ Recommendations, one paragraph each:
 5. **Scoring.** Claims live at every level of the topic tree, not only the leaves. Weights follow Larry's **level shares** model, now in Goal.md: each level gets a share of the total set per content (for example 75 for core ideas, 25 for subtopics), split among that level's topics, and each topic is scored on its own claims. Larry's seven worked examples are acceptance tests for the scoring gate (5.2). Mastery is estimated with **one joint hierarchical model**, so evidence is counted once and topics the interview never reached get a prediction with wide uncertainty rather than a silent zero or credit for untested detail (5.3, 5.4).
 6. **Accuracy.** Define the Accuracy Score as the **probability that the Mastery Score is within ±5 points of the score full claim coverage would give**, and check on the harness that this probability is calibrated. Full coverage gives exactly 100.00; no coverage gives a small chance level rather than 0.00, which is the one departure from the Goal (5.5). The time estimate uses the same probability. The Goal's 10 sample consistency idea is kept as a baseline and compared against this (5.8); it has structural problems that I expect will make it lose.
 7. **Voice.** Local speech in and out: Silero VAD for turn detection, Whisper (whisper.cpp or faster-whisper) or Parakeet for speech to text, and Kokoro-82M for text to speech, streamed sentence by sentence [S9][S10]. Final choices depend on Larry's laptop (open issue 1).
-8. **Deterministic scoring and audit.** Claude only supplies **scoring inputs** (grades with verbatim evidence tied to transcript turns). A **deterministic scoring gate** in plain code validates them and calculates the scores after the interview ends. Every interview exports an **audit workbook** that opens in Google Sheets, with live formulas for every calculation and each grade linked to its exact question and answer (5.9).
+8. **Deterministic scoring and audit.** Claude only supplies **scoring inputs** (grades with verbatim evidence tied to transcript turns). A **deterministic scoring gate** in plain code validates them and calculates the scores after the interview ends. Every interview exports **audit CSV files**: each input number with a concise reason (where it came from and the value used, with transcript turn numbers), from which the scores can be recomputed in a spreadsheet (5.9).
 9. **Responsiveness.** Response time is the priority as long as quality holds, and the interviewer stops talking as soon as the person speaks or types. Nothing slow runs during a turn. Next questions are prepared while the person is still answering, and speech is streamed (4.4). Chakra publishes no latency figures, so parity is judged against Larry's experience of it in M0.
 10. **Calibration.** Build a minimal evaluation harness **in M0**, before the app: ground truth comes from **claim level profiles specified independently** (not from an LLM that read part of the content), tested first on simulated grades and then on controlled answers. Report bias per profile, including uneven ones, not just average error. Validate on real answers graded independently by Larry and on a fuller assessment (section 6).
 
@@ -107,7 +107,7 @@ Feasible. The topic tree is built map reduce style: summarize each chunk (file, 
  │  AFTER THE INTERVIEW (no latency impact)                              │
  │  Grader (strong LLM) ──► scoring inputs (JSON)                        │
  │        ──► Scoring gate (deterministic code): validate, calculate     │
- │        ──► scores.json · audit workbook (.xlsx) · transcript.html     │
+ │        ──► scores.json · audit CSV files · transcript.html            │
  │                                                                       │
  │  BEFORE: Ingest & normalize ──► Topic modeler (LLM) ──► topics.json    │
  │  ModelClient: Agent SDK on Larry's subscription                       │
@@ -127,7 +127,7 @@ Feasible. The topic tree is built map reduce style: summarize each chunk (file, 
 | 6 | **Scoring gate** | Code (deterministic) | Validate the scoring inputs and their traceability, run the mastery model with a fixed seed, calculate Mastery, Demonstrated and Accuracy, and record every step (5.2 to 5.5, 5.9). During the interview, a lighter copy of the model on provisional grades guides the policy and the time estimate. |
 | 7 | **Voice I/O** | Local models | VAD, streaming STT, sentence TTS, barge in, spoken controls, adjustable pause tolerance (4.4). |
 | 8 | **Interview controller** | Code | Runs the loop and the clock; ends near the time budget or when the target accuracy is reached. |
-| 9 | **Storage, transcript and audit** | Code | Per interview: `transcript.jsonl` (every turn with timestamps and interruptions), `policy.jsonl` (each move and why), `scoring_inputs.jsonl`, `topics.json` snapshot, `scores.json`, model names, versions and seed, prompts version, `report.md`, `transcript.html` and the `audit.xlsx` workbook (5.9). Audio is optional. |
+| 9 | **Storage, transcript and audit** | Code | Per interview: `transcript.jsonl` (every turn with timestamps and interruptions), `policy.jsonl` (each move and why), `scoring_inputs.jsonl`, `topics.json` snapshot, `scores.json`, model names, versions and seed, prompts version, `report.md`, `transcript.html` and the audit CSV files (5.9). Audio is optional. |
 | 10 | **Review UI** | Code | Read the transcript with grades and evidence inline; let Larry override any grade, which reruns the gate and is saved as calibration data. |
 | 11 | **Evaluation harness** | Code plus LLM | Simulated candidates and policy comparisons (section 6). |
 
@@ -289,23 +289,30 @@ Recommendation: implement it, corrected as a jackknife over rounds with the fini
 
 A failed check never silently drops data. Records that fail are listed in the audit with the reason, and the interview report says the scores are **provisional** until those records are fixed (by regrading or by Larry's override in the review UI) and the gate is run again.
 
-**Two layers, two kinds of check.** The arithmetic is fully checkable by hand: from the claim values and the weights, every topic score and the Mastery Score are ordinary sums and averages, and Accuracy is the share of listed simulation draws within ±δ. The model layer (5.3), which produces the predicted values for unasked claims and the simulation draws, is too heavy for a spreadsheet. It is deterministic instead: fixed random seed, pinned library versions, and an exact record of its inputs, so `interviewer audit verify <interview>` reproduces its outputs bit for bit. The audit says which numbers come from which layer.
+**What the audit has to prove.** The one requirement is that, given all the input numbers, the scores can be recomputed in a spreadsheet. Each input number needs only a **concise reason**: where it came from and the specific value used. An input that is a judgment (a grade) or a model prediction (an unasked claim) is fine as an input, as long as its reason says so; the audit does not try to re-derive it.
 
-**The audit workbook.** Each interview exports `audit.xlsx`, which Google Sheets opens directly (File, Import, or upload to Drive). Every calculated cell is a **live formula**, not a pasted value, so Sheets recalculates it and a reviewer can click any cell to see how it was computed. Sheets:
+**The audit files.** Each interview writes two plain CSV files for the scores, which open in Google Sheets, Excel or any other spreadsheet:
 
-| Sheet | One row per | Contents |
-|---|---|---|
-| Summary | Score | Mastery, Demonstrated and Accuracy, each a formula over the sheets below; the gate's value and Claude's stated value beside it, with any difference |
-| Topics | Topic | Level, parent, level share, weight (formula), own claim score (formula), contribution to Mastery (formula) |
-| Claims | Claim | Text, source pointer, asked or not, majority grade (formula over Grades), value used (grade, or model prediction for unasked claims, marked as model layer) |
-| Grades | Grader run | Claim, run, grade, evidence quote, **the question and answer text inline**, turn ids, and a link to that question and answer in the Transcript sheet |
-| Transcript | Turn | Turn id, time, speaker, full text, interruptions, links back to the Grades rows that cite it |
-| Accuracy | Simulation draw | The draws of \|M̂ − M\*\| with the seed; Accuracy is a COUNTIF formula over them |
-| Checks | Gate check | Each validation step, pass or fail, and the reason for any failure |
+`audit_mastery.csv`, one row per claim:
 
-A matching `transcript.html` with one anchor per turn is also written for reading locally.
+| Column | Example |
+|---|---|
+| claim_id, topic_id, level | `B.2.c`, `B.2`, `2` |
+| claim | "Retries use exponential backoff capped at 30 s" |
+| weight | `0.03125` |
+| weight_reason | "Level 2 share 25 × 1/4 (topic B) × 1/4 (subtopic B.2) × 1/2 (claims in B.2)" |
+| asked | `1` or `0` |
+| value | `1`, `0.5`, `0`, or a prediction such as `0.62` |
+| value_reason | Asked: "Met in 3 of 3 grader runs. Q turn 14, A turn 15: '…backs off exponentially up to thirty seconds…'". Not asked: "Not asked; predicted 0.62 by the mastery model from B core Met (turn 7) and B.1 Partially met (turn 9)" |
+| question_turn, answer_turn | `14`, `15` (blank when not asked) |
 
-**Links and Google Sheets.** Links from a grade to its exact question and answer are links between sheets of the same workbook. I could not confirm that Google Sheets keeps such internal links when it imports an `.xlsx`, so M0 includes a test. If they do not survive, the fallback keeps the review precise without links: each Grades row already carries the question and answer text and turn ids inline, and the Transcript sheet is sorted by turn id with a filter view, so a reviewer finds the turn in one step. Nothing in the check depends on the links working.
+From this file: **Mastery = 100 × SUMPRODUCT(weight, value)** and **Demonstrated = 100 × SUMPRODUCT(weight, value, asked)**; the weights add up to 1.
+
+`audit_accuracy.csv`, one row per simulation draw of the full coverage score M\*, with the current Mastery Score M̂ and the gap |M̂ − M\*| on each row, and a first row whose reason names the method, the number of draws and the seed. From this file: **Accuracy = 100 × COUNTIF(gap, "<=" & δ) / number of draws**.
+
+The interview report states these formulas, the gate's results, and Claude's stated scores beside them, so a reviewer can paste the formulas and compare. The full transcript (`transcript.html`, one numbered turn per question or answer) is saved next to the CSV files, and the turn numbers in the reasons point into it. The gate's validation results go into a third file, `audit_checks.csv`.
+
+**Reproducing the inputs themselves** is a separate, optional check: the model predictions and simulation draws come from deterministic code with a fixed seed and pinned library versions, so `interviewer audit verify <interview>` regenerates them exactly. The spreadsheet check does not depend on it.
 
 ## 6. Calibration and evaluation plan
 
@@ -358,8 +365,8 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 | Mastery Score error on ground truth profiles (Tier 0 and 1), 30 min, content with ≤ 60 nodes | Mean absolute error ≤ 8 points overall, and **signed bias within ±5 points for every profile type**, including uneven ones (6.1) | Estimate. |
 | Accuracy Score calibration | Observed hit rate within 10 points of the stated probability in every Accuracy band | Estimate. This is the core research risk. |
 | Provisional vs. final grade | Policy move would have differed in ≤ 15% of turns; Accuracy reached in 30 minutes within 5 points of a run that waited for final grades | Estimate; measured jointly with latency (5.7). |
-| Scoring gate | 100% of reported scores reproduced exactly by `audit verify`; every arithmetic cell in the audit recalculates in Google Sheets to the reported value | Requirement, tested in CI on recorded interviews. |
-| Traceability | Every grade used in a score links (or, in the fallback, points by turn id) to the question and answer it came from | Requirement (5.9). |
+| Spreadsheet check | Mastery, Demonstrated and Accuracy recomputed from the audit CSV files with the stated formulas match the reported scores exactly | Requirement, tested automatically on recorded interviews. |
+| Input reasons | Every input number has a concise reason; every asked claim's reason names its question and answer turns | Requirement (5.9). |
 | Near full coverage reference (6.3) | 30 minute score within ±10 points of the fuller assessment | Estimate. |
 | Same person, same content, two interviews | Mastery Scores within ±10 points | Estimate; depends on mastery being stable. |
 | Self tests ordered correctly | Known > studied > unseen, every time | Sanity check. |
@@ -392,7 +399,7 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 | Mastery and Accuracy scores, 0.00 to 100.00 | **Met**, except that Accuracy at zero coverage is a chance level, not 0.00, unless Larry prefers the Coverage index (5.5). Calibration is the main risk. |
 | About 30 minutes; time estimate for a target accuracy | **Met.** The estimate is rough before the interview and improves during it. |
 | Saved transcripts for review | **Met**, with provisional and final grades, evidence, interruptions and overrides. |
-| Score audit in a spreadsheet, linked to the transcript | **Met** for all arithmetic, as live formulas in a workbook Google Sheets opens. Predictions for unasked claims are checked by a deterministic rerun, not by hand. Links between sheets may not survive import into Google Sheets (checked in M0); if they don't, each row carries its question, answer and turn id instead. |
+| Score audit in a spreadsheet | **Met.** CSV files list every input number with a concise reason and transcript turns; the scores recompute from them with three spreadsheet formulas (5.9). |
 | Deterministic gate over Claude's scoring inputs; scoring at the end | **Met** (5.9). |
 | Minimal response time without losing quality; easy to interrupt; Chakra parity | **Met for interruption.** Response time is **expected to be close** to Chakra but cannot be guaranteed: Chakra likely runs dedicated real time voice infrastructure, while this app goes through Claude Code on a subscription. |
 | Defaults used as baselines | **Met**, via the evaluation harness. |
@@ -404,11 +411,25 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 - **The topic tree is the ruler.** If the LLM leaves out an important idea or splits the content oddly, the weights faithfully measure the wrong thing. Review of `topics.json` mitigates this; nothing removes it.
 - **100.00 Accuracy is reachable only for small content.** For a large repository, full claim coverage would take hours.
 - **Not a fully natural conversation.** The person can interrupt at any time, but the interviewer does not talk over the person, and there are pauses of about 1 to 3 seconds before a new question.
-- **Not every number is hand checkable.** The spreadsheet reproduces all of the arithmetic, but the predictions for unasked claims come from a statistical model that is verified by a deterministic rerun, not by spreadsheet formulas.
 - **Chakra parity is a judgment, not a measurement**, because Chakra's latency is not published.
 - **Visual only content** (diagrams, on screen demos) is not examined in the first version.
 - **No cheat detection** (out of scope by the Goal): nothing stops the person from reading the content while answering.
 - **Cannot be shared** with other people on Larry's subscription (3.1).
+
+### 7.5 Deviations from Goal.md
+
+Where the proposal departs from, or has to interpret, the Goal as written:
+
+| # | Goal.md says | Proposal | Status |
+|---|---|---|---|
+| 1 | Accuracy is 0.00 with no coverage | Accuracy is a calibrated probability, so with no coverage it shows a small chance level P₀ (5.5) | **Deviation**, open issue 4. Choosing the rescaled index removes it, at the cost of Accuracy no longer being a probability. |
+| 2 | Mastery is "based on the quality of their answers to the topics that were asked about" | The headline counts unasked claims at a model prediction from related answers; the Demonstrated score (unasked = 0) is shown beside it (5.4) | **Interpretation**, open issue 5. Making Demonstrated the headline is the literal reading. |
+| 3 | Accuracy measures whether the sample of topics is representative | Accuracy covers sampling only; grading error is reported separately as Grading confidence (5.5) | Interpretation, consistent with the Goal's definition. |
+| 4 | Default interview strategy: random topic, then depth, then breadth | Recommended policy adds a breadth floor and picks rounds by expected uncertainty reduction; the Goal's default is kept as the baseline and compared (5.6) | Allowed by the Goal (defaults are baselines). |
+| 5 | Accuracy by repeated sampling (hypothesis) | Implemented as a corrected baseline; the model based probability is the recommended default, decided by calibration on the harness (5.8) | Allowed by the Goal (hypothesis to be tested). |
+| 6 | Subscription only | Planned as subscription only, but **pending Gates 1 and 2** in M0 (3.1) | Not a deviation unless a gate fails (open issue 6). |
+| 7 | Content of any form | Visual only content (diagrams, on screen demos) not covered in the first version (3.3) | Within the Goal's "normalized form" allowance. |
+| 8 | Match Chakra's responsiveness as much as possible | Designed for it, but judged by Larry side by side, since Chakra publishes no figures (4.4) | Not guaranteed. |
 
 ## 8. Open issues to settle
 
@@ -427,7 +448,6 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 | 11 | **Language and δ.** | English only at first; δ = ±5 points, configurable. |
 | 12 | **Neutral acknowledgement** ("Okay.") the moment an answer ends? | On, if Larry finds it natural in M0; it must never signal correctness. |
 | 13 | **Background grading during the interview** so the policy can correct a wrong provisional grade? | Off, so scoring stays at the end as Larry asked; turn on only if the harness shows provisional grades cost material Accuracy (5.7). |
-| 14 | **Audit format if Google Sheets drops internal links** on import. | Keep `.xlsx` with inline question, answer and turn id per row (5.9); revisit only if that is not good enough in review. |
 
 ## 9. Risks
 
@@ -441,7 +461,6 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 | Tier 1 controlled answers drift from assigned outcomes | Medium | Medium | Check pass on every generated answer; Tier 0 does not depend on it. |
 | Provisional grades steer the interview wrongly | Medium | Medium | Scores use final grades only; decision change rate measured; optional background grading (5.7). |
 | Scoring inputs fail the gate's checks (for example, an evidence quote not verbatim) | Medium | Medium | Strict structured output, automatic regrade of failed records, scores marked provisional until fixed; failures listed in the audit. |
-| Google Sheets drops links between sheets on import | Medium | Low | Tested in M0; inline question, answer and turn id per row as the fallback. |
 | Responsiveness falls short of Chakra | Medium | High | Speculative questions, neutral acknowledgement, streaming STT, fast model per turn, warm sessions; measured against Larry's side by side rating in M0. |
 | Topic tree is poor for some content | Medium | Medium | Review and edit step; source pointers on every claim; regenerate a subtree. |
 | Barge in triggers on the interviewer's own voice | Medium | Medium | Browser echo cancellation; VAD threshold raised while speaking; headphones as a fallback. |
@@ -453,8 +472,8 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 
 | Milestone | Scope | Exit criteria | Rough effort |
 |---|---|---|---|
-| **M0 Gates and spikes** | Gate 1 (permitted use) and Gate 2 (plan capacity with a full interview's worth of calls). Agent SDK streaming and persistent session. Voice loop latency and barge in, rated side by side against Larry's Chakra experience. Grader agreement mini study on 50 answers. Google Sheets import test for the audit workbook's links. **Minimal harness:** Tier 0 simulator, estimator, policies, Accuracy calibration. | Both gates pass (or Larry decides open issue 6). Latency, usage and κ measured. Tier 0 shows the estimator is unbiased enough per profile and P is calibrated, or the model is revised before M1. Open issues 1 to 5 settled. | 1.5 to 2 weeks |
-| **M1 Text interview** | Ingest Markdown and code; topic modeler; interviewer with provisional grades; final grader; **scoring gate and audit workbook**; storage; plain report. **Tier 1 controlled answers** in the harness. | A typed 30 minute interview on a repo produces both scores, a transcript and an audit that recalculates in Google Sheets; Tier 1 results within 7.1 targets or the gaps named. | 2 to 3 weeks |
+| **M0 Gates and spikes** | Gate 1 (permitted use) and Gate 2 (plan capacity with a full interview's worth of calls). Agent SDK streaming and persistent session. Voice loop latency and barge in, rated side by side against Larry's Chakra experience. Grader agreement mini study on 50 answers. **Minimal harness:** Tier 0 simulator, estimator, policies, Accuracy calibration. | Both gates pass (or Larry decides open issue 6). Latency, usage and κ measured. Tier 0 shows the estimator is unbiased enough per profile and P is calibrated, or the model is revised before M1. Open issues 1 to 5 settled. | 1.5 to 2 weeks |
+| **M1 Text interview** | Ingest Markdown and code; topic modeler; interviewer with provisional grades; final grader; **scoring gate and audit CSV files**; storage; plain report. **Tier 1 controlled answers** in the harness. | A typed 30 minute interview on a repo produces both scores, a transcript and audit CSV files whose spreadsheet recomputation matches the scores; Tier 1 results within 7.1 targets or the gaps named. | 2 to 3 weeks |
 | **M2 Voice** | Voice I/O in the browser, streaming STT, barge in, spoken controls, speculative questions, pause tolerance. | Latency and interruption targets met; spoken interview works end to end. | 1 to 2 weeks |
 | **M3 Formats** | PDF, Word, slides, web, audio and video ingestion. | Each format produces a usable topic tree. | 1 to 2 weeks |
 | **M4 Comparisons** | Full policy, Accuracy method, level share and provisional grade comparisons (6.2). | Comparison report; defaults confirmed or replaced on evidence. | 1 to 2 weeks |
