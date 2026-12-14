@@ -170,6 +170,8 @@ What the design does for interruption:
 
 ## 5. Interview and scoring design
 
+> **Note, 2026-12-14.** Sections 5.3 to 5.5 (the joint mastery model, topics never reached, and the Accuracy Score) and open issues 4 and 5 are superseded by **Larry's scoring rule**, recorded in [features.md](features.md) (SCORE-4 to SCORE-11, ACC-1, ACC-2 and the change log): a topic is scored from the sample of its own questions that was asked, a topic never reached scores 0, and the Accuracy Score is the confidence that each reached topic's sample represents its whole question pool. The rest of this proposal stands as written.
+
 ### 5.1 Topics and claims
 
 A **topic** is a node of the tree. A **claim** is one short, checkable statement with a source pointer and a difficulty guess (easy, medium, hard). **Every node has claims, not only the leaves**: a level 1 node holds the claims that state its core idea, a level 2 node the claims that state its own idea, and a leaf the specific details. A question always targets the claims of one node, so an answer is evidence about that node and nothing else directly. Per kind of content:
