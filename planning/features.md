@@ -18,12 +18,13 @@ All features start as **Planned** unless marked Conditional.
 
 | ID | Feature | M | Ref | Status |
 |---|---|---|---|---|
-| GATE-1 | **Permitted use gate.** Re-read the terms at build time and ask Anthropic, through the contact the legal page offers, whether a personal single user app on the Agent SDK with Larry's own plan is permitted. If the answer is no or unclear, stop and decide with Larry before building further. | M0 | 3.1 | Planned |
+| GATE-1 | **Permitted use gate.** Re-read the terms at build time and ask Anthropic, through the contact the legal page offers, whether a personal single user app on the Agent SDK with Larry's own plan is permitted. If the answer is no or unclear, stop and decide with Larry before building further. **Re-check the terms before each release** as well. | M0, then each release | 3.1, 9 | Planned |
 | GATE-2 | **Plan capacity gate.** Run a full topic build plus a full 30 minute interview (with k = 3 final grading) on Larry's Max plan and record usage. If it does not fit, shrink the design (fewer grader runs, smaller contexts, cheaper models) or Larry decides on a plan change. | M0 | 3.1, 7.2 | Planned |
 | GATE-3 | **Gate failure path.** If Gate 1 or 2 fails, Larry decides: stop, change plan, or allow an API key (a scope change only Larry can approve). | M0 | 8 (#6) | Planned |
 | SPIKE-1 | Agent SDK spike: streaming, persistent session, interrupting a running query. | M0 | 10 | Planned |
 | SPIKE-2 | Voice loop spike: latency and barge in measured on Larry's laptop with STT, TTS, browser and Claude Code running together under load; rated side by side against Larry's Chakra experience. Picks the Whisper model size by measured latency and accuracy on Larry's voice. | M0 | 3.2, 4.4, 10 | Planned |
 | SPIKE-3 | Grader agreement mini study on 50 answers (Cohen's κ against Larry). | M0 | 10 | Planned |
+| HARNESS-0 | **Minimal M0 harness:** Tier 0 simulator (EVAL-1) driving a prototype of the mastery estimator (SCORE-6 to SCORE-8), the question policies (FLOW-1 to FLOW-6), the Accuracy calculation and calibration (ACC-1, ACC-5) and the time estimate (TIME-1, TIME-2), with initial prior fitting on training runs (SCORE-10, EVAL-4). The product versions of these stay in their own milestones. **Exit criteria:** on held out Tier 0 runs the estimator is unbiased enough for every profile type (EVAL-5, EVAL-6) and P is calibrated; otherwise the model is revised before M1. | M0 | 6.1, 10 | Planned |
 | SPIKE-4 | Measure the estimates marked *estimate* in the proposal: model update time, time to results, end of speech latencies, subscription usage. | M0 | 7 | Planned |
 
 ## 2. Platform and model access
@@ -112,16 +113,16 @@ All features start as **Planned** unless marked Conditional.
 
 | ID | Feature | M | Ref | Status |
 |---|---|---|---|---|
-| SCORE-1 | **Level shares weights:** each level gets a share of the total (adding to 100), split among its topics: level 1 by importance (equal by default), deeper levels equally among a parent's subtopics. Claims split their topic's weight equally. | M1 | 5.2, 5.9 | Planned |
+| SCORE-1 | **Level shares weights:** each level gets a share of the total, written in points adding to 100 (as fractions, adding to 1), split among its topics: level 1 by importance (equal by default), deeper levels equally among a parent's subtopics. Claims split their topic's weight equally. | M1 | 5.2, 5.9 | Planned |
 | SCORE-2 | **Default level shares** (each level at most half the level above, last level about 25% of the level above): 100; 80 / 20; 62 / 31 / 7; 56 / 28 / 13 / 3 for 1 to 4 levels. Per content setting, changeable before an interview. | M1 | 5.2, 8 (#3) | Planned |
 | SCORE-3 | **Shallow branches:** a topic with no subtopics takes the shares of the levels below it in its branch. | M1 | 5.2 | Planned |
 | SCORE-4 | **Topic score** is the average value of its own claims, independent of its parent. | M1 | 5.2, 5.3 | Planned |
-| SCORE-5 | **Mastery Score** = 100 × Σ over all topics of (topic score × topic weight), on 0.00 to 100.00. | M1 | 5.2 | Planned |
+| SCORE-5 | **Mastery Score** = Σ over all topics of (topic score × topic weight), with weights in points (adding to 100); equivalently 100 × the same sum with weights as fractions (adding to 1), as in AUDIT-1. Range 0.00 to 100.00. | M1 | 5.2 | Planned |
 | SCORE-6 | **Joint hierarchical mastery model:** latent ability a_n per node on a logit scale; level 1 a ~ Normal(μ, σ²); child a_c ~ Normal(a_n − d, τ²) with depth penalty d ≥ 0; grades ordered logistic in a_n − b_j with claim difficulty b_j seeded from the modeler's guess. Each grade enters the likelihood once. | M1 | 5.3 | Planned |
 | SCORE-7 | **Inference** by MCMC (NumPyro or PyMC) or Laplace approximation, with a fixed seed; under 1 s for a few hundred nodes on the i7-1360P. | M1 | 5.3, 7.2 | Planned |
 | SCORE-8 | **Claim values:** asked claims take their observed grade (1, 0.5, 0); unasked and Not answered claims take the posterior predictive expectation. | M1 | 5.3, 5.4, 5.6 | Planned |
 | SCORE-9 | **Headline Mastery Score** is the model estimate. The report also shows the **Demonstrated score** (unasked = 0) and the share of claim weight examined. | M1 | 5.4, 7.5 (#2) | Planned |
-| SCORE-10 | **Priors fitted** (d, τ, μ, σ, claim difficulty) on the harness, then refined from Larry's real interviews (empirical Bayes). | M4 | 5.3 | Planned |
+| SCORE-10 | **Priors fitted** (d, τ, μ, σ, claim difficulty): initial fit on Tier 0 training runs in M0 (HARNESS-0), refit with Tier 1 and comparison runs in M4, then refined from Larry's real interviews (empirical Bayes). | M0, M4, ongoing | 5.3 | Planned |
 | SCORE-11 | **Live model during the interview:** a lighter copy of the model on provisional grades guides the policy and the time estimate. | M1 | 4.1 (#6) | Planned |
 | SCORE-12 | Larry's seven **worked examples** are automated acceptance tests for the scoring gate (25.00, 25.00, not possible, 37.50, 6.25, 81.25, 99.375). | M1 | 5.2 | Planned |
 
@@ -193,7 +194,7 @@ All features start as **Planned** unless marked Conditional.
 | REVIEW-4 | **Transcript review checklist:** was each question relevant and fair, did it leak the answer, did coverage match the plan, does each grade's evidence support it. | M5 | 6.3 | Planned |
 | EVAL-1 | **Tier 0 simulator** (no LLM): profiles assign every claim a true outcome; each simulated interview pre-generates a complete noisy grade vector through a grader noise model; the policy sees only the grades it selects. Thousands of runs in minutes. | M0 | 6.1 | Planned |
 | EVAL-2 | **Tier 1 controlled answers:** an LLM answerer given the claim table answers each claim correctly, partly, with "I don't know" or a plausible misconception; a check pass verifies each answer matches its outcome; every claim is graded once by the real grader for a complete graded reference. | M1 | 6.1 | Planned |
-| EVAL-3 | **Two references** per run: sampling reference M\* (Accuracy calibration is measured only against it) and true mastery M_true (measures grading and overall error). | M0 | 6.1 | Planned |
+| EVAL-3 | **Two references** per run. **Sampling reference M\***: the level share weighted score in which every **asked claim keeps the grade it actually received in the interview**, and only the remaining claims take their grade from the full grade vector (Tier 0) or the complete graded reference (Tier 1). Accuracy calibration is measured only against M\*. **True mastery M_true**: the weighted score of the assigned true outcomes, which measures grading and overall mastery error. | M0 | 6.1 | Planned |
 | EVAL-4 | **Fit and test on separate data:** priors and recalibration fitted on training runs; all metrics reported on held out profiles and runs. | M0 | 6.1 | Planned |
 | EVAL-5 | **Uneven profiles:** core only; one branch deep, rest absent; details without core; uniform partial; misconception prone; evasive; random. | M0 | 6.1, 9 | Planned |
 | EVAL-6 | **Per profile metrics:** signed bias, mean absolute error, Accuracy reliability plot, questions needed to reach Accuracy 80. | M0 | 6.1 | Planned |
@@ -253,7 +254,7 @@ Each requirement in [Goal.md](Goal.md) and the features that deliver it.
 | Deterministic gate; Claude supplies inputs only; scoring after the interview | GRADE-4, GRADE-5, GATE-S1 to GATE-S9 |
 | Response time is the priority without losing quality | ASK-1, ASK-7, MODEL-5, MODEL-7, VOICE-3, VOICE-4, VOICE-8, T-11, T-12 |
 | Easy to interrupt; Chakra parity | MODEL-8, VOICE-5, VOICE-6, VOICE-7, SPIKE-2, T-13, T-14 |
-| Calibration of the scores | ACC-5, EVAL-1 to EVAL-10, REVIEW-2, REVIEW-3, SCORE-10 |
+| Calibration of the scores | HARNESS-0, ACC-5, EVAL-1 to EVAL-10, REVIEW-2, REVIEW-3, SCORE-10 |
 | Large content | TOPIC-5, TOPIC-6 |
 
 ## 16. Not planned for now
@@ -273,4 +274,5 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | Alignment fixes from review: added HARNESS-0 (M0 harness scope and exit criteria); SCORE-10 split into initial M0 fit and later refits; units made explicit in SCORE-1 and SCORE-5; EVAL-3 states that asked claims keep their received grades in M\*; GATE-1 adds the re-check before each release. |
 | 2026-12-14 | Created from proposal.md revision 6. All features Planned, except ASK-8 and ACC-3, which are Conditional. |
