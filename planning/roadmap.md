@@ -54,26 +54,26 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 - Tests that need Claude or a microphone are marked `manual` and are run by hand on Larry's laptop; their results go in the PR's proof.
 - CI runs on GitHub Actions on Windows and Linux.
 
-**Decisions to make before a given PR starts.** Choices marked *(default)* in the entries are made on Larry's behalf and can be changed before the PR starts.
+**Decisions to make before a given PR starts.** Choices marked *(default)* in the entries are made on Larry's behalf and can be changed before the PR starts. Rows marked "technical choice made by Claude" are implementation details that do not change what Larry sees or does; the rest are Larry's.
 
 | Before | Decision |
 |---|---|
 | R1 | **Decided 2026-12-14 (Larry):** no question is sent to Anthropic. Gate 1 is a recorded reading of the terms at build time, re-checked before each release, because the app is for Larry alone, on his own laptop and plan, which matches the "ordinary, individual usage" the terms describe. Rejected: Larry sending Anthropic a drafted question, as more effort than a single user tool needs. |
-| R2 | Python project tooling. The simplest option is `uv` with `pytest`, `ruff` and `mypy` *(default)*; plain `pip` and `venv` also works. |
+| R2 | **Decided 2026-12-14 (Larry):** the standard `pip` and `venv`, with a pinned `requirements.txt` (so `interviewer audit verify` can rebuild with the same versions), plus `pytest`, `ruff` and `mypy`. Rejected: `uv`, faster but an extra tool with no real gain for a single user project. |
 | R7 | What workload Gate 2 replays. The simplest option is a topic build on one real repository Larry picks (about 20k lines) plus 35 scripted interviewer turns and k = 3 final grading of about 120 claims, with realistic context sizes. |
-| R8 | Schema library. The simplest option is Pydantic v2 *(default)*, which also gives the JSON schemas for structured outputs. |
-| R11 | Inference method for the mastery model (SCORE-7 allows MCMC or Laplace). The simplest option is a Laplace approximation in NumPy and SciPy *(default)*, because it is fast enough for live updates; NumPyro MCMC is kept as a check in tests if Laplace proves biased. |
-| R13 | Number of simulation draws for Accuracy. The simplest option is 4,000 draws with a fixed seed *(default)*. |
-| R18 | Training and held out split for the harness. The simplest option is separate random seeds and separate profile instances, 70% training and 30% held out *(default)*. |
+| R8 | Schema library. Technical choice made by Claude (2026-12-14), which Larry can change: Pydantic v2 *(default)*, which also gives the JSON schemas for structured outputs. |
+| R11 | Inference method for the mastery model (SCORE-7 allows MCMC or Laplace). Technical choice made by Claude (2026-12-14), which Larry can change: a Laplace approximation in NumPy and SciPy *(default)*, because it is fast enough for live updates; NumPyro MCMC is kept as a check in tests if Laplace proves biased. |
+| R13 | Number of simulation draws for Accuracy. Technical choice made by Claude (2026-12-14), which Larry can change: 4,000 draws with a fixed seed *(default)*. |
+| R18 | Training and held out split for the harness. Technical choice made by Claude (2026-12-14), which Larry can change: separate random seeds and separate profile instances, 70% training and 30% held out *(default)*. |
 | R26 | Where the 50 answers for the grader study come from. The simplest option is one small repository Larry knows, with a hand checked claim set: about half Larry's own typed answers and half generated answers of known outcome, which Larry grades blind. |
 | R27 | Open issues 1 to 5 of the proposal (laptop and models, plan, level shares, Accuracy at zero coverage, headline score for unasked claims). Larry decides them at the M0 exit; the recommendations in proposal section 8 are the defaults. |
 | R28 | If Gate 1 or Gate 2 failed: stop, change plan, or allow an API key (GATE-3). Only Larry can decide; building M1 waits for it. |
-| R33 | Frontend build. The simplest option is plain TypeScript bundled with `esbuild`, no framework *(default)*. |
+| R33 | Frontend build. Technical choice made by Claude (2026-12-14), which Larry can change: plain TypeScript bundled with `esbuild`, no framework *(default)*. |
 | R40 | Default target Accuracy for stopping early. The simplest option is 80 *(default)*, the level the harness reports questions for (EVAL-6). |
 | R57 | Whisper model size, picked by the measurements in R24. |
 | R64 | Audio recording format. The simplest option is off by default, saved as WebM Opus from the browser *(default)*. |
-| R68 | Web crawl limits. The simplest option is same site only, depth 1 by default, at most 50 pages *(default)*. |
-| R69 | How `ffmpeg` is installed on Windows. The simplest option is the `imageio-ffmpeg` Python package, which bundles a binary *(default)*; a system `ffmpeg` on the PATH is used if present. |
+| R68 | Web crawl limits. Technical choice made by Claude (2026-12-14), which Larry can change: same site only, depth 1 by default, at most 50 pages *(default)*. |
+| R69 | How `ffmpeg` is installed on Windows. Technical choice made by Claude (2026-12-14), which Larry can change: the `imageio-ffmpeg` Python package, which bundles a binary *(default)*; a system `ffmpeg` on the PATH is used if present. |
 | R73 | Which contents and how many runs the comparisons use. The simplest option is two repositories and one document, 10,000 Tier 0 runs and 30 Tier 1 runs per content. |
 
 Once a decision is made, its row says what was picked, the date, and what was rejected and why, and the decision is recorded in `features.md` too.
@@ -89,7 +89,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** `planning/gates.md` holds the dated reading of the terms. If the terms have changed so that this use is clearly not allowed, building past M0 stops until Larry decides (decision row R28).
 
 ### R2. Project skeleton (Simple) · item PLAT-1 (part 1)
-- Python 3.12 package `interviewer` with `uv`, `pytest`, `ruff` (lint and format) and `mypy` *(default)*; GitHub Actions running all four on Windows and Linux.
+- Python 3.12 package `interviewer` installed with `pip` into a `venv`, with pinned versions in `requirements.txt`; `pytest`, `ruff` (lint and format) and `mypy`; GitHub Actions running the tests and checks on Windows and Linux.
 - A command line entry point `interviewer` with `--version`.
 - CPU only dependencies, so it installs on Larry's Windows 11 laptop as is.
 - **Can show:** `interviewer --version` prints the version; CI is green on both systems.
