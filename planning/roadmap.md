@@ -60,7 +60,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 |---|---|
 | R1 | **Decided 2026-12-14 (Larry):** no question is sent to Anthropic. Gate 1 is a recorded reading of the terms at build time, re-checked before each release, because the app is for Larry alone, on his own laptop and plan, which matches the "ordinary, individual usage" the terms describe. Rejected: Larry sending Anthropic a drafted question, as more effort than a single user tool needs. |
 | R2 | **Decided 2026-12-14 (Larry):** the standard `pip` and `venv`, with a pinned `requirements.txt` (so `interviewer audit verify` can rebuild with the same versions), plus `pytest`, `ruff` and `mypy`. Rejected: `uv`, faster but an extra tool with no real gain for a single user project. |
-| R7 | What workload Gate 2 replays. The simplest option is a topic build on one real repository Larry picks (about 20k lines) plus 35 scripted interviewer turns and k = 3 final grading of about 120 claims, with realistic context sizes. |
+| R7 | **Decided 2026-12-14 (Larry):** the repository is not fixed in the plan. Every command that needs content takes the repository as an argument, and Larry picks it when he runs the program. When a check during development needs a repository, it uses this project's own repository (AI Interviewer). How much of Gate 2 runs on the subscription waits on the next decision. |
 | R8 | Schema library. Technical choice made by Claude (2026-12-14), which Larry can change: Pydantic v2 *(default)*, which also gives the JSON schemas for structured outputs. |
 | R11 | Inference method for the mastery model (SCORE-7 allows MCMC or Laplace). Technical choice made by Claude (2026-12-14), which Larry can change: a Laplace approximation in NumPy and SciPy *(default)*, because it is fast enough for live updates; NumPyro MCMC is kept as a check in tests if Laplace proves biased. |
 | R13 | Number of simulation draws for Accuracy. Technical choice made by Claude (2026-12-14), which Larry can change: 4,000 draws with a fixed seed *(default)*. |
@@ -74,7 +74,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R64 | Audio recording format. The simplest option is off by default, saved as WebM Opus from the browser *(default)*. |
 | R68 | Web crawl limits. Technical choice made by Claude (2026-12-14), which Larry can change: same site only, depth 1 by default, at most 50 pages *(default)*. |
 | R69 | How `ffmpeg` is installed on Windows. Technical choice made by Claude (2026-12-14), which Larry can change: the `imageio-ffmpeg` Python package, which bundles a binary *(default)*; a system `ffmpeg` on the PATH is used if present. |
-| R73 | Which contents and how many runs the comparisons use. The simplest option is two repositories and one document, 10,000 Tier 0 runs and 30 Tier 1 runs per content. |
+| R73 | Which contents the comparisons use: given as arguments when Larry runs them, as in R7, with this project's own repository during development. How many runs, and whether any use the subscription, waits on the next decision. |
 
 Once a decision is made, its row says what was picked, the date, and what was rejected and why, and the decision is recorded in `features.md` too.
 
