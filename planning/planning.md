@@ -1,52 +1,38 @@
-# Planning: how this project was planned, and how to plan the next one
+# Planning: how to plan a project from goal to first PR
 
-This file describes the planning process used for the AI Interviewer, so that a future project can follow it from an empty repository to its first code PR. It covers the five planning documents in `planning/`, what each is for, how each is made, and the rules that govern each one **as they stand in this project**. A new project starts from these rules and changes them only when its owner decides to.
-
-The documents are:
+This file describes the planning process used in this repository, so that a future project can follow it from an empty repository to its first code PR. It covers the five planning documents in `planning/`: what each is for, how each is made, and the rules that govern it. The rules are written as they stand in this project. A new project starts from them and changes them only when its owner decides to.
 
 | File | Purpose | Written by | Changes after it is merged? |
 |---|---|---|---|
+| [pr_policy.md](pr_policy.md) | The rules every PR must meet, and the **project profile** (who the owner, assistant and reviewer are, where things run, the check command) | Copied in at the start, profile filled in with the owner | Only when the owner changes a rule or the profile |
 | [Goal.md](Goal.md) | What the project is trying to do, in the owner's terms | The owner with the assistant | Only when the owner changes the goal |
-| [proposal.md](proposal.md) | The researched, recommended way to meet the goal, as a set of features and milestones | The assistant, reviewed by the reviewer and the owner | No. Frozen once `features.md` exists |
+| [proposal.md](proposal.md) | The researched, recommended way to meet the goal, as a set of features and milestones | The assistant, reviewed by the reviewer and the owner | No. Frozen at merge; only a dated supersession note may be added (section 4.4) |
 | [features.md](features.md) | The inventory of features. Starts as an exact match of the proposal, then lives | The assistant | Yes. The living list of what will be built |
 | [roadmap.md](roadmap.md) | Every PR needed to build `features.md`, in build order, grouped into milestones, with progress | The assistant | Yes. Updated by every PR |
-| [pr_policy.md](pr_policy.md) | The rules every PR must meet | The assistant, from the owner's rules | Only when the owner changes a rule |
 
-Note on names: the goal file is `Goal.md`, with a capital G. Links between the documents use that name.
+The goal file is named `Goal.md`, with a capital G, and links between the documents use that name.
 
 ## 1. The order of work
 
-Each step ends with its own merged PR, so that the next step builds on a reviewed document. In this project:
+Each step ends with its own merged PR, so that the next step builds on a reviewed document. A document is not started until the one before it is merged, because each is derived from the one before.
 
-| Step | Document | PR |
+| Step | Document | Made as in |
 |---|---|---|
-| 1 | Write the goal with the owner | #1 `planning/Goal.md` |
-| 2 | Research and write the proposal; revise it through review and the owner's answers | #2 `planning/proposal.md` |
-| 3 | Turn the proposal into the feature inventory | #3 `planning/features.md` |
-| 4 | Turn the features into the roadmap of PRs; record the owner's decisions | #4 `planning/roadmap.md` |
-| 5 | Write down the PR rules and this process | `planning/pr_policy.md` and `planning/planning.md` |
-| 6 | Build: one PR per roadmap item, in roadmap order, each following `pr_policy.md` | |
+| 1 | Copy `planning.md` and `pr_policy.md` in, fill in the project profile with the owner, and write the goal with the owner. One planning PR, so the PR policy applies from the first PR. | Section 3, and the profile in `pr_policy.md` |
+| 2 | Research and write the proposal; revise it through review and the owner's answers | Section 4 |
+| 3 | Turn the proposal into the feature inventory | Section 5 |
+| 4 | Turn the features into the roadmap of PRs | Section 6 |
+| 5 | Build: one PR per roadmap item, in roadmap order | `pr_policy.md` |
 
-A document is not started until the one before it is merged, because each is derived from the one before. Later decisions can still flow back: when the owner changes a feature, `features.md` and `roadmap.md` change together, and `Goal.md` changes only if the goal itself changed.
+Changes can still flow back. A feature change updates `features.md` and `roadmap.md` together. A change to the goal is made in `Goal.md`, and a change to a rule in `pr_policy.md`; each is recorded in its own document, and any downstream document it affects (features, roadmap) is updated in the same PR. A goal or policy change does not need a matching feature change unless it actually changes a feature.
 
-## 2. Roles and standing rules
+## 2. Roles and decisions
 
-| Role | In this project | Does |
-|---|---|---|
-| **Owner** | Larry | Sets the goal, makes every product decision, tests each milestone by hand, and is the **only one who merges**. |
-| **Assistant** | Claude | Researches, writes the planning documents, code, tests and docs, opens the PRs, keeps `features.md` and `roadmap.md` current. |
-| **Reviewer** | Codex | Reviews each PR, opens review comments, and resolves them once satisfied. |
+The roles, the GitHub rules (labels on every post, never resolving, only the owner merging), branches, sizes, proof and the PR template are in [pr_policy.md](pr_policy.md), which is the single authority for them. This section adds only the rules for decisions across the planning documents.
 
-These rules apply to every planning step and every PR:
-
-- **Only the owner merges.** The assistant never merges.
-- **Only the reviewer or the owner resolves.** The assistant never resolves a review thread, never closes an issue, and never marks an issue settled or resolved, in GitHub or in a planning document. Where it thinks a point is settled, it writes a recommendation and leaves the call to the reviewer or the owner.
-- **Label every GitHub post.** Every comment, review and reply by the assistant starts with `[claude]`; the reviewer's start with `[codex]`.
-- **Ask the owner only for decisions that change the product**: what the owner sees or does, what the app measures, or what it costs. Ask **one decision at a time**, with a recommendation. Technical choices (libraries, formats, internal settings, run counts) are made in the PR that needs them and explained there; they are never raised as decisions for the owner.
-- **Record decisions one per row.** A decisions table holds one decision per row, and every row starts with "**Decided**", the date and who decided, then what was picked and what was rejected. Undecided questions do not go in the table.
-- **Everything runs locally on the owner's laptop** (here Larry's Windows 11 laptop). GitHub is used only for version control: no CI. One local check script, `scripts\check.bat`, runs the tests, lint and type checks and produces the proof for each PR.
-- **Automated tests never use the Claude subscription.** They use fakes and recorded fixtures. Checks that need Claude are run by hand by the owner, within the model gate and usage caps.
-- **Every planning document goes in by PR**, marked "Planning only" at the top of the description, and is reviewed like code.
+- **Who decides.** The owner makes product decisions: what the owner sees or does, what the app measures, or what it costs. Technical choices are delegated to the assistant and made in the PR that needs them, except where a choice changes a constraint, a cost, security or privacy, compatibility, or needs an irreversible action ([pr_policy.md](pr_policy.md) section 6).
+- **How to ask.** One decision at a time, with a recommendation. Never mark a question settled on the owner's behalf; write a recommendation and wait.
+- **How to record.** A decision is recorded first in `features.md` (the affected rows and a change log line), then in the roadmap's decisions table: **one decision per row, and every row starts with "Decided"**, then the date and who decided, what was picked, and what was rejected and why. Undecided questions do not go in the table.
 - **Plain language.** The documents are written to be read by the owner without the conversation they came from: short sentences, tables where items are compared, and the owner's own words for the owner's ideas.
 
 ## 3. Goal.md
@@ -64,8 +50,6 @@ It is written **in collaboration with the owner**, as a conversation:
 3. The owner answers, and the assistant revises. This repeats until the owner agrees the file says what they mean.
 4. The assistant records anything the goal cannot settle yet as **feasibility notes and open questions** for the proposal to answer, rather than inventing answers.
 
-The goal grew in several commits in this project (depth first flow, breadth first scoring, default strategy and scoring, accuracy hypothesis, audit and deterministic scoring), each an addition the owner asked for.
-
 ### 3.3 What it contains
 
 The sections used here, which a new project can reuse:
@@ -82,7 +66,7 @@ The sections used here, which a new project can reuse:
 ### 3.4 Rules
 
 - It is the **owner's** document. The assistant writes it down but adds no design of its own; designs go in the proposal.
-- It changes only when the owner changes the goal, and then in its own commit or PR. A decision that only changes how the goal is met goes in `features.md` and the roadmap, not here.
+- It changes only when the owner changes the goal, recorded in the PR that changes it, with any affected features and roadmap entries updated in the same PR. A decision that only changes how the goal is met goes in `features.md` and the roadmap, not here.
 - Defaults in the goal are **baselines**: the proposal may recommend something better, but must say where it departs from the goal (section 4.3).
 - Requirements are stated so they can be checked: each one later appears in the Goal coverage table of `features.md`.
 
@@ -96,8 +80,8 @@ The sections used here, which a new project can reuse:
 
 1. **Research.** The assistant searches for current work (products, papers, vendor documentation and terms), because the facts change and training data goes stale. Every claim from a source is cited inline (`[S1]`), with the source list at the end.
 2. **Draft.** The proposal answers each open question in the goal and recommends one approach per area, each with its reasons.
-3. **Review and revise.** The reviewer reviews the PR. The owner answers the open issues one at a time. Each round is a new **revision**, and the opening paragraph lists what each revision changed (this proposal reached revision 6).
-4. **Merge.** Once merged, the proposal is frozen: later changes go in `features.md`.
+3. **Review and revise.** The reviewer reviews the PR. The owner answers the open issues one at a time. Each round is a new **revision**, and the opening paragraph lists what each revision changed.
+4. **Merge.** Once merged, the proposal is frozen: later changes go in `features.md` (section 4.4).
 
 ### 4.3 What it contains
 
@@ -119,7 +103,8 @@ The sections used here:
 - Every departure from the goal is listed in the deviations table, with a recommendation; the owner decides.
 - Facts that could have changed are researched, not taken from memory, and cited.
 - Numbers that are guesses are marked *estimate* and are measured early (here in milestone M0).
-- After merge the proposal **stays as written**. It is the record of what was recommended and why.
+- The proposal is **frozen at merge**. It is the record of what was recommended and why, and is never rewritten to match later decisions.
+- When a later decision replaces part of it, a short, dated **supersession note** may be added at the top of the affected section, naming what is superseded and pointing to `features.md`, where the replacement is recorded. That note is the only edit allowed.
 
 ## 5. features.md
 
@@ -150,16 +135,18 @@ The sections used here:
 
 - **IDs are stable.** An ID is an area prefix and a number (`SCORE-6`, `MODEL-11`). Never reuse or renumber an ID. A dropped feature keeps its row with status Dropped.
 - **M** is the proposal's milestone (here M0 to M5). **Ref** is the proposal section, or the owner and date for a feature the owner added later.
-- **Status** is one of: Planned, In progress, Done, Changed (the row says how), Dropped (the row says why), Conditional (built only if the stated condition holds).
-- A change made by an owner's decision names the owner and the date in the row, for example "Changed (Larry, 2026-12-14): ...".
+- **Status** is one of: Planned, In progress, Done, Changed, Dropped (the row says why), Conditional (built only if the stated condition holds).
+- **Changed** records history, not progress: it means "Planned, as changed", and the row says how, who decided and when, for example "Changed (Larry, 2026-12-14): ...". A changed feature then moves to In progress and Done like any other, keeping its change note.
+- **In progress** once a PR for it has merged. **Done** only when all the roadmap work it needs is merged and the acceptance targets that apply to it pass. A PR that is only open changes nothing here.
+- Every active feature (not Dropped, not Conditional, not deferred by the owner) must map to planned roadmap PRs. Only Conditional or owner-deferred features may sit under the roadmap's Optional, not counted.
 - **Every change gets a line in the change log**, with the date and what changed. A change that affects many rows lists the IDs.
 - A feature change and the roadmap change that follows from it go in the **same PR**.
 - Moving something from "Not planned for now" into the list is a feature change and goes in the change log.
-- The proposal is never edited to match; `features.md` records how the plan moved on from it.
+- The proposal is never edited to match, apart from a supersession note (section 4.4); `features.md` records how the plan moved on from it.
 
 ## 6. roadmap.md
 
-These rules follow the owner's Roadmap Setup Instructions, with this project's adaptations: features are referred to by their stable IDs (`SCORE-6`) instead of item numbers, there is no CI (the project skeleton sets up `scripts\check.bat` instead), and decisions are recorded as "Decided" rows.
+These rules follow the owner's Roadmap Setup Instructions, with this project's adaptations: features are referred to by their stable IDs (`SCORE-6`) instead of item numbers, the project profile in `pr_policy.md` sets the CI policy and check command (here no CI and `scripts\check.bat`), and decisions are recorded as "Decided" rows.
 
 ### 6.1 Purpose
 
@@ -170,7 +157,7 @@ These rules follow the owner's Roadmap Setup Instructions, with this project's a
 
 - Both live in `planning/`.
 - A decision is recorded in `features.md` first, then the roadmap is planned from it.
-- A PR never builds something `features.md` doesn't describe. If the roadmap needs something that isn't there, add it to `features.md` first (with who asked and the date).
+- A PR never builds something `features.md` doesn't describe. If the roadmap needs something that isn't there, add it to `features.md` first (with who asked and the date). Groundwork every feature needs (skeleton, configuration, logging) and bug fixes may have no feature ID, but never add scope the owner hasn't approved.
 - Roadmap entries refer to features by their stable IDs, which never change once given (section 5.4).
 
 ### 6.2 First-time setup: turning features.md into a roadmap
@@ -180,12 +167,12 @@ Do this as one planning-only PR. Open its description with: "Planning only: road
 **Step 1: Read features.md and list the work.**
 
 - Read every feature. For each one, write down the pieces of work needed to build it: data and server pieces, the screens that use them, setup and tooling, tests that need fakes.
-- Add the groundwork no feature names but every feature needs: the project skeleton (build, test, lint, format, type check, and the local check script `scripts\check.bat`; no CI), configuration, and logging.
+- Add the groundwork no feature names but every feature needs: the project skeleton (build, test, lint, format, type check, and the check command from the project profile), configuration, and logging.
 - Note every open question and the first piece of work that needs its answer. Technical questions are answered in that PR. Only product questions go to the owner, one at a time.
 
 **Step 2: Cut the work into PRs.**
 
-- Each PR does **one job** and is **Simple or Medium**, using the size table in [pr_policy.md](pr_policy.md) section 4.
+- Each PR does **one job** and is planned **Simple or Medium**, using the size table in [pr_policy.md](pr_policy.md) section 3. Large and Very large are never planned.
 - A server piece and the screen that uses it are separate PRs when together they would pass Medium.
 - Each PR must leave something new that a person can see working (a command, a screen, a log line, a test result). That becomes its proof.
 - A feature that needs several PRs is split across them, marked "(part 1)", "(part 2)" or "(partial)".
@@ -238,7 +225,7 @@ Do this as one planning-only PR. Open its description with: "Planning only: road
    - Below the table, one line gives the sizes, that percentages are rounded to one decimal, and that a PR counts as done when it is merged into `main`.
 3. **How sizes were judged.** The review time sizes and the changed lines yardstick, and which items are sized up because their logic is tricky.
 4. **Assumptions and decisions needed.**
-   - The stack, when paid services are used (here: automated tests never use the Claude subscription; checks run by the owner may, within the model gate and caps), and how testing works without them (fakes, fixtures, `manual` tests, and the local check script with no CI).
+   - The stack, when paid services are used (here: automated tests never use the Claude subscription; checks run by the owner may, within the model gate and caps), and how testing works without them (fakes, fixtures, `manual` tests, and the check command from the project profile).
    - A decisions table with columns **Before | Decision**, where *Before* is the first PR that needs the decision. In this project it lists only decisions that change what the owner sees or does, **one decision per row, and every row starts with "Decided"**, the date and the owner, then what was picked and what was rejected and why. Technical details are decided in the PR that needs them and marked *(default)* in the entry. A decision is recorded in `features.md` too.
 5. **One section per milestone**, headed `## Milestone N: Name`. Each opens with a sentence on why it exists and, if it was added or moved later, who asked and when. This project also gives each milestone a **Milestone test** that exercises its PRs together on the owner's laptop. Then one entry per PR (format below).
 6. **Optional, not counted.** Work that would be nice but isn't needed for the product to be complete, and Conditional features with their condition. These are not in any count.
@@ -278,7 +265,8 @@ Do this as one planning-only PR. Open its description with: "Planning only: road
 
 - **Completed:** add ` · Done in [PR #N](link)` to the entry's heading and a **Built:** bullet. The PR number is known only after the PR is opened, so push one more commit right after opening it.
 - **Advanced but not finished:** record the progress in the entry: what is done, what is left, and the PR that did it, for example "- **Progress:** part 1 done in [PR #30](link): the server side. Left: the settings screen."
-- **Counts:** raise the milestone's Done and % completed, and the Total row's Done and % completed.
+- **Counts:** raise the milestone's Done and % completed, and the Total row's Done and % completed. A PR counts as done only when merged into `main`: the counts on a PR branch are the state once it merges, and become actual only then. A PR that only advances an item records Progress and does not raise Done.
+- **Stacked PRs:** count only what is merged on `main` plus the PR's own item; never count an unmerged base PR as done. After the base merges, update the branch from `main` and recount.
 - **Not a roadmap item:** add the PR to the Other merged PRs table.
 - **Check the arithmetic** before pushing (the checks in Step 7), and say in the PR that it was checked.
 - **Merges from main:** if a merge from `main` changes the counts, recount and say so in the PR, for example: "With #17 merged in, the milestone is 3 of 8 and the total 21 of 90 (23.3%)."
@@ -300,7 +288,7 @@ Do this as one planning-only PR. Open its description with: "Planning only: road
 First-time setup:
 
 - [ ] Every active `features.md` feature is covered by a roadmap entry, or listed under Optional, not counted
-- [ ] Every PR is Simple or Medium (Large only with a reason), and does one job
+- [ ] Every PR is planned Simple or Medium, and does one job
 - [ ] Every milestone ends with something demonstrable, with a Milestone test
 - [ ] Ids R1, R2, … in build order; milestones 1, 2, … in build order
 - [ ] All eight sections present, in order
@@ -319,26 +307,15 @@ Every later PR:
 
 ## 7. pr_policy.md
 
-[pr_policy.md](pr_policy.md) holds the rules every PR in the build must meet, including the PRs that change these planning documents. In short:
+[pr_policy.md](pr_policy.md) is the single authority for PR rules: roles, readiness and done, branches and stacking, size and scope, code quality, security and privacy, decisions, tests and proof, manual test steps, Action Needed, roadmap updates, review on GitHub, the PR template and the checklist. Its **project profile** holds everything specific to a project (names, post prefixes, OS and shells, CI policy, check command, live service rules), so a new project changes the profile rather than the rules.
 
-- Roles, branches and merging: never push to `main`; only the owner merges; stack dependent PRs.
-- Where things run: locally, no CI, `scripts\check.bat` as the proof; automated tests never use the subscription.
-- Size and scope: one job per PR, Simple or Medium, files beyond the job justified.
-- Decisions: technical choices in the PR under **Choices made**; product decisions asked of the owner one at a time and recorded as "Decided" rows.
-- Tests, coverage, logging and proof for code changes, and manual test steps for Windows Command Prompt and PowerShell.
-- **Action Needed** when the owner must do something outside the code.
-- Roadmap and features updates (section 6.4 of this file).
-- Review on GitHub: `[claude]` on every post, answer every comment, never resolve.
-- The PR description template and the checklist before a PR is reported done.
-
-It is written from the owner's PR rules, adapted to the project's own rules. It changes only when the owner changes a rule, and that change goes in its own planning-only PR.
+It is copied in at the start of a project (section 1, step 1), so it applies from the first PR. It changes only when the owner changes a rule or the profile, in a planning-only PR.
 
 ## 8. Starting a new project
 
-1. Create `planning/` in the new repository.
-2. **Goal.md**: work with the owner as in section 3 until they agree it says what they mean. Merge it.
+1. Create `planning/` and copy in `planning.md` and `pr_policy.md`. Go through the project profile with the owner and confirm or change each value.
+2. **Goal.md**: work with the owner as in section 3 until they agree it says what they mean. Open steps 1 and 2 together as the first planning PR, and merge it.
 3. **proposal.md**: research, draft, review and revise as in section 4. Merge it.
 4. **features.md**: build the inventory from the merged proposal as in section 5, with the Goal coverage table complete. Merge it.
 5. **roadmap.md**: build it from `features.md` as in section 6.2, with the arithmetic checked and the owner's decisions recorded. Merge it.
-6. **pr_policy.md** and **planning.md**: copy these two files, then change the names, the platform, the check script and any rule the new owner sets differently. Merge them.
-7. Start building at the first roadmap item, one PR at a time, each following `pr_policy.md`.
+6. Start building at the first roadmap item, one PR at a time, each following `pr_policy.md`.
