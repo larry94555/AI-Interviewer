@@ -137,7 +137,8 @@ The sections used here:
 - **M** is the proposal's milestone (here M0 to M5). **Ref** is the proposal section, or the owner and date for a feature the owner added later.
 - **Status** is one of: Planned, In progress, Done, Changed, Dropped (the row says why), Conditional (built only if the stated condition holds).
 - **Changed** records history, not progress: it means "Planned, as changed", and the row says how, who decided and when, for example "Changed (Larry, 2026-12-14): ...". A changed feature then moves to In progress and Done like any other, keeping its change note.
-- **In progress** once a PR for it has merged. **Done** only when all the roadmap work it needs is merged and the acceptance targets that apply to it pass. A PR that is only open changes nothing here.
+- **In progress** once a PR for it has merged. **Done** only when all the roadmap work it needs is merged and the acceptance targets that apply to it pass; while a measurement is still pending, the feature stays In progress.
+- Status changes are made in the same PR as the work, like roadmap counts: on the PR branch they show the state **once that PR merges**, and they become actual only on merge. An open PR changes nothing on `main`.
 - Every active feature (not Dropped, not Conditional, not deferred by the owner) must map to planned roadmap PRs. Only Conditional or owner-deferred features may sit under the roadmap's Optional, not counted.
 - **Every change gets a line in the change log**, with the date and what changed. A change that affects many rows lists the IDs.
 - A feature change and the roadmap change that follows from it go in the **same PR**.
@@ -197,6 +198,7 @@ Do this as one planning-only PR. Open its description with: "Planning only: road
 - **Total row:** Count = the sum of all Counts; Done = `0 of Total`; % completed = `0%`; % of PRs = `100%`.
 - **Sizes line:** count the PRs of each size, for example "Sizes: 31 Simple, 59 Medium, no Large or Very large."
 - If roadmap work was already merged before the file existed, mark those entries done with their PR links and count them.
+- Add every planning PR merged before the roadmap existed (the first planning PR, the proposal, the features) to **Other merged PRs**, so every merged PR is accounted for.
 
 **Step 7: Check the arithmetic**, and say in the PR description that you checked:
 
@@ -313,7 +315,7 @@ It is copied in at the start of a project (section 1, step 1), so it applies fro
 
 ## 8. Starting a new project
 
-1. Create `planning/` and copy in `planning.md` and `pr_policy.md`. Go through the project profile with the owner and confirm or change each value.
+1. Create `planning/` and copy in `planning.md` and `pr_policy.md`. Until a planning document has been created, the checks that need it (links to it, feature IDs, roadmap bookkeeping) don't apply ([pr_policy.md](pr_policy.md) section 12); the roadmap backfills the earlier planning PRs when it is created (section 6.2, Step 6). Go through the project profile with the owner and confirm or change each value.
 2. **Goal.md**: work with the owner as in section 3 until they agree it says what they mean. Open steps 1 and 2 together as the first planning PR, and merge it.
 3. **proposal.md**: research, draft, review and revise as in section 4. Merge it.
 4. **features.md**: build the inventory from the merged proposal as in section 5, with the Goal coverage table complete. Merge it.

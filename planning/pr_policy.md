@@ -30,6 +30,7 @@ These are this project's values. For a new project they are defaults to confirm 
 | **Reviewer** | Reviews each PR, opens review comments, and resolves them once satisfied. |
 
 - A PR is **ready for review** when it is open, meets this policy, every check the assistant can run has passed, and its link has been given to the owner. The description says whether it is also **awaiting the owner's manual checks** (section 9).
+- A PR is **ready to merge** when the checks pass (or the owner accepts a documented exception), every review comment is answered and the reviewer's points are resolved, and any required manual validation has passed or the owner has deferred it. A PR awaiting manual checks is ready for review, not ready to merge. The owner decides.
 - A PR is **done** only when the owner merges it into `main`. The assistant never merges.
 - Only the reviewer or the owner resolves a review thread, marks an issue settled or closes an issue. The assistant replies, and where it thinks a point is settled it writes a recommendation and leaves the call to them.
 
@@ -146,6 +147,7 @@ The rules are in [planning.md](planning.md) sections 5.4 and 6.4. In short:
 - The PR number is known only after opening, so push one more commit right after opening it to add ` · Done in [PR #N](link)` and the **Built:** bullet.
 - A stacked PR counts only what is merged on `main` plus its own item; it never counts an unmerged base as done. Recount after the base merges or after any merge from `main`, and say so.
 - A PR that isn't a roadmap item is added to **Other merged PRs**.
+- **Before the planning documents exist.** Checks and updates that need a document not yet created (links to it, feature IDs, roadmap bookkeeping) don't apply until the PR that creates it. When the roadmap is created, it backfills the planning PRs merged before it into Other merged PRs.
 - A changed feature or a recorded decision updates `features.md` in the same PR, with a change log line.
 - A planning-only PR says so at the top of its description: "Planning only: <files>, no code."
 
