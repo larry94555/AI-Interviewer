@@ -1,23 +1,25 @@
 # Proposal: How to build the AI Interviewer
 
-This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on. Revision 2 addresses the first review: the mastery model (5.1 to 5.4), the Accuracy definition (5.5), ground truth for calibration (6), grading inside the turn (5.7), and subscription only operation as an M0 gate (3.1). Revision 3 replaces the proposed core share with Larry's level shares model, now also in Goal.md (5.2).
+This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on. Revision 2 addresses the first review: the mastery model (5.1 to 5.4), the Accuracy definition (5.5), ground truth for calibration (6), grading inside the turn (5.7), and subscription only operation as an M0 gate (3.1). Revision 3 replaces the proposed core share with Larry's level shares model, now also in Goal.md (5.2). Revision 4 adds Larry's constraints for a spreadsheet audit, a deterministic scoring gate with scoring at the end, and responsiveness and interruption matching Chakra (4.4, 5.7, 5.9).
 
 ## 1. Summary
 
 **The goal looks achievable** as a single user app on a laptop, driven by Larry's own Claude subscription, subject to two feasibility gates checked first in milestone M0: that the terms permit this personal app on the subscription, and that the plan has the capacity for full interviews (section 3.1). A few places where the goal as written conflicts with itself need Larry's decision (section 8).
 
-Recommendations in one paragraph each:
+Recommendations, one paragraph each:
 
 1. **Model access.** Use the **Claude Agent SDK (Python)** signed in with Larry's own Claude plan, **subscription only**, as the Goal requires. Anthropic's current support article says the Agent SDK and `claude -p` "still draw from your subscription limits" when signed in with a plan [S2], and the terms forbid offering Claude.ai login to *other* users or routing *their* requests through a plan [S1]. That working sign in is not by itself proof the terms cover this app, so permitted use and plan capacity are **M0 gates**. A separately billed API key is not part of the plan; it would be a scope change only if Larry agrees.
 2. **Architecture.** A local Python server with a browser chat page on `localhost`. Keep the LLM in charge of *language* (building the topic tree, phrasing questions, grading answers) and keep plain code in charge of *decisions and numbers* (which topic to ask next, the scores, the time estimate). That split is what makes the scores reproducible and auditable.
-3. **Interview flow.** Keep the Goal's depth first default, but add a **breadth floor**: one quick question on every core (level 1) topic first, then adaptive depth first rounds. The topic for each round is chosen by expected reduction in uncertainty, with the Goal's random sampling kept as the baseline policy. Depth first decisions use a fast **provisional grade** made in the same model call as the next question; the full grade follows in the background and corrects the policy if needed (5.7).
+3. **Interview flow.** Keep the Goal's depth first default, but add a **breadth floor**: one quick question on every core (level 1) topic first, then adaptive depth first rounds. The topic for each round is chosen by expected reduction in uncertainty, with the Goal's random sampling kept as the baseline policy. Depth first decisions use a fast **provisional grade** made in the same model call as the next question; final grading happens after the interview (5.7).
 4. **Grading.** Follow the pattern HackerRank's Chakra uses [S4]: a **separate grader** that rates each answer against explicit expectations ("knowledge claims") on a Met / Partially met / Not met / Not assessed scale, and that must quote the **verbatim words** in the transcript that justify each rating. Grade each answer several times and use agreement as a confidence signal [S7].
-5. **Scoring.** Claims live at every level of the topic tree, not only the leaves. Weights follow Larry's **level shares** model, now in Goal.md: each level gets a share of the total set per content (for example 75 for core ideas, 25 for subtopics), split among that level's topics, and each topic is scored on its own claims. Larry's seven worked examples are the estimator's acceptance tests (5.2). Mastery is estimated with **one joint hierarchical model**, so evidence is counted once and topics the interview never reached get a prediction with wide uncertainty rather than a silent zero or credit for untested detail (5.3, 5.4).
+5. **Scoring.** Claims live at every level of the topic tree, not only the leaves. Weights follow Larry's **level shares** model, now in Goal.md: each level gets a share of the total set per content (for example 75 for core ideas, 25 for subtopics), split among that level's topics, and each topic is scored on its own claims. Larry's seven worked examples are acceptance tests for the scoring gate (5.2). Mastery is estimated with **one joint hierarchical model**, so evidence is counted once and topics the interview never reached get a prediction with wide uncertainty rather than a silent zero or credit for untested detail (5.3, 5.4).
 6. **Accuracy.** Define the Accuracy Score as the **probability that the Mastery Score is within ±5 points of the score full claim coverage would give**, and check on the harness that this probability is calibrated. Full coverage gives exactly 100.00; no coverage gives a small chance level rather than 0.00, which is the one departure from the Goal (5.5). The time estimate uses the same probability. The Goal's 10 sample consistency idea is kept as a baseline and compared against this (5.8); it has structural problems that I expect will make it lose.
 7. **Voice.** Local speech in and out: Silero VAD for turn detection, Whisper (whisper.cpp or faster-whisper) or Parakeet for speech to text, and Kokoro-82M for text to speech, streamed sentence by sentence [S9][S10]. Final choices depend on Larry's laptop (open issue 1).
-8. **Calibration.** Build a minimal evaluation harness **in M0**, before the app: ground truth comes from **claim level profiles specified independently** (not from an LLM that read part of the content), tested first on simulated grades and then on controlled answers. Report bias per profile, including uneven ones, not just average error. Validate on real answers graded independently by Larry and on a fuller assessment (section 6).
+8. **Deterministic scoring and audit.** Claude only supplies **scoring inputs** (grades with verbatim evidence tied to transcript turns). A **deterministic scoring gate** in plain code validates them and calculates the scores after the interview ends. Every interview exports an **audit workbook** that opens in Google Sheets, with live formulas for every calculation and each grade linked to its exact question and answer (5.9).
+9. **Responsiveness.** Response time is the priority as long as quality holds, and the interviewer stops talking as soon as the person speaks or types. Nothing slow runs during a turn. Next questions are prepared while the person is still answering, and speech is streamed (4.4). Chakra publishes no latency figures, so parity is judged against Larry's experience of it in M0.
+10. **Calibration.** Build a minimal evaluation harness **in M0**, before the app: ground truth comes from **claim level profiles specified independently** (not from an LLM that read part of the content), tested first on simulated grades and then on controlled answers. Report bias per profile, including uneven ones, not just average error. Validate on real answers graded independently by Larry and on a fuller assessment (section 6).
 
-Complexity: **medium**. Roughly 10 components, 5 to 9 thousand lines of Python and TypeScript, about 8 to 12 weeks of part time work for one developer working with Claude Code (section 7). The hardest parts are not the plumbing but the measurement: getting grading that agrees with a human and an Accuracy Score that is actually calibrated.
+Complexity: **medium**. Roughly 11 components, 6 to 10 thousand lines of Python and TypeScript, about 9 to 13 weeks of part time work for one developer working with Claude Code (section 10). The hardest parts are not the plumbing but the measurement: getting grading that agrees with a human and an Accuracy Score that is actually calibrated.
 
 ## 2. What has been achieved elsewhere
 
@@ -88,25 +90,27 @@ Feasible. The topic tree is built map reduce style: summarize each chunk (file, 
 
 ```
  ┌───────────────────────── Browser (localhost) ─────────────────────────┐
- │  Chat view · mic button / always-on mic · audio playback · review UI  │
+ │  Chat view · always-on mic with echo cancel · audio playback · review │
  └───────────────▲──────────────────────────────────────────┬────────────┘
-                 │ WebSocket: text, audio chunks, events    │
+                 │ WebSocket: text, audio, interrupt events │
  ┌───────────────┴──────────────────────────────────────────▼────────────┐
  │                      Local server (Python, FastAPI)                   │
  │                                                                       │
- │  Voice I/O ── VAD ── STT ─┐                   ┌── TTS (sentence-wise) │
- │                           ▼                   │                       │
- │                   Interview controller (code) ┤                       │
- │                    │  ▲             │         │                       │
- │        next topic  │  │ posterior   │ answer  │ question text         │
- │                    ▼  │             ▼         │                       │
- │   Question policy (code)   Grader (LLM, async)   Interviewer (LLM)    │
- │                    ▲               │                                  │
- │                    └── Estimator (code): mastery, accuracy, time ◄────┘
+ │  DURING THE INTERVIEW (latency critical)                              │
+ │  Voice I/O: VAD · streaming STT · sentence TTS · barge-in             │
+ │        │ answer                                   ▲ question          │
+ │        ▼                                          │                   │
+ │  Interview controller (code) ◄──► Question policy (code)              │
+ │        │                                          ▲                   │
+ │        └──► Interviewer (fast LLM): provisional grade + next question │
  │                                                                       │
- │  Ingest & normalize ──► Topic modeler (LLM) ──► topics.json            │
- │  ModelClient: Agent SDK on subscription │ API key fallback            │
- │  Storage: one folder per interview (transcript, grades, scores, ...)  │
+ │  AFTER THE INTERVIEW (no latency impact)                              │
+ │  Grader (strong LLM) ──► scoring inputs (JSON)                        │
+ │        ──► Scoring gate (deterministic code): validate, calculate     │
+ │        ──► scores.json · audit workbook (.xlsx) · transcript.html     │
+ │                                                                       │
+ │  BEFORE: Ingest & normalize ──► Topic modeler (LLM) ──► topics.json    │
+ │  ModelClient: Agent SDK on Larry's subscription                       │
  │  Evaluation harness: simulated candidates, policy comparisons         │
  └───────────────────────────────────────────────────────────────────────┘
 ```
@@ -119,18 +123,18 @@ Feasible. The topic tree is built map reduce style: summarize each chunk (file, 
 | 2 | **Topic modeler** | LLM (strongest model, offline) | Build the topic tree: level 1 core ideas down to details. Every node holds 1 to 5 **knowledge claims** (short, checkable statements with source pointers) and a difficulty guess (5.1). Output is `topics.json`, which Larry can review and edit before interviewing. Built once per content and cached. |
 | 3 | **Question policy** | Code | Decide the next node and its claims, and the next move for each possible grade (5.6). Deterministic given a seed, so a run can be replayed. |
 | 4 | **Interviewer** | LLM (fast model) | When an answer arrives, return a provisional grade of the targeted claims and the next question for the branch that grade selects, in one call (5.7). Conversational, one thing at a time, never reveals the answer. Streams text. |
-| 5 | **Grader** | LLM (strong model, asynchronous) | Final grade: rate each targeted claim Met, Partially met, Not met or Not assessed, quoting the exact words that justify it. Run k = 3 times (more when they disagree); keep the majority and the agreement. Runs in the background; only final grades enter the scores. |
-| 6 | **Estimator** | Code | Joint hierarchical model of node abilities; Mastery Score, Accuracy Score, time to target (5.2 to 5.5). Recomputes from stored final grades, so scores are reproducible. |
-| 7 | **Voice I/O** | Local models | VAD, STT, TTS, barge in (speaking stops TTS), adjustable pause tolerance. |
+| 5 | **Grader** | LLM (strong model, after the interview) | Final grade: rate each targeted claim Met, Partially met, Not met or Not assessed, quoting the exact words that justify it, k = 3 runs. Writes the **scoring inputs** (5.9). |
+| 6 | **Scoring gate** | Code (deterministic) | Validate the scoring inputs and their traceability, run the mastery model with a fixed seed, calculate Mastery, Demonstrated and Accuracy, and record every step (5.2 to 5.5, 5.9). During the interview, a lighter copy of the model on provisional grades guides the policy and the time estimate. |
+| 7 | **Voice I/O** | Local models | VAD, streaming STT, sentence TTS, barge in, spoken controls, adjustable pause tolerance (4.4). |
 | 8 | **Interview controller** | Code | Runs the loop and the clock; ends near the time budget or when the target accuracy is reached. |
-| 9 | **Storage and transcript** | Code | Per interview: `transcript.jsonl` (every turn with timestamps), `grades.jsonl` (all grader runs with evidence), `topics.json` snapshot, `scores.json`, model names and versions, prompts version, and a readable `report.md`. Audio is optional. |
-| 10 | **Review UI** | Code | Read the transcript with grades and evidence inline; let Larry override any grade, which recomputes scores and is saved as calibration data. |
+| 9 | **Storage, transcript and audit** | Code | Per interview: `transcript.jsonl` (every turn with timestamps and interruptions), `policy.jsonl` (each move and why), `scoring_inputs.jsonl`, `topics.json` snapshot, `scores.json`, model names, versions and seed, prompts version, `report.md`, `transcript.html` and the `audit.xlsx` workbook (5.9). Audio is optional. |
+| 10 | **Review UI** | Code | Read the transcript with grades and evidence inline; let Larry override any grade, which reruns the gate and is saved as calibration data. |
 | 11 | **Evaluation harness** | Code plus LLM | Simulated candidates and policy comparisons (section 6). |
 
 ### 4.2 Why this split
 
-- **Reproducibility.** The Goal asks that the scores be reproducible. LLM output is not deterministic, so the only variable LLM step in scoring is the grade of each claim, and every grade is stored with its evidence. Given the stored grades, the scores are a pure function and recompute exactly.
-- **Latency.** The fast path for each turn is one fast model call that both grades provisionally and asks the next question; the full grading happens in the background (5.7, 7.2).
+- **Reproducibility.** LLM output is not deterministic, so the only LLM step in scoring is the grade of each claim, and every grade is stored with its evidence as a scoring input. Given the stored inputs, the deterministic gate recomputes the scores exactly (5.9).
+- **Latency.** The fast path for each turn is one fast model call that both grades provisionally and asks the next question, often prepared before the answer ends; final grading and scoring wait until the interview is over (4.4, 5.7).
 - **Auditability.** Every point of Mastery Score traces back to grades, and every grade traces to quoted words, which is what makes transcript review useful.
 - **Prompt injection.** Content is data. The interviewer and grader prompts put the content inside clearly marked blocks, the Agent SDK runs with no write or shell tools during the interview, and the topic modeler only gets read tools inside the content workspace [S6].
 
@@ -140,6 +144,26 @@ Feasible. The topic tree is built map reduce style: summarize each chunk (file, 
 - **Frontend: a small TypeScript page** served by the backend and opened in the browser. A desktop wrapper (Tauri or Electron) is not needed for one user and can come later.
 - **Models (via the Agent SDK `model` option):** strongest available model (Opus 5.5) for the topic tree and final grading; a fast model (Sonnet 5.5, or Haiku 5.5 if latency demands) for interviewer turns and provisional grades. Which models a plan allows, and how fast they use its limits, is part of Gate 2. Agent SDK streaming with `include_partial_messages=True` feeds TTS as text arrives [S13]. Structured outputs for topic and grade JSON.
 - **Persistent session.** Keep one long-lived Agent SDK session per role for the interview, so the Claude Code process start up cost is paid once, not per turn.
+
+### 4.4 Responsiveness and interruption
+
+Larry's priority is the shortest response time that does not cost quality, with an interviewer that is easy to interrupt, matching his experience of Chakra. I found no published latency or interruption figures for Chakra (its product pages and coverage describe it only qualitatively [S3][S4]), so parity is judged against Larry's own experience in M0 rather than against a number.
+
+What the design does for speed:
+
+- **Nothing slow on the turn.** Final grading and scoring happen after the interview (5.7). Each turn is one fast model call.
+- **Streaming speech recognition.** The answer is transcribed while the person speaks, so the text is ready when they stop.
+- **Speculative questions.** While the person is answering, the controller asks the fast model for the next question for each likely outcome of the policy, using the partial transcript. When the answer ends, a matching prepared question can be spoken at once, while the provisional grade call confirms the branch; if the answer changed the picture, the normal call's question is used instead.
+- **Short, neutral acknowledgement.** A brief local phrase ("Okay.", "Got it.") can play the moment the answer ends, so the person hears a response almost at once. It must never hint at whether the answer was right. This is optional (open issue 12).
+- **Sentence streaming.** Speech starts as soon as the first sentence of the question exists.
+- **Warm sessions.** Long lived Agent SDK sessions and loaded speech models, so no start up cost per turn.
+
+What the design does for interruption:
+
+- **Always listening.** The microphone stays open while the interviewer speaks, with the browser's echo cancellation on so the interviewer's own voice is not mistaken for the person's.
+- **Barge in.** When the person starts to speak, or types in the chat, playback stops at once, any model call still streaming is cancelled (the Agent SDK supports interrupting a running query), and the interviewer listens. The cut off question is saved in the transcript, marked as interrupted, with how much of it was spoken.
+- **Spoken controls.** "Wait", "repeat that", "can you rephrase" and "skip" are handled without a model call where possible.
+- **Pause tolerance.** End of turn detection waits through normal thinking pauses; the person can also hold to keep talking, or press a key to end their turn at once.
 
 ## 5. Interview and scoring design
 
@@ -162,7 +186,7 @@ The first version of the Goal split weight only by equal shares of each parent, 
 - Each topic is scored on its **own claims** (5.1), independently of its parent: partial credit deeper down counts even when the core idea above it is missing.
 - **Mastery Score = Σ over all topics of (topic score × topic weight)**, times 100 when the weights are fractions.
 
-Larry's worked examples (4 equal level 1 topics with 4 subtopics each; 2 levels at 75 / 25 unless stated) are the acceptance tests for the estimator:
+Larry's worked examples (4 equal level 1 topics with 4 subtopics each; 2 levels at 75 / 25 unless stated) are acceptance tests for the scoring gate:
 
 | # | Person | Score |
 |---|---|---|
@@ -229,14 +253,14 @@ The Goal's default (random topic, depth then breadth, no floor) is kept as a sel
 
 **Follow ups.** The interviewer may ask one follow up on a vague answer ("can you be more specific about what happens to the queue?") before the claim is graded. Questions favor *why* and *how* over recall [S6]. One question at a time, never stacked [S5].
 
-### 5.7 Grading inside the turn: provisional and final grades
+### 5.7 Grading: provisional during the interview, final after it
 
-Depth first needs the grade of the last answer to choose the next question, but the full grader (strong model, 3 runs) is too slow for the turn. Two stages:
+Depth first needs a judgment of the last answer to choose the next question, but the full grader (strong model, 3 runs) is too slow for the turn. Larry's constraint that scores can be calculated at the end settles how the two stages fit:
 
-- **Provisional grade (on the critical path).** Before the answer arrives, the policy already knows its next move for each outcome (descend if Met, go to siblings if Not met, and so on). The single fast model call made when the answer arrives returns both a provisional grade of the targeted claims (structured output) and the question for the branch that grade selects. One call, so no extra round trip.
-- **Final grade (off the critical path).** The full grader runs in the background. **Scores only ever use final grades.**
-- **Reconciliation.** When a final grade arrives and differs from the provisional one in a way that would have changed the policy's move, the policy corrects at its next decision: for example it stops descending, or queues the skipped siblings. At the start of each new round, the controller waits up to 3 seconds for any outstanding final grades, then proceeds with what it has.
-- **Measured together.** M0 and the harness record the provisional versus final agreement, how often the policy's move would have differed, and the latency of each turn, so the trade between speed and decision quality is visible rather than assumed.
+- **Provisional grade (during the interview, on the critical path).** Before the answer arrives, the policy already knows its next move for each outcome (descend if Met, go to siblings if Not met, and so on). The single fast model call made when the answer arrives returns both a provisional grade of the targeted claims (structured output) and the question for the branch that grade selects. One call, so no extra round trip. Provisional grades only steer the interview; **they never enter a score**.
+- **Final grade (after the interview).** When the interview ends, the full grader grades every answer against its targeted claims, k = 3 runs each, with verbatim evidence. This is the same pattern as Chakra's separate reporter agent, which scores after the interview ends [S4]. Its output is the set of **scoring inputs** for the scoring gate (5.9). No grading competes with the conversation for time or for the subscription's rate limits.
+- **Cost of not reconciling during the interview.** Without final grades mid-interview, a wrong provisional grade can send one round of questions in a less useful direction. It cannot corrupt the score, because scores use final grades only, but it can waste time. The harness measures how often the provisional grade would have changed the policy's move and what that costs in Accuracy for the same time. If the cost is material, background grading can be switched on as an option (off by default) so the policy can correct itself mid-interview.
+- **Time to results.** Final grading of 25 to 40 answers with 3 runs each, plus the gate, is expected to take about 1 to 3 minutes after the interview ends (*estimate*, measured in M0).
 
 ### 5.8 Evaluation of the 10 sample consistency hypothesis
 
@@ -249,6 +273,39 @@ The idea: split the interview into ~10 independent samples of topics, score each
 - **It does not reach 100.00 at full coverage** unless a finite population correction is added.
 
 Recommendation: implement it, corrected as a jackknife over rounds with the finite population correction, as the **baseline Accuracy method**, and compare it with the model based P (5.5) and a bootstrap over answers. The test is the same calibration check as in 5.5. I expect the model based P to calibrate better, but the harness decides.
+
+### 5.9 The deterministic scoring gate and the audit
+
+**What Claude provides.** After the interview, the grader writes the **scoring inputs** as structured JSON, one record per grader run per claim: interview id, claim id, topic id, turn id of the question, turn id of the answer, grade (Met, Partially met, Not met, Not assessed), the **verbatim evidence quote** and its character offsets in the answer, and the run number. Claude also states the scores it believes follow from these grades; the gate uses that only as a cross check.
+
+**What the gate does.** The scoring gate is plain Python with no language model. It runs in a fixed order and records every step:
+
+1. **Validate structure.** Every record matches the schema; every claim id and topic id exists in the interview's `topics.json` snapshot; every turn id exists in the transcript; the question turn really targeted that claim (from the policy log).
+2. **Validate traceability.** Every evidence quote appears **verbatim** at the stated offsets in the stated answer turn. A grade of Met or Partially met with no valid quote is rejected. Every asked claim has exactly k runs.
+3. **Validate the weights.** Level shares add up to 100; topic weights add up to each level's share; the tree has no orphans.
+4. **Combine runs.** Majority grade per claim, with the agreement rate; a claim without a majority is flagged for human review and counted with the median grade.
+5. **Calculate.** Claim values, topic scores, Demonstrated score, Mastery Score (5.2 to 5.4), and Accuracy (5.5).
+6. **Cross check.** Compare its scores with the scores Claude stated; any difference is recorded in the audit. The gate's numbers are always the ones reported.
+
+A failed check never silently drops data. Records that fail are listed in the audit with the reason, and the interview report says the scores are **provisional** until those records are fixed (by regrading or by Larry's override in the review UI) and the gate is run again.
+
+**Two layers, two kinds of check.** The arithmetic is fully checkable by hand: from the claim values and the weights, every topic score and the Mastery Score are ordinary sums and averages, and Accuracy is the share of listed simulation draws within ±δ. The model layer (5.3), which produces the predicted values for unasked claims and the simulation draws, is too heavy for a spreadsheet. It is deterministic instead: fixed random seed, pinned library versions, and an exact record of its inputs, so `interviewer audit verify <interview>` reproduces its outputs bit for bit. The audit says which numbers come from which layer.
+
+**The audit workbook.** Each interview exports `audit.xlsx`, which Google Sheets opens directly (File, Import, or upload to Drive). Every calculated cell is a **live formula**, not a pasted value, so Sheets recalculates it and a reviewer can click any cell to see how it was computed. Sheets:
+
+| Sheet | One row per | Contents |
+|---|---|---|
+| Summary | Score | Mastery, Demonstrated and Accuracy, each a formula over the sheets below; the gate's value and Claude's stated value beside it, with any difference |
+| Topics | Topic | Level, parent, level share, weight (formula), own claim score (formula), contribution to Mastery (formula) |
+| Claims | Claim | Text, source pointer, asked or not, majority grade (formula over Grades), value used (grade, or model prediction for unasked claims, marked as model layer) |
+| Grades | Grader run | Claim, run, grade, evidence quote, **the question and answer text inline**, turn ids, and a link to that question and answer in the Transcript sheet |
+| Transcript | Turn | Turn id, time, speaker, full text, interruptions, links back to the Grades rows that cite it |
+| Accuracy | Simulation draw | The draws of \|M̂ − M\*\| with the seed; Accuracy is a COUNTIF formula over them |
+| Checks | Gate check | Each validation step, pass or fail, and the reason for any failure |
+
+A matching `transcript.html` with one anchor per turn is also written for reading locally.
+
+**Links and Google Sheets.** Links from a grade to its exact question and answer are links between sheets of the same workbook. I could not confirm that Google Sheets keeps such internal links when it imports an `.xlsx`, so M0 includes a test. If they do not survive, the fallback keeps the review precise without links: each Grades row already carries the question and answer text and turn ids inline, and the Transcript sheet is sorted by turn id with a filter view, so a reviewer finds the turn in one step. Nothing in the check depends on the links working.
 
 ## 6. Calibration and evaluation plan
 
@@ -300,7 +357,9 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 | Grader agreement with Larry (3 levels) | Cohen's κ ≥ 0.6 | Literature shows 0.34 to 0.51 for an open 72B model on unconstrained rubrics [S7]; claim level rubrics, a frontier model and deferral should do better. Unproven. |
 | Mastery Score error on ground truth profiles (Tier 0 and 1), 30 min, content with ≤ 60 nodes | Mean absolute error ≤ 8 points overall, and **signed bias within ±5 points for every profile type**, including uneven ones (6.1) | Estimate. |
 | Accuracy Score calibration | Observed hit rate within 10 points of the stated probability in every Accuracy band | Estimate. This is the core research risk. |
-| Provisional vs. final grade | Policy move would have differed in ≤ 15% of turns; no measurable increase in score error compared with waiting for final grades | Estimate; measured jointly with latency (5.7). |
+| Provisional vs. final grade | Policy move would have differed in ≤ 15% of turns; Accuracy reached in 30 minutes within 5 points of a run that waited for final grades | Estimate; measured jointly with latency (5.7). |
+| Scoring gate | 100% of reported scores reproduced exactly by `audit verify`; every arithmetic cell in the audit recalculates in Google Sheets to the reported value | Requirement, tested in CI on recorded interviews. |
+| Traceability | Every grade used in a score links (or, in the fallback, points by turn id) to the question and answer it came from | Requirement (5.9). |
 | Near full coverage reference (6.3) | 30 minute score within ±10 points of the fuller assessment | Estimate. |
 | Same person, same content, two interviews | Mastery Scores within ±10 points | Estimate; depends on mastery being stable. |
 | Self tests ordered correctly | Known > studied > unseen, every time | Sanity check. |
@@ -310,11 +369,14 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 
 | Measure | Target | Notes |
 |---|---|---|
-| End of speech to first spoken word of next question | p50 ≤ 2.5 s, p90 ≤ 4 s | *Estimate:* end of turn silence 0.6 to 0.8 s, final transcription 0.2 to 0.5 s, fast model call with provisional grade to first sentence 1 to 2 s, first TTS audio 0.2 to 0.4 s. The subscription path through Claude Code may add overhead. Wait for final grades at round starts adds at most 3 s, a few times per interview. |
+| End of speech to first audible response | p50 ≤ 1.0 s | A neutral acknowledgement or a prepared question (4.4). |
+| End of speech to first spoken word of next question | p50 ≤ 2.0 s, p90 ≤ 3.0 s; lower when a speculative question matches | *Estimate:* end of turn silence 0.6 to 0.8 s, streaming STT finalization ≤ 0.2 s, fast model call to first sentence 1 to 2 s, first TTS audio 0.2 to 0.4 s. The subscription path through Claude Code may add overhead. |
+| Interruption: person starts speaking or typing to interviewer silent | ≤ 300 ms | VAD detection plus stopping playback; the model stream is cancelled at the same time. |
+| Chakra parity | Larry rates responsiveness and interruption as comparable to Chakra in a side by side session | No public Chakra figures exist to compare with (4.4). |
 | Exchanges in 30 minutes | 25 to 40 | Spoken answers of 30 to 60 s plus questions of 10 to 15 s. |
 | Topic tree build | ≤ 10 min for a 20k line repo or a 100 page PDF; cached | Map reduce over chunks; one time per content. |
-| Final grading lag | Usually done before the next answer ends | Background; at most a few answers behind. |
-| Estimator update | < 1 s for a few hundred nodes | *Estimate*, checked in M0. |
+| Results after the interview ends | Scores and audit ready in ≤ 3 minutes | Final grading (k = 3) plus the gate. *Estimate*, measured in M0. |
+| Model update during the interview | < 1 s for a few hundred nodes | *Estimate*, checked in M0. |
 | Subscription usage | A topic build plus one full interview fits in Larry's plan limits (**Gate 2**) | *Estimate:* ~40 fast turns at small context, ~40 × 3 final grader calls, plus the one time topic build. Unknown until measured. |
 
 ### 7.3 How well this satisfies the goal
@@ -329,7 +391,10 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 | Depth first flow, compared with state of the art | **Met**, with the breadth floor, provisional grades and a harness comparison. |
 | Mastery and Accuracy scores, 0.00 to 100.00 | **Met**, except that Accuracy at zero coverage is a chance level, not 0.00, unless Larry prefers the Coverage index (5.5). Calibration is the main risk. |
 | About 30 minutes; time estimate for a target accuracy | **Met.** The estimate is rough before the interview and improves during it. |
-| Saved transcripts for review | **Met**, with provisional and final grades, evidence and overrides. |
+| Saved transcripts for review | **Met**, with provisional and final grades, evidence, interruptions and overrides. |
+| Score audit in a spreadsheet, linked to the transcript | **Met** for all arithmetic, as live formulas in a workbook Google Sheets opens. Predictions for unasked claims are checked by a deterministic rerun, not by hand. Links between sheets may not survive import into Google Sheets (checked in M0); if they don't, each row carries its question, answer and turn id instead. |
+| Deterministic gate over Claude's scoring inputs; scoring at the end | **Met** (5.9). |
+| Minimal response time without losing quality; easy to interrupt; Chakra parity | **Met for interruption.** Response time is **expected to be close** to Chakra but cannot be guaranteed: Chakra likely runs dedicated real time voice infrastructure, while this app goes through Claude Code on a subscription. |
 | Defaults used as baselines | **Met**, via the evaluation harness. |
 
 ### 7.4 Where it will not satisfy the goal
@@ -338,7 +403,9 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 - **Unreached claims are predicted, not measured.** In 30 minutes on large content, a sizable share of the weight will be predicted by the model. The Accuracy Score says how much that matters, but the score is still partly an inference, and only as good as the model's assumptions (which the harness tests per profile).
 - **The topic tree is the ruler.** If the LLM leaves out an important idea or splits the content oddly, the weights faithfully measure the wrong thing. Review of `topics.json` mitigates this; nothing removes it.
 - **100.00 Accuracy is reachable only for small content.** For a large repository, full claim coverage would take hours.
-- **Not a fully natural conversation.** No talking over each other, and pauses of 2 to 4 seconds between turns.
+- **Not a fully natural conversation.** The person can interrupt at any time, but the interviewer does not talk over the person, and there are pauses of about 1 to 3 seconds before a new question.
+- **Not every number is hand checkable.** The spreadsheet reproduces all of the arithmetic, but the predictions for unasked claims come from a statistical model that is verified by a deterministic rerun, not by spreadsheet formulas.
+- **Chakra parity is a judgment, not a measurement**, because Chakra's latency is not published.
 - **Visual only content** (diagrams, on screen demos) is not examined in the first version.
 - **No cheat detection** (out of scope by the Goal): nothing stops the person from reading the content while answering.
 - **Cannot be shared** with other people on Larry's subscription (3.1).
@@ -358,6 +425,9 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 | 9 | **What counts as "mastery breaks down"** in depth first rounds? | One Not met, or two Partially met in a row (5.6). Tuned in the harness. |
 | 10 | **May the person look at the content during the interview?** | No, by convention; not enforced. |
 | 11 | **Language and δ.** | English only at first; δ = ±5 points, configurable. |
+| 12 | **Neutral acknowledgement** ("Okay.") the moment an answer ends? | On, if Larry finds it natural in M0; it must never signal correctness. |
+| 13 | **Background grading during the interview** so the policy can correct a wrong provisional grade? | Off, so scoring stays at the end as Larry asked; turn on only if the harness shows provisional grades cost material Accuracy (5.7). |
+| 14 | **Audit format if Google Sheets drops internal links** on import. | Keep `.xlsx` with inline question, answer and turn id per row (5.9); revisit only if that is not good enough in review. |
 
 ## 9. Risks
 
@@ -369,9 +439,12 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 | Accuracy Score is badly calibrated | Medium | High | Calibration on Tier 0 from M0; recalibration fitted on harness data; release criterion. |
 | Model assumptions (depth penalty, pooling) bias certain profiles | Medium | High | Per profile bias on ground truth profiles; Demonstrated score shown beside the estimate. |
 | Tier 1 controlled answers drift from assigned outcomes | Medium | Medium | Check pass on every generated answer; Tier 0 does not depend on it. |
-| Provisional grades steer the interview wrongly | Medium | Medium | Reconciliation at the next decision; scores use final grades only; decision change rate measured. |
+| Provisional grades steer the interview wrongly | Medium | Medium | Scores use final grades only; decision change rate measured; optional background grading (5.7). |
+| Scoring inputs fail the gate's checks (for example, an evidence quote not verbatim) | Medium | Medium | Strict structured output, automatic regrade of failed records, scores marked provisional until fixed; failures listed in the audit. |
+| Google Sheets drops links between sheets on import | Medium | Low | Tested in M0; inline question, answer and turn id per row as the fallback. |
+| Responsiveness falls short of Chakra | Medium | High | Speculative questions, neutral acknowledgement, streaming STT, fast model per turn, warm sessions; measured against Larry's side by side rating in M0. |
 | Topic tree is poor for some content | Medium | Medium | Review and edit step; source pointers on every claim; regenerate a subtree. |
-| Turn latency feels slow | Medium | Medium | One fast call per turn, background final grading, sentence streaming, persistent session; measured in M0. |
+| Barge in triggers on the interviewer's own voice | Medium | Medium | Browser echo cancellation; VAD threshold raised while speaking; headphones as a fallback. |
 | Prompt injection in content | Low (own content) | Medium | Content in marked blocks, no write or shell tools during interviews. |
 | Speech recognition mangles technical terms | Medium | Low to medium | Bias STT with topic terms; show the transcription and let Larry correct it before sending. |
 | The interviewer leaks the answer in the question | Medium | Medium | Interviewer prompt rule plus a grader check that flags questions containing the claim. |
@@ -380,14 +453,14 @@ These are targets for the recommended approach. Numbers marked *estimate* come f
 
 | Milestone | Scope | Exit criteria | Rough effort |
 |---|---|---|---|
-| **M0 Gates and spikes** | Gate 1 (permitted use) and Gate 2 (plan capacity with a full interview's worth of calls). Agent SDK streaming and persistent session. Voice loop latency. Grader agreement mini study on 50 answers. **Minimal harness:** Tier 0 simulator, estimator, policies, Accuracy calibration. | Both gates pass (or Larry decides open issue 6). Latency, usage and κ measured. Tier 0 shows the estimator is unbiased enough per profile and P is calibrated, or the model is revised before M1. Open issues 1 to 5 settled. | 1.5 to 2 weeks |
-| **M1 Text interview** | Ingest Markdown and code; topic modeler; interviewer with provisional grades; final grader; estimator; storage; plain report. **Tier 1 controlled answers** in the harness. | A typed 30 minute interview on a repo produces both scores and a transcript; Tier 1 results within 7.1 targets or the gaps named. | 2 to 3 weeks |
-| **M2 Voice** | Voice I/O in the browser, barge in, pause tolerance. | Latency targets met; spoken interview works end to end. | 1 to 2 weeks |
+| **M0 Gates and spikes** | Gate 1 (permitted use) and Gate 2 (plan capacity with a full interview's worth of calls). Agent SDK streaming and persistent session. Voice loop latency and barge in, rated side by side against Larry's Chakra experience. Grader agreement mini study on 50 answers. Google Sheets import test for the audit workbook's links. **Minimal harness:** Tier 0 simulator, estimator, policies, Accuracy calibration. | Both gates pass (or Larry decides open issue 6). Latency, usage and κ measured. Tier 0 shows the estimator is unbiased enough per profile and P is calibrated, or the model is revised before M1. Open issues 1 to 5 settled. | 1.5 to 2 weeks |
+| **M1 Text interview** | Ingest Markdown and code; topic modeler; interviewer with provisional grades; final grader; **scoring gate and audit workbook**; storage; plain report. **Tier 1 controlled answers** in the harness. | A typed 30 minute interview on a repo produces both scores, a transcript and an audit that recalculates in Google Sheets; Tier 1 results within 7.1 targets or the gaps named. | 2 to 3 weeks |
+| **M2 Voice** | Voice I/O in the browser, streaming STT, barge in, spoken controls, speculative questions, pause tolerance. | Latency and interruption targets met; spoken interview works end to end. | 1 to 2 weeks |
 | **M3 Formats** | PDF, Word, slides, web, audio and video ingestion. | Each format produces a usable topic tree. | 1 to 2 weeks |
 | **M4 Comparisons** | Full policy, Accuracy method, level share and provisional grade comparisons (6.2). | Comparison report; defaults confirmed or replaced on evidence. | 1 to 2 weeks |
 | **M5 Validation** | Review UI with overrides; independent grading by Larry; fuller assessment reference; self tests; time estimate. | Quality targets in 7.1 measured and reported. | 1 to 2 weeks |
 
-Total: about 8 to 12 weeks of part time work. Size estimate: 5 to 9 thousand lines (about 70% Python backend, the rest frontend and prompts). The plumbing (M1 to M3) is routine. The uncertainty sits in M0, M4 and M5, which is why the gates and a minimal harness come first: they find out early whether the app can run on the subscription and whether its scores can mean what they claim.
+Total: about 9 to 13 weeks of part time work (the gate, the audit and the latency work add about a week). Size estimate: 6 to 10 thousand lines (about 70% Python backend, the rest frontend and prompts). The plumbing (M1 to M3) is routine. The uncertainty sits in M0, M4 and M5, which is why the gates and a minimal harness come first: they find out early whether the app can run on the subscription and whether its scores can mean what they claim.
 
 ## Sources
 

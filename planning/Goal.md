@@ -123,6 +123,25 @@ The ends of the scale are defined as:
 - Every interview produces a **transcript** of the full conversation between the AI and the user, together with the scores.
 - The transcript can be reviewed to evaluate **how well the AI interviewer is doing**: whether its questions were fair and relevant, whether it covered the right topics, and whether its judgments of the answers and its scores were sound.
 
+## Score audit
+
+- Every interview produces an **audit** of the Mastery Score and the Accuracy Score that shows **how each score was calculated**.
+- The audit maps every number used in a calculation back to the transcript: each individual score links to **the exact question and answer** that produced it.
+- A person can **check every calculation by hand in a spreadsheet**. The audit is downloadable in a format that loads into **Google Sheets**, with the calculations as working formulas and with links from each score to its question and answer in the transcript.
+
+## Deterministic scoring
+
+- Claude does not produce the final scores. Claude provides the **scoring inputs** (for example, the grade of each answer and the transcript evidence for it), and a **deterministic gate** (plain code, no language model) validates those inputs and calculates the scores from them.
+- The gate checks that every input is complete and traceable to the transcript and the topic tree, refuses or flags any input that is not, and records each step of the calculation for the audit.
+- Given the same inputs, the gate always produces the same scores.
+- Scores can be calculated **after the interview ends**, so that scoring never slows down the conversation.
+
+## Responsiveness
+
+- **Response time is the priority**: the interviewer should answer as quickly as possible, as long as speed does not reduce the quality of the questions or the scores.
+- The interviewer must be **easy to interrupt**: when the person starts speaking or typing, the interviewer stops talking at once and listens.
+- The benchmark is the experience of **HackerRank's Chakra** interviewer; as much as possible, responsiveness and interruptibility should match it.
+
 ## Time
 
 - The target length of an interview is about **30 minutes**.
@@ -133,6 +152,8 @@ The ends of the scale are defined as:
 - Runs locally on the user's laptop.
 - Uses the user's Claude subscription for the language model, not a separately billed service.
 - Speech in and out should sound and feel natural enough that the interview feels like a conversation.
+- Response time is minimized without reducing quality, and the interviewer can be interrupted at any time (see Responsiveness).
+- Final scores come only from the deterministic gate, and every score can be audited in a spreadsheet against the transcript (see Score audit and Deterministic scoring).
 
 ## Out of scope for now
 
