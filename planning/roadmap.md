@@ -88,7 +88,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** `planning/gates.md` holds the dated reading of the terms. If the terms have changed so that this use is clearly not allowed, building past M0 stops until Larry decides (GATE-3).
 - **Built:** `planning/gates.md` with the Gate 1 reading of 2026-12-14 (passed: nothing in the terms rules this use out), the sources read with quotes, the gray area stated plainly, the conditions that keep the reading true, when to read again, and the GATE-3 failure path. Gate 2 has a placeholder for R7. As planned.
 
-### R2. Project skeleton (Simple) · item PLAT-1 (part 1)
+### R2. Project skeleton (Simple) · item PLAT-1 (part 1) · Done in [PR #7](https://github.com/larry94555/ai-interviewer/pull/7)
 - Python 3.12 package `interviewer` installed with `pip` into a `venv`, with pinned versions in `requirements.txt`; `pytest`, `ruff` (lint and format) and `mypy`; `scripts\check.bat` runs them all on the laptop (no CI on GitHub).
 - A command line entry point `interviewer` with `--version`.
 - CPU only dependencies, so it installs on Larry's Windows 11 laptop as is.
