@@ -33,6 +33,7 @@ Ideally there is no limit on the form the content takes. To start, it is fine to
 
 - Mastery is evaluated **solely by asking questions** and judging how well the answers match the content being asked about.
 - The interviewer first works out the set of **topics** in the content, organized from high level categories down to details, then chooses questions that cover as many of them as the time allows.
+- If the person is **not responsive, or does not answer a question clearly**, the interviewer makes a reasonable effort (for example, rephrasing or asking a clarifying follow up) and then moves on to the next topic. That question is then scored **as if it had not been asked**, not as wrong, because the interview is meant to confirm mastery. The exception is an answer that suggests the person is **faking it, pretending, or does not know the answer**: that is scored as not mastered.
 - The exact flow of the interview will follow the most effective approach that current best practice supports, to be settled by the state of the art analysis. The expectation is that it will be **depth first**: following a line of questioning down until it finds where the person's mastery breaks down. The starting point is the default strategy below.
 
 ## Defaults as a baseline
@@ -50,22 +51,39 @@ Because the topics are a random sample, the interview is a sample of the person'
 
 ### Default scoring
 
-The content is organized as a tree of topics. Level 1 topics are the core ideas, level 2 topics are the subtopics of a level 1 topic, and so on.
+The content is organized as a tree of topics. Level 1 topics are the core ideas, level 2 topics are the subtopics of a level 1 topic, and so on down to the details.
 
-- **Weight by inverse depth.** Each topic's weight is its share of its parent:
-  - A level 1 topic has weight 1 / (number of level 1 topics).
-  - A level 2 topic has weight (its level 1 parent's weight) / (number of subtopics of that parent), and so on down the tree.
-  - So the deeper a topic is, the smaller its weight, and a subtopic can count for at most its share of the topic it falls under.
-- **Breadth score per topic.** Each topic gets a mastery score from 0 to 1. A topic with no subtopics is scored from the answers about it. A topic with subtopics is scored from the breadth of its subtopics: the average of their scores.
-- **Overall score.** The Mastery Score is the weighted average of the level 1 topic scores, times 100.
+- **Level weights.** Each level of the tree gets its own share of the total score, set per content. The shares add up to 100, and core ideas get the largest share. By default, each level's share is **at most half** of the level above it, and the **last level is about 25%** of the level above it. Default shares:
+
+  | Levels | Default shares |
+  |---|---|
+  | 1 | 100 |
+  | 2 | 80, 20 |
+  | 3 | 62, 31, 7 |
+  | 4 | 56, 28, 13, 3 |
+- **Topic weights within a level.** A level's share is split among its topics. Level 1 topics split the level 1 share by their importance; by default they are equal. At each deeper level, a topic's share of that level is split equally among its subtopics, so each subtopic gets its parent's share divided by the number of subtopics of that parent.
+- **Shallow branches.** If a topic has no subtopics, the shares of the levels below it in its branch go to that topic, so mastering a whole topic always earns that topic's full share of the content.
+- **Topic score.** Each topic gets a mastery score from 0 to 1 for its own idea, from the answers about it. A topic's score does not depend on its parent: knowing a subtopic earns its share even if the core idea above it is not known.
+- **Overall score.** The Mastery Score is the sum, over all topics at all levels, of the topic's score times its weight.
 
 What follows from this:
 
-- If a person masters an entire subtopic, their score is exactly the percentage of the content that the subtopic covers.
-- A topic is never 100% mastered until all of its subtopics are 100% mastered.
-- Because the core topics carry the largest weights, a gap in a core idea costs more than any amount of depth in one area, which gives the breadth first behavior described under Mastery Score.
+- Knowing every core idea earns the full level 1 share, however little detail the person knows.
+- Mastering an entire topic, with all of its subtopics, earns exactly that topic's share of the content, which is its share at every level added together.
+- Because the core level carries the largest share, a gap in the core costs more than depth in one area, which gives the breadth first behavior described under Mastery Score.
+- The score rises quickly as core ideas are shown, and more slowly as the remaining gains come from finer detail.
 
-**Example.** Content has 4 level 1 topics, so each is worth 25%. Topic A has 5 subtopics, each worth 5% of the total. A person who fully masters A and nothing else scores 25.00. A person who fully masters 2 of A's subtopics and nothing else scores 10.00.
+**Worked examples.** Content has 4 level 1 topics, A to D, of equal importance, each with 4 subtopics. Unless stated otherwise, there are 2 levels with shares of 75 (level 1) and 25 (level 2).
+
+| # | Person | Score | Working |
+|---|---|---|---|
+| 1 | Explains all 4 core ideas clearly, knows no subtopics (with a level 1 share of 25) | 25.00 | All of the level 1 share. |
+| 2 | Masters topic A completely (core, all subtopics and details), nothing of B, C or D | 25.00 | A's share at every level: (1/4) × 100. |
+| 3 | Knows all core ideas and all subtopics but none of the details | Not possible | A subtopic is made of its details: knowing it means knowing them. |
+| 4 | Knows the core ideas of A and B only, no subtopics | 37.50 | (2/4) × 75. |
+| 5 | Two topics A and B instead of four. Knows nothing of A's core idea, but answers 2 of A's 4 subtopics correctly | 6.25 | 25 × (1/2) × (2/4). |
+| 6 | Knows all 4 core ideas, plus all of A's subtopics and details | 81.25 | 75 + 25 × (1/4). |
+| 7 | Masters everything except one detail in topic D, taken as 90% of D's level 2 | 99.375 | 75 + 25 × (3/4 + (1/4) × 0.9). |
 
 ### Default accuracy
 
@@ -113,6 +131,27 @@ The ends of the scale are defined as:
 - Every interview produces a **transcript** of the full conversation between the AI and the user, together with the scores.
 - The transcript can be reviewed to evaluate **how well the AI interviewer is doing**: whether its questions were fair and relevant, whether it covered the right topics, and whether its judgments of the answers and its scores were sound.
 
+## Score audit
+
+- Every interview produces an **audit** of the Mastery Score and the Accuracy Score.
+- The audit lists **every input number** used to build the scores. Each input has a **concise reason** that says where the number came from and the specific value used: for a grade, the question and answer in the transcript that led to it; for a weight, how it follows from the level shares.
+- An input that is a judgment, such as the grade of an answer, does not have to be re-derived; its reason is enough.
+- The only requirement is that, **given all the input numbers, the scores can be recomputed and checked in a spreadsheet**. A CSV file is enough; links are not required.
+
+## Deterministic scoring
+
+- Claude does not produce the final scores. Claude provides the **scoring inputs** (for example, the grade of each answer and the transcript evidence for it), and a **deterministic gate** (plain code, no language model) validates those inputs and calculates the scores from them.
+- The gate checks that every input is complete and traceable to the transcript and the topic tree, refuses or flags any input that is not, and records each step of the calculation for the audit.
+- Given the same inputs, the gate always produces the same scores.
+- Scores can be calculated **after the interview ends**, so that scoring never slows down the conversation.
+
+## Responsiveness
+
+- **Response time is the priority**: the interviewer should answer as quickly as possible, as long as speed does not reduce the quality of the questions or the scores.
+- The interviewer responds **as the language model naturally would**. What matters is the question, the evaluation of the answer, and adding information when it is needed.
+- The interviewer must be **easy to interrupt**: when the person starts speaking or typing, the interviewer stops talking at once and listens.
+- The benchmark is the experience of **HackerRank's Chakra** interviewer; as much as possible, responsiveness and interruptibility should match it.
+
 ## Time
 
 - The target length of an interview is about **30 minutes**.
@@ -123,6 +162,8 @@ The ends of the scale are defined as:
 - Runs locally on the user's laptop.
 - Uses the user's Claude subscription for the language model, not a separately billed service.
 - Speech in and out should sound and feel natural enough that the interview feels like a conversation.
+- Response time is minimized without reducing quality, and the interviewer can be interrupted at any time (see Responsiveness).
+- Final scores come only from the deterministic gate, and the scores can be recomputed in a spreadsheet from the audited inputs (see Score audit and Deterministic scoring).
 
 ## Out of scope for now
 
