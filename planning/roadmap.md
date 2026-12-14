@@ -10,24 +10,24 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 
 | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
 |---|---|---|---|---|---|---|
-| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 7 | 0% | 0 of 7 | 8.2% |
-| 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights, Mastery and Demonstrated, and Larry's seven worked examples pass. | R8 to R10 | 3 | 0% | 0 of 3 | 3.5% |
-| 3 | **[Mastery estimator](#milestone-3-mastery-estimator).** From partial grades the model predicts the unasked claims in under a second and the Accuracy Score is computed. | R11 to R14 | 4 | 0% | 0 of 4 | 4.7% |
-| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.6% |
-| 5 | **[Voice and grading spikes](#milestone-5-voice-and-grading-spikes).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; grader agreement with Larry is measured; M0 results and decisions are recorded. | R24 to R27 | 4 | 0% | 0 of 4 | 4.7% |
-| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 0% | 0 of 5 | 5.9% |
-| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.7% |
-| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.9% |
-| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery, Demonstrated and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 8.2% |
-| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53 | 5 | 0% | 0 of 5 | 5.9% |
-| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 3 | 0% | 0 of 3 | 3.5% |
-| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65 | 9 | 0% | 0 of 9 | 10.6% |
-| 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 4 | 0% | 0 of 4 | 4.7% |
-| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 6 | 0% | 0 of 6 | 7.1% |
-| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 10 | 0% | 0 of 10 | 11.8% |
-| | **Total** | | **85** | **0%** | **0 of 85** | **100%** |
+| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 0% | 0 of 9 | 10.3% |
+| 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights, Mastery and Demonstrated, and Larry's seven worked examples pass. | R8 to R10 | 3 | 0% | 0 of 3 | 3.4% |
+| 3 | **[Mastery estimator](#milestone-3-mastery-estimator).** From partial grades the model predicts the unasked claims in under a second and the Accuracy Score is computed. | R11 to R14 | 4 | 0% | 0 of 4 | 4.6% |
+| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.3% |
+| 5 | **[Voice and grading spikes](#milestone-5-voice-and-grading-spikes).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; grader agreement with Larry is measured; M0 results and decisions are recorded. | R24 to R27 | 4 | 0% | 0 of 4 | 4.6% |
+| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 0% | 0 of 5 | 5.7% |
+| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.6% |
+| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.7% |
+| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery, Demonstrated and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 8.0% |
+| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53 | 5 | 0% | 0 of 5 | 5.7% |
+| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 3 | 0% | 0 of 3 | 3.4% |
+| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65 | 9 | 0% | 0 of 9 | 10.3% |
+| 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 4 | 0% | 0 of 4 | 4.6% |
+| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 6 | 0% | 0 of 6 | 6.9% |
+| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 10 | 0% | 0 of 10 | 11.5% |
+| | **Total** | | **87** | **0%** | **0 of 87** | **100%** |
 
-Sizes: 27 Simple, 58 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
+Sizes: 29 Simple, 58 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
 ## How sizes were judged
 
@@ -46,6 +46,8 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 
 **Stack.** Windows 11 on Larry's laptop (i7-1360P, 15.7 GB RAM, no GPU). Python 3.12 backend with FastAPI and a WebSocket; a small TypeScript page served by the backend; the Claude Agent SDK (Python) signed in with Larry's own plan, subscription only. Speech models are CPU builds (faster-whisper, Silero VAD, Kokoro on ONNX).
 
+**When the subscription is used** (Larry, 2026-12-14). Automated tests never use it. When Larry runs the app on his laptop, any check may use it: Gate 2, the grading study, Tier 1 runs and the comparisons. Every call goes through the model gate and the usage caps (R4a, R4b), using the cheapest model that does the job and never anything above Opus 5.5 or Fable.
+
 **Testing without paid services or special hardware.**
 
 - Unit tests never call Claude. A `FakeModelClient` (R4) returns scripted, streamed responses, including structured grade and topic JSON and mid stream interrupts.
@@ -60,7 +62,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 |---|---|
 | R1 | **Decided 2026-12-14 (Larry):** no question is sent to Anthropic. Gate 1 is a recorded reading of the terms at build time, re-checked before each release, because the app is for Larry alone, on his own laptop and plan, which matches the "ordinary, individual usage" the terms describe. Rejected: Larry sending Anthropic a drafted question, as more effort than a single user tool needs. |
 | R2 | **Decided 2026-12-14 (Larry):** the standard `pip` and `venv`, with a pinned `requirements.txt` (so `interviewer audit verify` can rebuild with the same versions), plus `pytest`, `ruff` and `mypy`. Rejected: `uv`, faster but an extra tool with no real gain for a single user project. |
-| R7 | **Decided 2026-12-14 (Larry):** the repository is not fixed in the plan. Every command that needs content takes the repository as an argument, and Larry picks it when he runs the program. When a check during development needs a repository, it uses this project's own repository (AI Interviewer). How much of Gate 2 runs on the subscription waits on the next decision. |
+| R7 | **Decided 2026-12-14 (Larry):** the repository is not fixed in the plan. Every command that needs content takes the repository as an argument, and Larry picks it when he runs the program. When a check during development needs a repository, it uses this project's own repository (AI Interviewer). Gate 2 runs on the subscription when Larry runs it, within the usage caps. |
 | R8 | Schema library. Technical choice made by Claude (2026-12-14), which Larry can change: Pydantic v2 *(default)*, which also gives the JSON schemas for structured outputs. |
 | R11 | Inference method for the mastery model (SCORE-7 allows MCMC or Laplace). Technical choice made by Claude (2026-12-14), which Larry can change: a Laplace approximation in NumPy and SciPy *(default)*, because it is fast enough for live updates; NumPyro MCMC is kept as a check in tests if Laplace proves biased. |
 | R13 | Number of simulation draws for Accuracy. Technical choice made by Claude (2026-12-14), which Larry can change: 4,000 draws with a fixed seed *(default)*. |
@@ -74,7 +76,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R64 | Audio recording format. The simplest option is off by default, saved as WebM Opus from the browser *(default)*. |
 | R68 | Web crawl limits. Technical choice made by Claude (2026-12-14), which Larry can change: same site only, depth 1 by default, at most 50 pages *(default)*. |
 | R69 | How `ffmpeg` is installed on Windows. Technical choice made by Claude (2026-12-14), which Larry can change: the `imageio-ffmpeg` Python package, which bundles a binary *(default)*; a system `ffmpeg` on the PATH is used if present. |
-| R73 | Which contents the comparisons use: given as arguments when Larry runs them, as in R7, with this project's own repository during development. How many runs, and whether any use the subscription, waits on the next decision. |
+| R73 | Which contents the comparisons use: given as arguments when Larry runs them, as in R7, with this project's own repository during development. Comparisons may use the subscription when Larry runs them (Larry, 2026-12-14); the number of Tier 1 runs is an argument, 30 per content by default, within the usage caps. |
 
 Once a decision is made, its row says what was picked, the date, and what was rejected and why, and the decision is recorded in `features.md` too.
 
@@ -105,9 +107,23 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - `FakeModelClient` with scripted streams for tests.
 - **Can show:** tests drive a scripted streamed reply and a scripted interrupt through the fake.
 
+### R4a. Model configuration file and model gate (Simple) · items MODEL-10, MODEL-11, MODEL-4 (partial)
+- Added by Larry, 2026-12-14.
+- `models.toml`: the model for each role, with the cheapest model that should do each job as the default (Haiku 5.5 for interviewer turns, provisional grades, chunk summaries and the Tier 1 answerer; Sonnet 5.5 for the topic tree and final grading).
+- Every `ModelClient` call goes through a gate that allows only Haiku 5.5, Sonnet 5.5 and Opus 5.5; a configuration naming anything stronger, or Fable, is refused at start with the reason.
+- Log lines: `model.config.loaded`, `model.gate.refused`.
+- **Can show:** `interviewer config models` prints each role's model; putting Fable in the file makes the app refuse to start and name the line.
+
+### R4b. Usage cap (Simple) · item MODEL-12
+- Added by Larry, 2026-12-14.
+- Optional caps on Claude calls per model, per run and per day, set in `models.toml`; counts kept in a small file under the data folder.
+- When a cap is reached the app stops before the next call, saves its state and tells Larry how to raise the cap or resume.
+- Log lines: `model.cap.count`, `model.cap.reached`.
+- **Can show:** with a cap of 3 calls, a scripted run with the fake model stops before the fourth call and prints the message.
+
 ### R5. Agent SDK client with streaming (Medium) · items MODEL-1, MODEL-3, MODEL-5, SPIKE-1 (part 1)
 - `AgentSdkClient` implementing `ModelClient` with the Claude Agent SDK, signed in through Claude Code's own flow; no API key path; never reads or stores credentials.
-- Streaming with `include_partial_messages=True`; model chosen per call through the `model` option.
+- Streaming with `include_partial_messages=True`; the model for each call comes from the role's entry in `models.toml` through the model gate (R4a).
 - `interviewer ask "<prompt>"` streams a reply to the console.
 - Log lines: `model.call.start`, `model.call.first_token`, `model.call.end` (with usage the SDK reports).
 - **Can show:** `interviewer ask "Explain a hash map in one sentence"` streams the reply on Larry's plan, and the log shows the time to first token.
@@ -232,7 +248,7 @@ This is the minimal M0 harness (HARNESS-0): a simulator with known truth that te
 
 ## Milestone 5: Voice and grading spikes
 
-The other two M0 risks: whether a CPU only voice loop can be quick and easy to interrupt on Larry's laptop, and whether the grader agrees with Larry. The milestone ends with the M0 results recorded and Larry's decisions on the open issues.
+The other two M0 risks: whether a CPU only voice loop can be quick and easy to interrupt on Larry's laptop, and whether the grader agrees with Larry. The grading study also picks the cheapest grader model that agrees well enough (MODEL-4). The milestone ends with the M0 results recorded and Larry's decisions on the open issues.
 
 ### R24. Speech latency benchmark (Medium) · item SPIKE-2 (part 1)
 - `spikes/voice/bench.py` measures faster-whisper (`small.en` and `base.en`, int8) transcription latency and word error on Larry's recorded voice, and Kokoro time to first audio, with Claude Code and a browser running as load.
@@ -245,9 +261,10 @@ The other two M0 risks: whether a CPU only voice loop can be quick and easy to i
 - **Can show:** Larry talks to the prototype, interrupts it, and the measured times and his rating go in `planning/m0-results.md` (early read on T-11 to T-14).
 
 ### R26. Grader agreement mini study (Medium) · item SPIKE-3
-- A prototype grader prompt (claim level rubric, Met, Partially met, Not met, Not answered, verbatim quotes, k = 3) run over 50 answers (decision row R26).
+- A prototype grader prompt (claim level rubric, Met, Partially met, Not met, Not answered, verbatim quotes, k = 3) run over 50 answers (decision row R26), first with Sonnet 5.5 and, only if κ falls short, with Opus 5.5.
 - `interviewer spike kappa` takes Larry's blind grades as a CSV and computes Cohen's κ on 3 levels and the confusion table.
-- **Can show:** κ and the confusion table in `planning/m0-results.md`, against T-1 (κ ≥ 0.6).
+- **Can show:** κ and the confusion table in `planning/m0-results.md`, against T-1 (κ ≥ 0.6), and the grader model chosen, recorded in `models.toml`.
+- Also covers item MODEL-4 (partial): the grader model choice.
 
 ### R27. M0 results and decisions (Simple) · items SPIKE-4, GATE-3
 - Completes `planning/m0-results.md` with every estimate the proposal marks *estimate*: model update time, time to results, end of speech latencies, subscription usage.

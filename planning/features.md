@@ -37,11 +37,14 @@ All features start as **Planned** unless marked Conditional.
 | MODEL-1 | **Claude Agent SDK (Python)** signed in with Larry's own plan, **subscription only**. No API key path in the design. | M1 | 3.1 | Planned |
 | MODEL-2 | `ModelClient` interface, so an API key implementation could be added later as a small change. Adding one is a scope change that needs Larry's agreement. | M1 | 3.1 | Planned |
 | MODEL-3 | The app never reads, stores or passes on Claude.ai credentials; sign in happens through Claude Code's own flow. | M1 | 3.1 | Planned |
-| MODEL-4 | Model roles through the Agent SDK `model` option: strongest model (Opus 5.5) for the topic tree and final grading; fast model (Sonnet 5.5, or Haiku 5.5 if latency demands) for interviewer turns and provisional grades. | M1 | 4.3 | Planned |
+| MODEL-4 | Model roles through the Agent SDK `model` option, set in the model configuration file (MODEL-10). **Each role uses the simplest and cheapest model that does its job** (Larry, 2026-12-14): starting defaults are Haiku 5.5 for interviewer turns, provisional grades, chunk summaries and the Tier 1 answerer, and Sonnet 5.5 for the topic tree and final grading. A role moves up to a stronger model only when a check shows the cheaper one is not good enough (for example the grading study, SPIKE-3), and **never above Opus 5.5**. | M1 | 4.3 | Changed: cheapest model per role, Opus 5.5 at most |
 | MODEL-5 | Streaming with `include_partial_messages=True`, feeding TTS as text arrives. | M1 | 4.3 | Planned |
 | MODEL-6 | Structured outputs for topic tree and grade JSON. | M1 | 4.3 | Planned |
 | MODEL-7 | One long lived Agent SDK session per role for the interview, so start up cost is paid once. | M1 | 4.3, 4.4 | Planned |
 | MODEL-8 | Cancel a running model call (Agent SDK interrupt), used by barge in. | M2 | 4.4 | Planned |
+| MODEL-10 | **Model configuration file** (`models.toml`): which model each role uses, and the usage caps (MODEL-12). Larry edits it; the app reads it at start. | M0 | Larry, 2026-12-14 | Planned |
+| MODEL-11 | **Model gate:** every Claude call goes through one place that allows only the models on an allowed list (Haiku 5.5, Sonnet 5.5, Opus 5.5). Nothing stronger than Opus, and **never Fable**, even if the configuration file names it: the app refuses to start and says why. | M0 | Larry, 2026-12-14 | Planned |
+| MODEL-12 | **Usage cap:** an optional limit on the number of Claude calls, per model, per run and per day, set in the configuration file. When a cap is reached the app stops before the next call, saves its state, and tells Larry, so a run cannot use up his plan. | M0 | Larry, 2026-12-14 | Planned |
 | MODEL-9 | **Prompt injection guard.** Content is put in clearly marked blocks in interviewer and grader prompts; no write or shell tools during the interview; the topic modeler gets read tools only inside the content workspace. | M1 | 4.2 | Planned |
 
 ## 3. Content ingest and normalization
@@ -237,7 +240,7 @@ Each requirement in [Goal.md](Goal.md) and the features that deliver it.
 | Goal requirement | Features |
 |---|---|
 | Runs locally on the laptop | PLAT-1, PLAT-2, VOICE-3, VOICE-4 |
-| Claude subscription only, no separately billed service | GATE-1, GATE-2, GATE-3, MODEL-1, MODEL-2, MODEL-3 |
+| Claude subscription only, no separately billed service | GATE-1, GATE-2, GATE-3, MODEL-1, MODEL-2, MODEL-3, MODEL-10, MODEL-11, MODEL-12 |
 | Single chat window; text shown and spoken in a natural voice; typed or spoken answers | UI-1, UI-2, UI-3, VOICE-1 to VOICE-4 |
 | Content: code, text, video, audio (one normalized form per kind to start) | INGEST-1 to INGEST-6 |
 | Mastery judged solely by questions | ASK-1 to ASK-5, GRADE-1 to GRADE-3 |
@@ -274,6 +277,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | Decisions (Larry): every check, including Gate 2, the grading study, Tier 1 and the comparisons, may use the subscription when Larry runs the app on his laptop. Added MODEL-10 (model configuration file), MODEL-11 (model gate: nothing above Opus 5.5, never Fable) and MODEL-12 (usage cap). MODEL-4 changed to the cheapest model that does each job. |
 | 2026-12-14 | Decision (Larry): Gate 1 is a recorded reading of the terms, with no question sent to Anthropic, because the app is for Larry alone. GATE-1 changed to match. |
 | 2026-12-14 | Alignment fixes from review: added HARNESS-0 (M0 harness scope and exit criteria); SCORE-10 split into initial M0 fit and later refits; units made explicit in SCORE-1 and SCORE-5; EVAL-3 states that asked claims keep their received grades in M\*; GATE-1 adds the re-check before each release. |
 | 2026-12-14 | Created from proposal.md revision 6. All features Planned, except ASK-8 and ACC-3, which are Conditional. |
