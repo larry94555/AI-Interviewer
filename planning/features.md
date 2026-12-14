@@ -18,7 +18,7 @@ All features start as **Planned** unless marked Conditional.
 
 | ID | Feature | M | Ref | Status |
 |---|---|---|---|---|
-| GATE-1 | **Permitted use gate.** Re-read the terms at build time and ask Anthropic, through the contact the legal page offers, whether a personal single user app on the Agent SDK with Larry's own plan is permitted. If the answer is no or unclear, stop and decide with Larry before building further. **Re-check the terms before each release** as well. | M0, then each release | 3.1, 9 | Planned |
+| GATE-1 | **Permitted use gate.** Re-read the terms at build time and record whether a personal single user app on the Agent SDK with Larry's own plan reads as ordinary, individual use. No question is sent to Anthropic (Larry, 2026-12-14). If the terms clearly rule it out, stop and decide with Larry before building further. **Re-check the terms before each release** as well. | M0, then each release | 3.1, 9 | Planned |
 | GATE-2 | **Plan capacity gate.** Run a full topic build plus a full 30 minute interview (with k = 3 final grading) on Larry's Max plan and record usage. If it does not fit, shrink the design (fewer grader runs, smaller contexts, cheaper models) or Larry decides on a plan change. | M0 | 3.1, 7.2 | Planned |
 | GATE-3 | **Gate failure path.** If Gate 1 or 2 fails, Larry decides: stop, change plan, or allow an API key (a scope change only Larry can approve). | M0 | 8 (#6) | Planned |
 | SPIKE-1 | Agent SDK spike: streaming, persistent session, interrupting a running query. | M0 | 10 | Planned |
@@ -274,5 +274,6 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | Decision (Larry): Gate 1 is a recorded reading of the terms, with no question sent to Anthropic, because the app is for Larry alone. GATE-1 changed to match. |
 | 2026-12-14 | Alignment fixes from review: added HARNESS-0 (M0 harness scope and exit criteria); SCORE-10 split into initial M0 fit and later refits; units made explicit in SCORE-1 and SCORE-5; EVAL-3 states that asked claims keep their received grades in M\*; GATE-1 adds the re-check before each release. |
 | 2026-12-14 | Created from proposal.md revision 6. All features Planned, except ASK-8 and ACC-3, which are Conditional. |

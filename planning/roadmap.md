@@ -10,7 +10,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 
 | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
 |---|---|---|---|---|---|---|
-| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the permitted use question is out and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 7 | 0% | 0 of 7 | 8.2% |
+| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 7 | 0% | 0 of 7 | 8.2% |
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights, Mastery and Demonstrated, and Larry's seven worked examples pass. | R8 to R10 | 3 | 0% | 0 of 3 | 3.5% |
 | 3 | **[Mastery estimator](#milestone-3-mastery-estimator).** From partial grades the model predicts the unasked claims in under a second and the Accuracy Score is computed. | R11 to R14 | 4 | 0% | 0 of 4 | 4.7% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.6% |
@@ -58,7 +58,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 
 | Before | Decision |
 |---|---|
-| R1 | Who sends the permitted use question to Anthropic. The simplest option is that Larry sends it himself through the contact the legal page offers, since it is his plan; R1 drafts it. |
+| R1 | **Decided 2026-12-14 (Larry):** no question is sent to Anthropic. Gate 1 is a recorded reading of the terms at build time, re-checked before each release, because the app is for Larry alone, on his own laptop and plan, which matches the "ordinary, individual usage" the terms describe. Rejected: Larry sending Anthropic a drafted question, as more effort than a single user tool needs. |
 | R2 | Python project tooling. The simplest option is `uv` with `pytest`, `ruff` and `mypy` *(default)*; plain `pip` and `venv` also works. |
 | R7 | What workload Gate 2 replays. The simplest option is a topic build on one real repository Larry picks (about 20k lines) plus 35 scripted interviewer turns and k = 3 final grading of about 120 claims, with realistic context sizes. |
 | R8 | Schema library. The simplest option is Pydantic v2 *(default)*, which also gives the JSON schemas for structured outputs. |
@@ -82,11 +82,11 @@ Once a decision is made, its row says what was picked, the date, and what was re
 
 The proposal puts the two feasibility gates first, because if the app may not run on Larry's subscription, or a full interview does not fit the plan, nothing else matters. This milestone also sets up the project and proves the Agent SDK features the interview depends on (SPIKE-1).
 
-### R1. Permitted use question drafted and recorded (Simple) · items GATE-1 (part 1), GATE-3 (partial)
-- Adds `planning/gates.md`: the terms read at build time (with links and dates), the question for Anthropic about a personal single user app on the Agent SDK with Larry's own plan, and a place for the answer.
+### R1. Permitted use reading recorded (Simple) · items GATE-1 (part 1), GATE-3 (partial)
+- Adds `planning/gates.md`: the terms read at build time (with links and dates) and the reading that a personal single user app on the Agent SDK with Larry's own plan is ordinary, individual use. No question is sent to Anthropic (decision row R1).
 - Records the gate failure path from GATE-3 (stop, change plan, or an API key only with Larry's approval).
 - No code and no log lines.
-- **Can show:** `planning/gates.md` holds the question Larry sends and, later, the answer. A "no" or unclear answer stops building past M0 until Larry decides (decision row R28).
+- **Can show:** `planning/gates.md` holds the dated reading of the terms. If the terms have changed so that this use is clearly not allowed, building past M0 stops until Larry decides (decision row R28).
 
 ### R2. Project skeleton (Simple) · item PLAT-1 (part 1)
 - Python 3.12 package `interviewer` with `uv`, `pytest`, `ruff` (lint and format) and `mypy` *(default)*; GitHub Actions running all four on Windows and Linux.
