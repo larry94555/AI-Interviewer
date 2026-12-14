@@ -159,78 +159,163 @@ The sections used here:
 
 ## 6. roadmap.md
 
+These rules follow the owner's Roadmap Setup Instructions, with this project's adaptations: features are referred to by their stable IDs (`SCORE-6`) instead of item numbers, there is no CI (the project skeleton sets up `scripts\check.bat` instead), and decisions are recorded as "Decided" rows.
+
 ### 6.1 Purpose
 
-`roadmap.md` lists **every PR needed to build `features.md`**, in build order, grouped into milestones that each end with something the owner can see working. It is the build plan and the progress tracker.
+| File | Answers | Changes when |
+|---|---|---|
+| `features.md` | **What** the finished product does, as features with stable IDs. | The owner adds, changes or drops a feature, or a decision settles an open question. |
+| `roadmap.md` | **How and in what order** it is built: every PR needed, grouped into milestones, with progress counts. | A PR is planned, split, moved, started or finished. |
 
-### 6.2 How it is created from features.md
+- Both live in `planning/`.
+- A decision is recorded in `features.md` first, then the roadmap is planned from it.
+- A PR never builds something `features.md` doesn't describe. If the roadmap needs something that isn't there, add it to `features.md` first (with who asked and the date).
+- Roadmap entries refer to features by their stable IDs, which never change once given (section 5.4).
 
-1. **Order by risk.** Follow the proposal's milestones, putting the riskiest questions first (here: may the app run on the subscription, does a full interview fit the plan, can the scores mean what they claim, can the voice loop be fast enough) and routine plumbing after.
-2. **Group into milestones** that each end in a demonstrable result. A milestone has a one sentence description of what can be demonstrated and a **Milestone test** that exercises its PRs together on the owner's laptop.
-3. **Split features into PRs.** Each roadmap item is one PR that does one job and is rated **Simple or Medium** (pr_policy.md section 4). A feature too big for one PR is split across items, marked "(part 1)", "(part 2)" or "(partial)". Several small features can share an item.
-4. **Map every feature.** Every active feature ID in `features.md` appears in at least one item. Dropped and not planned features are left out and say so; Conditional features go under **Optional, not counted**.
-5. **Count.** Fill the milestones table and check that the counts and percentages add up.
-6. **Record assumptions and decisions**: the stack, when paid services are used, how testing works without them, and the owner's decisions.
-7. Open it as a planning-only PR. Review checks the feature mapping, the milestone boundaries, the sizes and the arithmetic.
+### 6.2 First-time setup: turning features.md into a roadmap
 
-### 6.3 Structure and rules
+Do this as one planning-only PR. Open its description with: "Planning only: roadmap.md (and features.md if changed), no code."
 
-**Opening.** One paragraph on what the file is, one on the build order, and one on the ids (roadmap ids are not GitHub PR numbers; items are feature IDs; targets are `T-` ids).
+**Step 1: Read features.md and list the work.**
 
-**Milestones table**, one row per milestone and a total row:
+- Read every feature. For each one, write down the pieces of work needed to build it: data and server pieces, the screens that use them, setup and tooling, tests that need fakes.
+- Add the groundwork no feature names but every feature needs: the project skeleton (build, test, lint, format, type check, and the local check script `scripts\check.bat`; no CI), configuration, and logging.
+- Note every open question and the first piece of work that needs its answer. Technical questions are answered in that PR. Only product questions go to the owner, one at a time.
 
-| Column | Meaning |
-|---|---|
-| # | Milestone number |
-| Milestone | Linked title and what can be demonstrated |
-| PRs | The range of roadmap ids |
-| Count | Number of PRs in the milestone |
-| % completed | Done ÷ Count for this milestone |
-| Done | "N of Count" |
-| % of PRs | Count ÷ total PRs, the milestone's share of the whole roadmap |
+**Step 2: Cut the work into PRs.**
 
-The total row sums Count and Done, and its % completed is total done ÷ total PRs. Below the table: the number of Simple, Medium, Large and Very large items, that percentages are rounded to one decimal, and that **a PR counts as done when it is merged into `main`**.
+- Each PR does **one job** and is **Simple or Medium**, using the size table in [pr_policy.md](pr_policy.md) section 4.
+- A server piece and the screen that uses it are separate PRs when together they would pass Medium.
+- Each PR must leave something new that a person can see working (a command, a screen, a log line, a test result). That becomes its proof.
+- A feature that needs several PRs is split across them, marked "(part 1)", "(part 2)" or "(partial)".
 
-**How sizes were judged**: the size table from pr_policy.md section 4, and which items are sized up because their logic is tricky.
+**Step 3: Group the PRs into milestones.**
 
-**Assumptions and decisions needed**:
+- A milestone is a group of PRs that ends with something **demonstrable**. Name it for what a person can see working at the end.
+- Order the milestones so the riskiest or most important thing is proven as early as possible, then build outward (here the feasibility gates came first). Order PRs within a milestone by dependency.
+- Aim for milestones of about 1 to 10 PRs.
 
-- **Stack**: the platform and main technologies.
-- **When paid services are used**: here, automated tests never use the subscription; checks run by the owner may, within the model gate and caps.
-- **Testing without paid services or special hardware**: fakes, fixtures, `manual` tests, and the local check script with no CI.
-- **Decisions table** with columns **Before | Decision**. *Before* is the first roadmap item that needs the decision. It lists only decisions that change what the owner sees or does; **one decision per row, and every row starts with "Decided"**, the date and the owner, what was picked and what was rejected. Technical details are decided in the PR that needs them, and the item text marks such a choice *(default)*. A new decision is added once made, and recorded in `features.md` too.
+**Step 4: Number the PRs.**
 
-**One section per milestone**: a short paragraph on why it comes here, the **Milestone test**, then its items. Each item is:
+- Give each PR an id `R1`, `R2`, `R3`, … in build order. These are **not** GitHub PR numbers.
+- On first creation the ids run in order through the file. Later additions use letters (section 6.5), so no existing id ever changes.
+- Milestones are numbered `1`, `2`, `3`, … in build order.
 
-```markdown
-### R12. Short title (Simple|Medium) · items FEATURE-1, FEATURE-2 (part 1)
-- What the PR adds, one bullet per part.
+**Step 5: Write the file** using the layout in section 6.3, in that order.
+
+**Step 6: Set the initial counts.**
+
+- Each milestone row: **Count** = its number of PRs; **Done** = `0 of n`; **% completed** = `0%`; **% of PRs** = Count ÷ Total × 100, one decimal.
+- **Total row:** Count = the sum of all Counts; Done = `0 of Total`; % completed = `0%`; % of PRs = `100%`.
+- **Sizes line:** count the PRs of each size, for example "Sizes: 31 Simple, 59 Medium, no Large or Very large."
+- If roadmap work was already merged before the file existed, mark those entries done with their PR links and count them.
+
+**Step 7: Check the arithmetic**, and say in the PR description that you checked:
+
+- the number of `### R` entries equals the Total count;
+- the Count column sums to the Total;
+- the number of entries marked "Done in" equals the Total done;
+- the % of PRs column sums to about 100% (rounding may leave it 0.1 off);
+- every active `features.md` feature is covered by at least one entry, or is listed under Optional, not counted, with a reason. Dropped and not planned features are left out.
+
+### 6.3 The layout of roadmap.md
+
+**Sections, in order:**
+
+1. **Title and a short intro.** The file lists every PR needed to build `features.md`, in build order. Explain the ordering in a sentence or two, and say that ids like R12 are not GitHub numbers and that items such as `SCORE-6` are feature IDs in `features.md`.
+2. **Milestones table**, one row per milestone, in build order:
+
+   ```
+   | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
+   |---|---|---|---|---|---|---|
+   | 1 | **[Name](#milestone-1-name).** What a person can see working at the end of it. | R1 to R4 | 4 | 0% | 0 of 4 | 10.0% |
+   | | **Total** | | **40** | **0%** | **0 of 40** | **100%** |
+   ```
+
+   - *Count* is the milestone's number of PRs. *Done* is "k of n". *% completed* is k ÷ n. *% of PRs* is the milestone's share of all PRs.
+   - The Total row sums Count and Done; its % completed is the share of all PRs done.
+   - Below the table, one line gives the sizes, that percentages are rounded to one decimal, and that a PR counts as done when it is merged into `main`.
+3. **How sizes were judged.** The review time sizes and the changed lines yardstick, and which items are sized up because their logic is tricky.
+4. **Assumptions and decisions needed.**
+   - The stack, when paid services are used (here: automated tests never use the Claude subscription; checks run by the owner may, within the model gate and caps), and how testing works without them (fakes, fixtures, `manual` tests, and the local check script with no CI).
+   - A decisions table with columns **Before | Decision**, where *Before* is the first PR that needs the decision. In this project it lists only decisions that change what the owner sees or does, **one decision per row, and every row starts with "Decided"**, the date and the owner, then what was picked and what was rejected and why. Technical details are decided in the PR that needs them and marked *(default)* in the entry. A decision is recorded in `features.md` too.
+5. **One section per milestone**, headed `## Milestone N: Name`. Each opens with a sentence on why it exists and, if it was added or moved later, who asked and when. This project also gives each milestone a **Milestone test** that exercises its PRs together on the owner's laptop. Then one entry per PR (format below).
+6. **Optional, not counted.** Work that would be nice but isn't needed for the product to be complete, and Conditional features with their condition. These are not in any count.
+7. **Other merged PRs.** A table of every merged PR that isn't a roadmap item (planning documents, docs, small fixes), so every merged PR is accounted for somewhere:
+
+   ```
+   | PR | What it did |
+   |---|---|
+   | [#4](https://github.com/larry94555/ai-interviewer/pull/4) | Planning only: first `planning/roadmap.md` |
+   ```
+
+8. **About this plan.** The reasoning behind the order, and the numbering rules: ids are not GitHub numbers, later additions get letters, removed ids are never reused, and PRs are built in the order they appear in the file, not in id order.
+
+**PR entry format:**
+
+```
+### R12. Short name (Medium) · items SCORE-6, SCORE-7 (part 1)
+- What the PR does, in a few bullets. Choices made on the owner's behalf are marked *(default)*.
 - Log lines: `area.event`, `area.other_event`.
-- **Can show:** what the owner runs and what they see, which is the manual test for the PR.
+- **Can show:** what a person can do or see to know it works (this becomes the PR's proof and manual test).
 ```
 
-An item the owner added later says so in its first bullet ("Added by Larry, 2026-12-14.").
+- The heading has the id, a short name, the size in brackets, and the `features.md` IDs it covers (`· item MODEL-2`, `· items SCORE-1, SCORE-2`, `· item INGEST-4 (part 1)`, `· item GATE-2 (partial)`). A bug fix adds `· Bug`. Groundwork with no feature may leave the items out.
+- An entry the owner added later says so in its first bullet ("Added by Larry, 2026-12-14.").
+- Once done, the heading gains ` · Done in [PR #N](https://github.com/larry94555/ai-interviewer/pull/N)` and the entry gains a **Built:** bullet:
 
-**Optional, not counted**: Conditional items, with the condition that would add them. These are in no count.
+```
+### R12. Short name (Medium) · items SCORE-6, SCORE-7 (part 1) · Done in [PR #24](https://github.com/larry94555/ai-interviewer/pull/24)
+- …
+- **Can show:** …
+- **Built:** what was actually built, and anything that differs from the plan and why.
+```
 
-**Other merged PRs**: a table of PR number (linked) and what it did, for every merged PR that is not a roadmap item, such as the planning PRs.
+### 6.4 Keeping the roadmap current
 
-**About this plan**: why this order, code reuse between milestones, how milestone testing works, and the numbering rules:
+**Every PR that completes or advances a roadmap item updates the roadmap in the same PR:** mark the item done (with the PR number) or record its progress, and update the milestone and total counts.
 
-- Ids `R1`, `R2`, … are roadmap ids, not GitHub PR numbers.
-- Items refer to the stable feature IDs in `features.md`.
-- A PR added later beside an existing one gets a letter (`R12a`, `R12b`; one beside `R12a` is `R12a2`), so no other id changes. An item that grows past the 20 minute review limit is split this way before it is opened.
-- A removed item's id is never reused, and the numbering rules say when and why it was removed.
-- PRs are built in the order they appear in the file, not in id order.
+- **Completed:** add ` · Done in [PR #N](link)` to the entry's heading and a **Built:** bullet. The PR number is known only after the PR is opened, so push one more commit right after opening it.
+- **Advanced but not finished:** record the progress in the entry: what is done, what is left, and the PR that did it, for example "- **Progress:** part 1 done in [PR #30](link): the server side. Left: the settings screen."
+- **Counts:** raise the milestone's Done and % completed, and the Total row's Done and % completed.
+- **Not a roadmap item:** add the PR to the Other merged PRs table.
+- **Check the arithmetic** before pushing (the checks in Step 7), and say in the PR that it was checked.
+- **Merges from main:** if a merge from `main` changes the counts, recount and say so in the PR, for example: "With #17 merged in, the milestone is 3 of 8 and the total 21 of 90 (23.3%)."
+- **Description:** the PR description names the item ("Roadmap R12 (Milestone 3)") and gives the new counts.
+- **Features:** a change to a feature goes in `features.md` in the same PR (section 5.4).
 
-### 6.4 Keeping it current
+### 6.5 Adding, splitting or moving items
 
-- **Every PR that completes or advances a roadmap item updates `roadmap.md` in the same PR.** It adds a bullet to the item, "**Done** in [PR #N](link)." (or "**Progress** in [PR #N](link): what is done"), and updates that milestone's Done and % completed and the total row.
-- The PR number is known only after the PR is opened, so the assistant pushes one more commit right after opening it.
-- The arithmetic is checked before pushing and the PR description says so. If a merge from `main` changes the counts, recount and say so.
-- A merged PR that is not a roadmap item goes in **Other merged PRs**.
-- A new item, a split or a removal changes Count, % of PRs and the totals for every milestone, so all of them are recomputed, and the size counts too.
-- A change to a feature goes in `features.md` in the same PR (section 5.4).
+- **New item beside an existing one:** give it a letter (`R12a`, `R12b`; a later one beside R12a is `R12a2`), so no other id changes. Place it in the file where it will be built.
+- **Too big:** split it into lettered PRs before any of it is opened. The 20 minute review limit is checked when each PR is written, not only by its size label.
+- **Removed:** the id is never reused, and the numbering rules in About this plan say when and why it was removed.
+- **Moved:** move the entry to where it will now be built, and say in the milestone's opening (or the intro) who asked and when. Update the intro's note on build order if it no longer runs in id order.
+- **New milestone:** add a table row and a section in build order, with who asked and the date.
+- **After any addition, removal or move:** update that milestone's PRs range and Count, the Total, the Sizes line, recompute **every** row's % of PRs, and recompute the affected milestones' % completed.
+- A planning-only PR (roadmap or features changes, no code) says so at the top of its description: "Planning only: roadmap.md and features.md, no code."
+
+### 6.6 Checklist
+
+First-time setup:
+
+- [ ] Every active `features.md` feature is covered by a roadmap entry, or listed under Optional, not counted
+- [ ] Every PR is Simple or Medium (Large only with a reason), and does one job
+- [ ] Every milestone ends with something demonstrable, with a Milestone test
+- [ ] Ids R1, R2, … in build order; milestones 1, 2, … in build order
+- [ ] All eight sections present, in order
+- [ ] Initial counts set (Done 0 of n, 0%, % of PRs per milestone), Sizes line filled in
+- [ ] Decisions table: one decision per row, each starting with "Decided"
+- [ ] Arithmetic checked and stated in the PR
+- [ ] PR description starts with "Planning only"
+
+Every later PR:
+
+- [ ] Entry heading has ` · Done in [PR #N](link)` and a **Built:** bullet, or its progress recorded
+- [ ] Milestone and Total Done and % completed updated
+- [ ] If items were added or moved: PRs range, Count, Total, Sizes line and every % of PRs recomputed
+- [ ] Not a roadmap item: added to Other merged PRs
+- [ ] Arithmetic checked and stated in the PR; recounted after any merge from main
 
 ## 7. pr_policy.md
 
@@ -254,6 +339,6 @@ It is written from the owner's PR rules, adapted to the project's own rules. It 
 2. **Goal.md**: work with the owner as in section 3 until they agree it says what they mean. Merge it.
 3. **proposal.md**: research, draft, review and revise as in section 4. Merge it.
 4. **features.md**: build the inventory from the merged proposal as in section 5, with the Goal coverage table complete. Merge it.
-5. **roadmap.md**: build it from `features.md` as in section 6, with the arithmetic checked and the owner's decisions recorded. Merge it.
+5. **roadmap.md**: build it from `features.md` as in section 6.2, with the arithmetic checked and the owner's decisions recorded. Merge it.
 6. **pr_policy.md** and **planning.md**: copy these two files, then change the names, the platform, the check script and any rule the new owner sets differently. Merge them.
 7. Start building at the first roadmap item, one PR at a time, each following `pr_policy.md`.

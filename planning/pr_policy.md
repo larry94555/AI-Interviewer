@@ -40,7 +40,7 @@ Rate how long a competent engineer needs to review the PR, and state it in the d
 
 - Aim for Simple or Medium: **a PR should take 20 minutes or less to review.**
 - Each PR does **one job**: normally one roadmap item. A server piece and the screen that uses it are separate PRs when together they would pass Medium.
-- A roadmap item that turns out to be bigger than its size is split before the PR is opened, with lettered ids in the roadmap (`R12a`, `R12b`), as [planning.md](planning.md) section 6.3 describes.
+- A roadmap item that turns out to be bigger than its size is split before the PR is opened, with lettered ids in the roadmap (`R12a`, `R12b`), as [planning.md](planning.md) section 6.5 describes.
 - **Files beyond the job.** If a PR changes a file that its stated job doesn't obviously need, the description says why that file is there. The roadmap and features updates that section 11 requires don't need a reason.
 
 ## 5. Simplicity
@@ -143,8 +143,8 @@ Secrets never go in the repository or the PR. Say where Larry should put them (f
 
 The rules for keeping the planning documents are in [planning.md](planning.md) sections 5 and 6. For each PR:
 
-- **Every PR that completes or advances a roadmap item updates `roadmap.md` in the same PR**: mark the item done with the PR number, or record its progress, and update the milestone and total counts and percentages ([planning.md](planning.md) section 6.4).
-- The PR number is known only after the PR is opened, so push one more commit right after opening it to add the "Done in [PR #N](link)".
+- **Every PR that completes or advances a roadmap item updates `roadmap.md` in the same PR**: mark the item done with the PR number, or record its progress with a **Progress:** bullet, and update the milestone and total counts and percentages ([planning.md](planning.md) section 6.4).
+- The PR number is known only after the PR is opened, so push one more commit right after opening it to add ` · Done in [PR #N](link)` to the entry's heading and a **Built:** bullet saying what was actually built and how it differs from the plan.
 - Check the arithmetic before pushing and say in the PR that it was checked. If a merge from `main` changes the counts, recount and say so.
 - A PR that isn't a roadmap item is added to the roadmap's **Other merged PRs** table, also in a commit right after it is opened.
 - If the PR changes a feature or records a decision of Larry's, update `features.md` in the same PR (what was picked, when, and why), with a line in its change log.
@@ -227,7 +227,7 @@ Outside the code
 - [ ] Action Needed section, step by step, if Larry must do anything outside the code; no secrets in the repo or PR
 
 Planning documents
-- [ ] Roadmap updated in the same PR: item marked done with the PR number, or its progress recorded; milestone and total counts updated; arithmetic checked and stated (or the PR added to Other merged PRs)
+- [ ] Roadmap updated in the same PR: entry heading marked ` · Done in [PR #N](link)` with a **Built:** bullet, or its progress recorded; milestone and total counts updated; arithmetic checked and stated (or the PR added to Other merged PRs)
 - [ ] `features.md` updated if a feature or decision changed, with a change log line
 
 Review
