@@ -81,7 +81,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 
 **Milestone test:** from a fresh clone on the laptop, `scripts\check.bat` passes, `interviewer ask` streams a reply within the model gate and caps, and `planning/gates.md` holds the terms reading and the capacity report.
 
-### R1. Permitted use reading recorded (Simple) · items GATE-1 (part 1), GATE-3 (partial)
+### R1. Permitted use reading recorded (Simple) · items GATE-1 (part 1), GATE-3 (partial) · Done in [PR #6](https://github.com/larry94555/ai-interviewer/pull/6)
 - Adds `planning/gates.md`: the terms read at build time (with links and dates) and the reading that a personal single user app on the Agent SDK with Larry's own plan is ordinary, individual use. No question is sent to Anthropic (decision row R1).
 - Records the gate failure path from GATE-3 (shrink usage, then stop or change plan; never an API key).
 - No code and no log lines.
