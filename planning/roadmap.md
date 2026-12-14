@@ -52,7 +52,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 - Speech tests use recorded WAV fixtures and a fake speech engine; the real models run in manual checks and in the spike and measurement PRs.
 - The scoring gate, the mastery model and the harness are plain Python with fixed seeds, so they are fully covered by tests.
 - Tests that need Claude or a microphone are marked `manual` and are run by hand on Larry's laptop; their results go in the PR's proof.
-- CI runs on GitHub Actions on Windows and Linux.
+- Everything runs on Larry's laptop, tests included. GitHub is for version control only: no CI there (Larry, 2026-12-14). A single command, `scripts\check.bat`, runs the tests, lint and type checks, and each PR's proof shows its output.
 
 **Decisions to make before a given PR starts.** Choices marked *(default)* in the entries are made on Larry's behalf and can be changed before the PR starts. Rows marked "technical choice made by Claude" are implementation details that do not change what Larry sees or does; the rest are Larry's.
 
@@ -89,10 +89,10 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** `planning/gates.md` holds the dated reading of the terms. If the terms have changed so that this use is clearly not allowed, building past M0 stops until Larry decides (decision row R28).
 
 ### R2. Project skeleton (Simple) · item PLAT-1 (part 1)
-- Python 3.12 package `interviewer` installed with `pip` into a `venv`, with pinned versions in `requirements.txt`; `pytest`, `ruff` (lint and format) and `mypy`; GitHub Actions running the tests and checks on Windows and Linux.
+- Python 3.12 package `interviewer` installed with `pip` into a `venv`, with pinned versions in `requirements.txt`; `pytest`, `ruff` (lint and format) and `mypy`; `scripts\check.bat` runs them all on the laptop (no CI on GitHub).
 - A command line entry point `interviewer` with `--version`.
 - CPU only dependencies, so it installs on Larry's Windows 11 laptop as is.
-- **Can show:** `interviewer --version` prints the version; CI is green on both systems.
+- **Can show:** `interviewer --version` prints the version; `scripts\check.bat` passes on the laptop.
 
 ### R3. Configuration and logging (Simple)
 - Settings from a `interviewer.toml` file with environment overrides, validated at start; `interviewer config show` prints the effective settings.
