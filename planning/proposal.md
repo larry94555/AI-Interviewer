@@ -1,6 +1,6 @@
 # Proposal: How to build the AI Interviewer
 
-This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on. Revision 2 addresses the first review: the mastery model (5.1 to 5.4), the Accuracy definition (5.5), ground truth for calibration (6), grading inside the turn (5.7), and subscription only operation as an M0 gate (3.1). Revision 3 replaces the proposed core share with Larry's level shares model, now also in Goal.md (5.2). Revision 4 adds Larry's constraints for a spreadsheet audit (simplified in revision 5 to CSV files with a reason per input number; revision 5 also lists all deviations from the Goal in 7.5; revision 6 records Larry's answers: default level shares, natural responses, unanswered questions scored as unasked, Max plan, the deviations accepted as trial defaults, and Larry's laptop hardware (3.2, 4.4, 5.2, 5.6, 7.5, 8), a deterministic scoring gate with scoring at the end, and responsiveness and interruption matching Chakra (4.4, 5.7, 5.9).
+This proposal answers the analysis asked for in [Goal.md](Goal.md): the recommended way to build the AI Interviewer, how complex it is, how well it will meet the goal, where it will fall short, and what has to be settled first. Research was done in December 2026; sources are listed at the end and cited inline as [S1], [S2], and so on. Revision 2 addresses the first review: the mastery model (5.1 to 5.4), the Accuracy definition (5.5), ground truth for calibration (6), grading inside the turn (5.7), and subscription only operation as an M0 gate (3.1). Revision 3 replaces the proposed core share with Larry's level shares model, now also in Goal.md (5.2). Revision 4 adds Larry's constraints for a spreadsheet audit (simplified in revision 5 to CSV files with a reason per input number; revision 5 also lists all deviations from the Goal in 7.5; revision 6 records Larry's answers: default level shares, natural responses, unanswered questions scored as unasked, Max plan, the two deviations recommended as trial defaults, and Larry's laptop hardware (3.2, 4.4, 5.2, 5.6, 7.5, 8), a deterministic scoring gate with scoring at the end, and responsiveness and interruption matching Chakra (4.4, 5.7, 5.9).
 
 ## 1. Summary
 
@@ -181,7 +181,7 @@ Shape constraints the topic modeler must meet: 3 to 8 level 1 topics (more get g
 
 ### 5.2 Weights: level shares
 
-The first version of the Goal split weight only by equal shares of each parent, with scores coming from the leaves. That arithmetic and the Goal's breadth first behavior conflicted: a person clear on all four core ideas but no detail demonstrated no leaf and scored 0.00, while a person who knew all of topic A scored 25.00, so depth beat breadth. Larry resolved this with **level shares**, now in [Goal.md](Goal.md) under Default scoring:
+The first version of the Goal split weight only by equal shares of each parent, with scores coming from the leaves. That arithmetic and the Goal's breadth first behavior conflicted: a person clear on all four core ideas but no detail demonstrated no leaf and scored 0.00, while a person who knew all of topic A scored 25.00, so depth beat breadth. Larry proposed **level shares**, now in [Goal.md](Goal.md) under Default scoring:
 
 - Each level gets its own share of the total, set per content and adding up to 100 (for example 75 for level 1 and 25 for level 2).
 - A level's share is split among its topics: level 1 by importance (equal by default), deeper levels equally among a parent's subtopics.
@@ -258,7 +258,7 @@ The Goal's default (random topic, depth then breadth, no floor) is kept as a sel
 
 **Natural responses.** The interviewer responds as the model naturally would: it reacts to the answer, adds information when that helps (for example, correcting a misunderstanding the person stated), and asks the next question. The one guard is that added information must not give away claims that have not been asked yet, since that would inflate later answers; the prompt and the grader's question check enforce this.
 
-**Unresponsive or unclear answers.** If the person does not answer (silence, off topic, or an answer too unclear to grade), the interviewer makes a reasonable effort (settled with Larry): one rephrase and, if needed, one clarifying follow up, and a gentle prompt after about 20 seconds of silence. If that fails, it moves on to the next topic. Such a claim is graded **Not answered**, which the scoring treats exactly like an unasked claim: it gets a model prediction, not a zero, and it does not count as mastery breaking down in the depth first rule. The exception is an answer that suggests the person is **faking it, pretending, or does not know** ("I don't know", confident but wrong, or vague words that hide a wrong idea): that is graded **Not met**, and the grader must quote the words that show it. Larry's reasoning is that the interview confirms mastery, so missing evidence is not evidence against the person.
+**Unresponsive or unclear answers.** If the person does not answer (silence, off topic, or an answer too unclear to grade), the interviewer makes a reasonable effort (Larry's stated preference): one rephrase and, if needed, one clarifying follow up, and a gentle prompt after about 20 seconds of silence. If that fails, it moves on to the next topic. Such a claim is graded **Not answered**, which the scoring treats exactly like an unasked claim: it gets a model prediction, not a zero, and it does not count as mastery breaking down in the depth first rule. The exception is an answer that suggests the person is **faking it, pretending, or does not know** ("I don't know", confident but wrong, or vague words that hide a wrong idea): that is graded **Not met**, and the grader must quote the words that show it. Larry's reasoning is that the interview confirms mastery, so missing evidence is not evidence against the person.
 
 ### 5.7 Grading: provisional during the interview, final after it
 
@@ -429,8 +429,8 @@ Where the proposal departs from, or has to interpret, the Goal as written:
 
 | # | Goal.md says | Proposal | Status |
 |---|---|---|---|
-| 1 | Accuracy is 0.00 with no coverage | Accuracy is a calibrated probability, so with no coverage it shows a small chance level P₀ (5.5) | **Deviation, accepted by Larry as a trial default**; revisit after trying it. |
-| 2 | Mastery is "based on the quality of their answers to the topics that were asked about" | The headline counts unasked claims at a model prediction from related answers; the Demonstrated score (unasked = 0) is shown beside it (5.4) | **Interpretation, accepted by Larry as a trial default**; revisit after trying it. |
+| 1 | Accuracy is 0.00 with no coverage | Accuracy is a calibrated probability, so with no coverage it shows a small chance level P₀ (5.5) | **Deviation.** Recommendation: keep it as a trial default (Larry indicated he is fine with this); revisit after trying it. Open issue 4. |
+| 2 | Mastery is "based on the quality of their answers to the topics that were asked about" | The headline counts unasked claims at a model prediction from related answers; the Demonstrated score (unasked = 0) is shown beside it (5.4) | **Interpretation.** Recommendation: keep it as a trial default (Larry indicated he is fine with this); revisit after trying it. Open issue 5. |
 | 3 | Accuracy measures whether the sample of topics is representative | Accuracy covers sampling only; grading error is reported separately as Grading confidence (5.5) | Interpretation, consistent with the Goal's definition. |
 | 4 | Default interview strategy: random topic, then depth, then breadth | Recommended policy adds a breadth floor and picks rounds by expected uncertainty reduction; the Goal's default is kept as the baseline and compared (5.6) | Allowed by the Goal (defaults are baselines). |
 | 5 | Accuracy by repeated sampling (hypothesis) | Implemented as a corrected baseline; the model based probability is the recommended default, decided by calibration on the harness (5.8) | Allowed by the Goal (hypothesis to be tested). |
@@ -442,18 +442,18 @@ Where the proposal departs from, or has to interpret, the Goal as written:
 
 | # | Issue | Recommendation |
 |---|---|---|
-| 1 | **Laptop and OS.** | **Settled**: Windows 11, i7-1360P, 15.7 GB RAM, no GPU. CPU models: faster-whisper `small.en` int8 (or `base.en`) and Kokoro on ONNX, with Piper as fallback (3.2). |
-| 2 | **Claude plan.** Larry is on **Max**. Plan limits decide how many interviews and how large a content fit (Gate 2). | Settled; Gate 2 still measures a full interview's usage on Max in M0. |
-| 3 | **Level shares per content.** | **Settled by Larry**: each level at most half of the one above, last level about 25% of the one above (5.2). |
-| 4 | **Accuracy at zero coverage.** | **Settled**: probability, as a trial default (7.5). |
-| 5 | **Headline score for unasked claims.** | **Settled**: model estimate, Demonstrated beside it, as a trial default (7.5). |
+| 1 | **Laptop and OS.** | Hardware: Windows 11, i7-1360P, 15.7 GB RAM, no GPU. Recommendation: CPU models, faster-whisper `small.en` int8 (or `base.en`) and Kokoro on ONNX, with Piper as fallback (3.2). |
+| 2 | **Claude plan.** Larry is on **Max**. Plan limits decide how many interviews and how large a content fit (Gate 2). | Recommendation: confirm in Gate 2 by measuring a full interview's usage on Max in M0. |
+| 3 | **Level shares per content.** | Recommendation (Larry's rule): each level at most half of the one above, last level about 25% of the one above (5.2). |
+| 4 | **Accuracy at zero coverage.** | Recommendation: probability, as a trial default (7.5). |
+| 5 | **Headline score for unasked claims.** | Recommendation: model estimate, Demonstrated beside it, as a trial default (7.5). |
 | 6 | **If Gate 1 or 2 fails:** stop, change plan, or allow an API key? | Decide then; an API key is a scope change only Larry can approve (3.1). |
 | 7 | **Should Larry review the topic tree before each interview?** | Optional, on by default for new content. |
 | 8 | **Importance weights** for level 1 topics? | Goal.md now allows them; default equal, set by Larry when reviewing the tree. |
 | 9 | **What counts as "mastery breaks down"** in depth first rounds? | One Not met, or two Partially met in a row (5.6). Tuned in the harness. |
 | 10 | **May the person look at the content during the interview?** | No, by convention; not enforced. |
 | 11 | **Language and δ.** | English only at first; δ = ±5 points, configurable. |
-| 12 | **What counts as "reasonable effort"** before moving on from an unresponsive or unclear answer. | **Settled by Larry**: one rephrase plus one clarifying follow up, and a prompt after about 20 s of silence (5.6). |
+| 12 | **What counts as "reasonable effort"** before moving on from an unresponsive or unclear answer. | Recommendation (Larry's stated preference): one rephrase plus one clarifying follow up, and a prompt after about 20 s of silence (5.6). |
 | 13 | **Background grading during the interview** so the policy can correct a wrong provisional grade? | Off, so scoring stays at the end as Larry asked; turn on only if the harness shows provisional grades cost material Accuracy (5.7). |
 
 ## 9. Risks
@@ -474,14 +474,14 @@ Where the proposal departs from, or has to interpret, the Goal as written:
 | Prompt injection in content | Low (own content) | Medium | Content in marked blocks, no write or shell tools during interviews. |
 | CPU-only speech is too slow or too inaccurate on Larry's laptop | Medium | Medium | Smaller Whisper model, Moonshine or Parakeet on ONNX, Piper for speech out; typed answers always available; measured under load in M0. |
 | Speech recognition mangles technical terms | Medium | Low to medium | Bias STT with topic terms; show the transcription and let Larry correct it before sending. |
-| Evasion: a person avoids hard questions, which are then scored as unasked rather than wrong | Medium | Medium | Accepted by design (Larry: the interview confirms mastery). Not answered claims keep their uncertainty, so Accuracy stays lower; a pattern of evasion is flagged in the report; an "evasive" profile is added to the harness. |
+| Evasion: a person avoids hard questions, which are then scored as unasked rather than wrong | Medium | Medium | By design, per Larry's rule (the interview confirms mastery). Not answered claims keep their uncertainty, so Accuracy stays lower; a pattern of evasion is flagged in the report; an "evasive" profile is added to the harness. |
 | The interviewer leaks the answer in the question or in added information | Medium | Medium | Interviewer prompt rule plus a grader check that flags questions containing the claim. |
 
 ## 10. Plan and complexity
 
 | Milestone | Scope | Exit criteria | Rough effort |
 |---|---|---|---|
-| **M0 Gates and spikes** | Gate 1 (permitted use) and Gate 2 (plan capacity with a full interview's worth of calls). Agent SDK streaming and persistent session. Voice loop latency and barge in, rated side by side against Larry's Chakra experience. Grader agreement mini study on 50 answers. **Minimal harness:** Tier 0 simulator, estimator, policies, Accuracy calibration. | Both gates pass (or Larry decides open issue 6). Latency, usage and κ measured. Tier 0 shows the estimator is unbiased enough per profile and P is calibrated, or the model is revised before M1. Open issues 1 to 5 settled. | 1.5 to 2 weeks |
+| **M0 Gates and spikes** | Gate 1 (permitted use) and Gate 2 (plan capacity with a full interview's worth of calls). Agent SDK streaming and persistent session. Voice loop latency and barge in, rated side by side against Larry's Chakra experience. Grader agreement mini study on 50 answers. **Minimal harness:** Tier 0 simulator, estimator, policies, Accuracy calibration. | Both gates pass (or Larry decides open issue 6). Latency, usage and κ measured. Tier 0 shows the estimator is unbiased enough per profile and P is calibrated, or the model is revised before M1. Open issues 1 to 5 decided by Larry. | 1.5 to 2 weeks |
 | **M1 Text interview** | Ingest Markdown and code; topic modeler; interviewer with provisional grades; final grader; **scoring gate and audit CSV files**; storage; plain report. **Tier 1 controlled answers** in the harness. | A typed 30 minute interview on a repo produces both scores, a transcript and audit CSV files whose spreadsheet recomputation matches the scores; Tier 1 results within 7.1 targets or the gaps named. | 2 to 3 weeks |
 | **M2 Voice** | Voice I/O in the browser, streaming STT, barge in, spoken controls, speculative questions, pause tolerance. | Latency and interruption targets met; spoken interview works end to end. | 1 to 2 weeks |
 | **M3 Formats** | PDF, Word, slides, web, audio and video ingestion. | Each format produces a usable topic tree. | 1 to 2 weeks |
