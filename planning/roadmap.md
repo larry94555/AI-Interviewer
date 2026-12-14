@@ -67,7 +67,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R13 | **Decided 2026-12-14 (Larry's scoring rule):** Accuracy is the confidence that each reached topic's sample represents its pool, calculated exactly (no random draws). Default tolerance δ = 10 points on a topic's 0 to 100 scale, a technical choice made by Claude that Larry can change. |
 | R18 | Training and held out split for the harness. Technical choice made by Claude (2026-12-14), which Larry can change: separate random seeds and separate profile instances, 70% training and 30% held out *(default)*. |
 | R27 | Open issues 1 to 5 of the proposal. **Decided 2026-12-14 (Larry):** 1 and 2 are known (his laptop, Max plan); 3 is his level share rule; 4 and 5 are replaced by his scoring rule (unreached topics score 0; Accuracy is above 0 from the first answer and 0 with none). R27 only records the M0 measurements. |
-| R28 | If Gate 1 or Gate 2 failed: stop, change plan, or allow an API key (GATE-3). Only Larry can decide; building M1 waits for it. |
+| R28 | Only if a gate failed (GATE-3). If Gate 2 failed, usage is shrunk first (cheaper models, fewer grader runs, tighter caps); if that is not enough, or Gate 1 failed, Larry decides to stop or change plan. **Never an API key** (Larry, 2026-12-14). If both gates pass, there is nothing to decide. |
 | R33 | Frontend build. Technical choice made by Claude (2026-12-14), which Larry can change: plain TypeScript bundled with `esbuild`, no framework *(default)*. |
 | R40 | **Decided 2026-12-14 (Larry):** target Accuracy 90, set in `interviewer.toml`, lowered later if interviews run too long. The interview stops at the time budget, or earlier only when every topic it can still reach is covered to the target; Accuracy alone never stops it. |
 | R57 | Whisper model size, picked by the measurements in R24. |
@@ -84,7 +84,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 
 ### R1. Permitted use reading recorded (Simple) · items GATE-1 (part 1), GATE-3 (partial)
 - Adds `planning/gates.md`: the terms read at build time (with links and dates) and the reading that a personal single user app on the Agent SDK with Larry's own plan is ordinary, individual use. No question is sent to Anthropic (decision row R1).
-- Records the gate failure path from GATE-3 (stop, change plan, or an API key only with Larry's approval).
+- Records the gate failure path from GATE-3 (shrink usage, then stop or change plan; never an API key).
 - No code and no log lines.
 - **Can show:** `planning/gates.md` holds the dated reading of the terms. If the terms have changed so that this use is clearly not allowed, building past M0 stops until Larry decides (decision row R28).
 

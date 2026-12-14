@@ -20,7 +20,7 @@ All features start as **Planned** unless marked Conditional.
 |---|---|---|---|---|
 | GATE-1 | **Permitted use gate.** Re-read the terms at build time and record whether a personal single user app on the Agent SDK with Larry's own plan reads as ordinary, individual use. No question is sent to Anthropic (Larry, 2026-12-14). If the terms clearly rule it out, stop and decide with Larry before building further. **Re-check the terms before each release** as well. | M0, then each release | 3.1, 9 | Planned |
 | GATE-2 | **Plan capacity gate.** Run a full topic build plus a full 30 minute interview (with k = 3 final grading) on Larry's Max plan and record usage. If it does not fit, shrink the design (fewer grader runs, smaller contexts, cheaper models) or Larry decides on a plan change. | M0 | 3.1, 7.2 | Planned |
-| GATE-3 | **Gate failure path.** If Gate 1 or 2 fails, Larry decides: stop, change plan, or allow an API key (a scope change only Larry can approve). | M0 | 8 (#6) | Planned |
+| GATE-3 | **Gate failure path.** If Gate 2 (capacity) fails, first shrink the usage: cheaper models, fewer grader runs, smaller contexts, tighter caps (MODEL-10, MODEL-12). If that is not enough, or Gate 1 fails, Larry decides: stop, or change his plan. **Never an API key** (Larry, 2026-12-14). | M0 | 8 (#6) | Changed (Larry, 2026-12-14): API key option removed |
 | SPIKE-1 | Agent SDK spike: streaming, persistent session, interrupting a running query. | M0 | 10 | Planned |
 | SPIKE-2 | Voice loop spike: latency and barge in measured on Larry's laptop with STT, TTS, browser and Claude Code running together under load; rated side by side against Larry's Chakra experience. Picks the Whisper model size by measured latency and accuracy on Larry's voice. | M0 | 3.2, 4.4, 10 | Planned |
 | SPIKE-3 | Grader agreement mini study on 50 answers (Cohen's κ against Larry). | M0 | 10 | Dropped (Larry, 2026-12-14): the app must not depend on Larry grading. The grader is checked through the audit (evidence quotes, AUDIT-1 to AUDIT-5) and Larry's own testing at each milestone. |
@@ -35,7 +35,7 @@ All features start as **Planned** unless marked Conditional.
 | PLAT-2 | Local server: Python 3.12, FastAPI, WebSocket carrying text, audio and interrupt events. | M1 | 4, 4.3 | Planned |
 | PLAT-3 | Single user only. Not hosted, not shared with others, no "log in with Claude" for other people. | M1 | 3.1, 7.4 | Planned |
 | MODEL-1 | **Claude Agent SDK (Python)** signed in with Larry's own plan, **subscription only**. No API key path in the design. | M1 | 3.1 | Planned |
-| MODEL-2 | `ModelClient` interface, so an API key implementation could be added later as a small change. Adding one is a scope change that needs Larry's agreement. | M1 | 3.1 | Planned |
+| MODEL-2 | `ModelClient` interface, so every Claude call goes through one place (the model gate and caps) and tests can use a fake. No API key implementation is planned (Larry, 2026-12-14). | M1 | 3.1 | Changed (Larry, 2026-12-14) |
 | MODEL-3 | The app never reads, stores or passes on Claude.ai credentials; sign in happens through Claude Code's own flow. | M1 | 3.1 | Planned |
 | MODEL-4 | Model roles through the Agent SDK `model` option, set in the model configuration file (MODEL-10). **Each role uses the simplest and cheapest model that does its job** (Larry, 2026-12-14): starting defaults are Haiku 5.5 for interviewer turns, provisional grades, chunk summaries and the Tier 1 answerer, and Sonnet 5.5 for the topic tree and final grading. A role moves up to a stronger model only when a check shows the cheaper one is not good enough (Tier 1 known answers, EVAL-2, or Larry's milestone testing), and **never above Opus 5.5**. | M1 | 4.3 | Changed: cheapest model per role, Opus 5.5 at most |
 | MODEL-5 | Streaming with `include_partial_messages=True`, feeding TTS as text arrives. | M1 | 4.3 | Planned |
@@ -268,7 +268,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 - Proctoring or cheat detection (Goal: out of scope).
 - Visual only content: sampling video frames and slide images and describing them with Claude's vision (proposal 3.3, a later step).
 - A desktop wrapper (Tauri or Electron) (proposal 4.3, can come later).
-- An API key path for the model (proposal 3.1; a scope change only Larry can approve).
+- An API key path for the model (proposal 3.1). Ruled out by Larry on 2026-12-14: the app uses his subscription only.
 - Languages other than English (proposal 8, #11).
 - Speech to speech voice models (not available through a Claude subscription, proposal 3.2).
 - A vector database for large content (proposal 3.4, not needed at first).
@@ -277,6 +277,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | Decision (Larry): never an API key. GATE-3 now shrinks usage first, then Larry decides to stop or change plan; MODEL-2 keeps the interface only for the gate, caps and test fakes. |
 | 2026-12-14 | Decision (Larry): target Accuracy 90 by default, set in the settings file `interviewer.toml`, to be lowered if interviews run too long; FLOW-5 stops only at the time budget or when every reachable topic is covered to the target. |
 | 2026-12-14 | **Larry's scoring rule** replaces proposal sections 5.3 to 5.5: a topic is scored from the sample of its own questions that was asked; a topic the interview never reached scores 0 (never guessed), so 100 needs every level reached; the interview descends into a topic's subtopics only after the topic was answered well; the Accuracy Score is how confident we are that each reached topic's sample is representative of its whole question pool, and is above 0 from the first answer. Changed HARNESS-0, TOPIC-2, TOPIC-3 (pool of 5 to 15 claims per node), FLOW-3, FLOW-9, SCORE-4 to SCORE-11, ACC-1, ACC-2, ACC-5 to ACC-7, TIME-1, GATE-S6, AUDIT-1, AUDIT-2, AUDIT-4, AUDIT-5, STORE-4, EVAL-3, EVAL-6, EVAL-8 and targets T-2, T-3, T-5, T-7, T-18. Dropped ACC-3. |
 | 2026-12-14 | Decision (Larry): the app is fully AI run and never depends on Larry grading. Dropped SPIKE-3, REVIEW-3, REVIEW-4 and targets T-1 and T-10. The grader is checked through the audit and Larry's own testing at the end of each milestone. |
