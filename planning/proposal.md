@@ -283,7 +283,7 @@ Recommendation: implement it, corrected as a jackknife over rounds with the fini
 
 ### 5.9 The deterministic scoring gate and the audit
 
-**What Claude provides.** After the interview, the grader writes the **scoring inputs** as structured JSON, one record per grader run per claim: interview id, claim id, topic id, turn id of the question, turn id of the answer, grade (Met, Partially met, Not met, Not assessed), the **verbatim evidence quote** and its character offsets in the answer, and the run number. Claude also states the scores it believes follow from these grades; the gate uses that only as a cross check.
+**What Claude provides.** After the interview, the grader writes the **scoring inputs** as structured JSON, one record per grader run per claim: interview id, claim id, topic id, turn id of the question, turn id of the answer, grade (Met, Partially met, Not met, Not answered), the **verbatim evidence quote** and its character offsets in the answer, and the run number. Claude also states the scores it believes follow from these grades; the gate uses that only as a cross check.
 
 **What the gate does.** The scoring gate is plain Python with no language model. It runs in a fixed order and records every step:
 
