@@ -10,24 +10,24 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 
 | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
 |---|---|---|---|---|---|---|
-| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 0% | 0 of 9 | 10.8% |
-| 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 0% | 0 of 3 | 3.6% |
-| 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 0% | 0 of 3 | 3.6% |
-| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.8% |
-| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 3 | 0% | 0 of 3 | 3.6% |
-| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 0% | 0 of 5 | 6.0% |
-| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.8% |
-| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 6.0% |
-| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 8.4% |
-| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53 | 5 | 0% | 0 of 5 | 6.0% |
-| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 3 | 0% | 0 of 3 | 3.6% |
-| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65 | 9 | 0% | 0 of 9 | 10.8% |
-| 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 4 | 0% | 0 of 4 | 4.8% |
-| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 6 | 0% | 0 of 6 | 7.2% |
-| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 9.6% |
-| | **Total** | | **83** | **0%** | **0 of 83** | **100%** |
+| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 0% | 0 of 9 | 10.0% |
+| 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 0% | 0 of 3 | 3.3% |
+| 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 0% | 0 of 3 | 3.3% |
+| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.0% |
+| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 4 | 0% | 0 of 4 | 4.4% |
+| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 0% | 0 of 5 | 5.6% |
+| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.4% |
+| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.6% |
+| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.8% |
+| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.7% |
+| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 0% | 0 of 5 | 5.6% |
+| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65a | 10 | 0% | 0 of 10 | 11.1% |
+| 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.6% |
+| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.8% |
+| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.9% |
+| | **Total** | | **90** | **0%** | **0 of 90** | **100%** |
 
-Sizes: 27 Simple, 56 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
+Sizes: 31 Simple, 59 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
 ## How sizes were judged
 
@@ -78,6 +78,8 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 ## Milestone 1: Claude access and the gates
 
 The proposal puts the two feasibility gates first, because if the app may not run on Larry's subscription, or a full interview does not fit the plan, nothing else matters. This milestone also sets up the project and proves the Agent SDK features the interview depends on (SPIKE-1).
+
+**Milestone test:** from a fresh clone on the laptop, `scripts\check.bat` passes, `interviewer ask` streams a reply within the model gate and caps, and `planning/gates.md` holds the terms reading and the capacity report.
 
 ### R1. Permitted use reading recorded (Simple) · items GATE-1 (part 1), GATE-3 (partial)
 - Adds `planning/gates.md`: the terms read at build time (with links and dates) and the reading that a personal single user app on the Agent SDK with Larry's own plan is ordinary, individual use. No question is sent to Anthropic (decision row R1).
@@ -130,9 +132,9 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - Log lines: `model.session.open`, `model.session.close`, `model.call.interrupted`.
 - **Can show:** the spike prints the first turn's start up time, the later turns' times, and the time from interrupt to the stream stopping.
 
-### R7. Plan capacity measurement (Medium) · items GATE-2, SPIKE-4 (partial)
+### R7. Plan capacity measurement (Medium) · items GATE-2 (part 1), SPIKE-4 (partial)
 - `interviewer spike capacity <repo>` replays a full interview's worth of calls on Larry's plan: a topic build sized workload, 35 interviewer turns on the fast model and k = 3 final grading on the strong model (decision rows R5 and R7).
-- Records the usage the SDK reports per call and per phase; Larry notes the plan's usage meter before and after.
+- Records the usage the SDK reports per call and per phase, and times the final grading phase for the time to results estimate (R27); Larry notes the plan's usage meter before and after.
 - Results go in `planning/gates.md`.
 - Log lines: `capacity.phase.start`, `capacity.phase.end`.
 - **Can show:** the capacity report in `planning/gates.md` says whether a topic build plus a full interview fits Larry's Max plan (T-19), or what to shrink.
@@ -140,6 +142,8 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 ## Milestone 2: Scoring core
 
 The scores are the product, so the plain calculations come next: the topic tree data model, level share weights, and the Mastery Score by Larry's scoring rule, proven against his seven worked examples. Everything later builds on these.
+
+**Milestone test:** on a hand written tree with grades, `interviewer tree check`, `interviewer tree weights` and `interviewer score` agree with the worked examples and with Larry's A.1 / A.1.1 example.
 
 ### R8. Topic tree model and schema (Medium) · items TOPIC-2 (partial), TOPIC-3
 - Pydantic models for topics, claims (text, source pointer, difficulty guess) and the tree; the JSON schema for `topics.json`.
@@ -165,11 +169,13 @@ The scores are the product, so the plain calculations come next: the topic tree 
 
 Each reached topic's estimate and its confidence, from the sample of its pool that was asked (Larry's scoring rule, 2026-12-14, which replaced the joint mastery model planned here before). It is built as product code, so the harness in Milestone 4 can test it and the live interview can reuse it unchanged.
 
+**Milestone test:** on the same tree, `interviewer score` prints each topic's score and P_t and the Accuracy Score, 0 with no answers and 100 with every pool fully asked.
+
 ### R11. Per topic estimate (Medium) · items SCORE-6, SCORE-7
-- Beta posterior of each reached topic's pass rate from its asked grades, with a prior per level (uniform until fitted); closed form, no random draws.
-- Beta binomial distribution of the topic's pool score over its unasked claims.
+- Dirichlet posterior over each reached topic's three grades (Not met, Partially met, Met) from its asked grades, with a prior per level (uniform until fitted).
+- The exact distribution of the topic's pool score over its unasked claims by convolution of the Dirichlet multinomial; no random draws. The Mastery Score stays the sample average (Larry's rule); this only feeds Accuracy.
 - Log lines: `estimate.update` (topics, time).
-- **Can show:** tests check the posterior and pool score distribution against hand calculations, and an update of 400 topics takes well under 1 s (T-18).
+- **Can show:** tests check the pool score distribution against brute force enumeration on small pools and against simulation with partial grades, and an update of 400 topics takes well under 1 s (T-18).
 
 ### R12. Headline report of the scores (Simple) · items SCORE-8, SCORE-9
 - Asked claims keep their grade; unasked claims in reached topics get no value; unreached topics show 0 with "not reached".
@@ -178,13 +184,15 @@ Each reached topic's estimate and its confidence, from the sample of its pool th
 
 ### R13. Accuracy Score (Medium) · items ACC-1, ACC-2
 - For each reached topic, P_t = probability that its pool score is within δ = 10 points of its sample score; the Accuracy Score is 100 × the weighted average of P_t over reached topics; 0.00 with no answers.
-- Exact calculation, so the audit can recompute it (AUDIT-2).
+- Exact calculation, so the audit can recompute it (AUDIT-2). Uses the priors, calibration version, δ and method named in a scoring snapshot, which is saved with every result.
 - **Can show:** `interviewer score` prints each P_t and the Accuracy Score; tests show it is 0 with no answers, above 0 after one answer, and P_t = 1 for a topic whose whole pool was asked.
 
 
 ## Milestone 4: Tier 0 harness
 
 This is the minimal M0 harness (HARNESS-0): a simulator with known truth that tests whether the estimator is unbiased for every kind of candidate and whether P is calibrated, before any interview is built. The question policies are written here as product code, so the typed interview reuses them (R41) rather than building them twice.
+
+**Milestone test:** one `interviewer harness run` produces the full report (bias, calibration, time estimate) and `planning/m0-results.md` states the harness exit.
 
 ### R15. Tier 0 simulator (Medium) · items EVAL-1, EVAL-5
 - Profiles that assign every claim a true outcome: core only; one branch deep, rest absent; details without core; uniform partial; misconception prone; evasive; random.
@@ -226,6 +234,7 @@ This is the minimal M0 harness (HARNESS-0): a simulator with known truth that te
 
 ### R21. Accuracy calibration (Medium) · item ACC-5
 - Monotone recalibration of P_t fitted on training runs; reliability reported on held out profiles and runs, before and after.
+- If accepted, saved as a versioned calibration table that the product Accuracy Score applies; older versions are kept so old interviews keep their scores.
 - **Can show:** the reliability plot after recalibration sits within 10 points of the diagonal in every band (T-3), or the report names the bands that miss.
 
 ### R22. Time estimate prototype (Medium) · items TIME-1 (partial), HARNESS-0 (part 3)
@@ -235,31 +244,43 @@ This is the minimal M0 harness (HARNESS-0): a simulator with known truth that te
 
 ### R23. Harness exit report (Simple) · item HARNESS-0 (part 4)
 - Runs the full harness and records the exit result in `planning/m0-results.md`: Mastery bias against M\* per profile type, calibration of P_t, and whether the method must be revised before M1.
+- If the exit fails, no Milestone 6 PR starts until the method is revised and the harness passes, or Larry decides otherwise.
 - **Can show:** `planning/m0-results.md` states pass or fail against the HARNESS-0 exit criteria, with the report attached.
 
 ## Milestone 5: Voice spike and M0 results
 
 The other M0 risk: whether a CPU only voice loop can be quick and easy to interrupt on Larry's laptop. The grader agreement study planned here was dropped by Larry on 2026-12-14 (SPIKE-3): the grader is checked through the audit and his testing at each milestone. The milestone ends with the M0 results recorded and Larry's decisions on the open issues.
 
+**Milestone test:** Larry speaks to the voice prototype and interrupts it, and `planning/m0-results.md` shows every M0 exit item, pass or fail.
+
 ### R24. Speech latency benchmark (Medium) · item SPIKE-2 (part 1)
 - `spikes/voice/bench.py` measures faster-whisper (`small.en` and `base.en`, int8) transcription latency and word error on Larry's recorded voice, and Kokoro time to first audio, with Claude Code and a browser running as load.
 - Picks the Whisper model size by measured latency and accuracy.
 - **Can show:** the benchmark table in `planning/m0-results.md`, with the chosen model size.
 
-### R25. Voice loop prototype with barge in (Medium) · item SPIKE-2 (part 2)
-- A throwaway browser page and local script: always on microphone with echo cancellation, Silero VAD, streaming STT, Kokoro speech, and barge in that stops playback and cancels the model stream.
-- Measures end of speech to first audio and interruption to silence; Larry rates it side by side with his Chakra experience.
-- **Can show:** Larry talks to the prototype, interrupts it, and the measured times and his rating go in `planning/m0-results.md` (early read on T-11 to T-14).
+### R25. Voice loop prototype (Medium) · item SPIKE-2 (part 2)
+- A throwaway browser page and local script: always on microphone with echo cancellation, Silero VAD, streaming STT and Kokoro speech, in a simple speak and answer loop.
+- Measures end of speech to first audio.
+- **Can show:** Larry talks to the prototype and hears it answer; the measured end of speech times go in `planning/m0-results.md` (early read on T-11, T-12).
+
+### R25a. Barge in prototype and rating (Medium) · item SPIKE-2 (part 3)
+- Added from Codex's review, 2026-12-14.
+- Adds barge in to the prototype: playback stops and the model stream is cancelled when Larry speaks.
+- Measures interruption to silence; Larry rates the loop side by side with his Chakra experience.
+- **Can show:** Larry interrupts the prototype, it stops, and the measured times and his rating go in `planning/m0-results.md` (early read on T-13, T-14).
 
 ### R27. M0 results and decisions (Simple) · items SPIKE-4, GATE-3
 - Completes `planning/m0-results.md` with every estimate the proposal marks *estimate*: model update time, time to results, end of speech latencies, subscription usage.
 - Records Gate 1 and Gate 2 outcomes and, if either failed, Larry's decision.
 - Open issues 1 to 5 were already decided by Larry on 2026-12-14 (decision row R27); this PR only confirms nothing measured in M0 contradicts them.
+- **M1 does not start** (no Milestone 6 PR) until every M0 exit item passes, or Larry decides what to do about each one that fails.
 - **Can show:** one page shows the M0 exit: both gates, latency, usage and the harness result, each pass or fail.
 
 ## Milestone 6: Content to topic tree
 
 M1 starts with content: ingest a repository or Markdown, then build the topic tree with claims and source pointers. This milestone is command line only, so the modeler can be judged on real content before any interview exists.
+
+**Milestone test:** `interviewer ingest` then `interviewer topics build` on this project's repository gives a `topics.json` that passes the shape checks, with pools of 5 to 15 claims and proposed level shares.
 
 ### R28. Content workspace and Markdown ingest (Simple) · items INGEST-1, INGEST-3
 - A content workspace per piece of content under the data folder, holding its normalized working form and a manifest.
@@ -274,18 +295,18 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 - **Can show:** `interviewer ingest repo.zip` produces `code_map.md` listing modules and key symbols with file and line.
 
 ### R30. Chunk summaries (Medium) · items TOPIC-5 (part 1), MODEL-9 (part 1)
-- Map step: summarize each chunk (file, directory, chapter) with the strong model, keeping source pointers.
+- Map step: summarize each chunk (file, directory, chapter) with the model configured for this role (MODEL-4), keeping source pointers.
 - The modeler's Agent SDK session gets read tools only (Read, Grep, Glob) inside the content workspace; content goes in clearly marked blocks.
 - Summaries cached by content hash.
 - Log lines: `topic.chunk.start`, `topic.chunk.end`.
 - **Can show:** `interviewer topics summarize <workspace>` writes one summary per chunk; a test with the fake model checks that no tool outside the workspace is allowed.
 
 ### R31. Topic tree build with claims (Medium) · items TOPIC-1, TOPIC-2, TOPIC-4, TOPIC-5 (part 2), MODEL-4 (part 1), MODEL-6
-- Reduce step: merge chunk summaries upward into the hierarchy with the strongest model, using the per kind topic definitions (code, documents and talks).
-- Structured output for the tree; every node gets 1 to 5 claims with a source pointer and a difficulty guess; the shape checks from R8 run on the result, with a retry on failure.
+- Reduce step: merge chunk summaries upward into the hierarchy with the configured topic modeler model, using the per kind topic definitions (code, documents and talks).
+- Structured output for the tree; every node gets a pool of 5 to 15 claims with a source pointer and a difficulty guess; the shape checks from R8 run on the result, with a retry on failure.
 - Built once per content and cached as `topics.json`.
 - Log lines: `topic.build.start`, `topic.build.end`, `topic.build.retry`.
-- **Can show:** `interviewer topics build <workspace>` on a 20k line repository writes `topics.json` within 10 minutes (T-16), and every claim's pointer opens the right lines.
+- **Can show:** `interviewer topics build <workspace>` on a 20k line repository writes `topics.json` within 10 minutes (T-16) that passes the R8 shape checks, the share of builds needing a retry is logged, and every claim's pointer opens the right lines.
 
 ### R32. Level share proposal (Simple) · item TOPIC-7
 - The modeler proposes level shares with the tree using the default rule (SCORE-2), stored in `topics.json`.
@@ -294,6 +315,8 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 ## Milestone 7: Browser app shell
 
 The browser app: a local server, the tree review screen and the chat window. After this milestone everything Larry does happens in one page on `localhost`.
+
+**Milestone test:** `interviewer serve` opens the app; Larry reviews and edits the tree built in Milestone 6, then chats with Claude.
 
 ### R33. Local server and WebSocket (Medium) · items PLAT-2, PLAT-3
 - FastAPI server bound to `localhost` only, single user, no sign in for anyone else.
@@ -320,6 +343,8 @@ The browser app: a local server, the tree review screen and the chat window. Aft
 ## Milestone 8: Typed interview
 
 The interview itself, typed: storage, the one call per turn interviewer, the controller and the live model steering the policies built in Milestone 4.
+
+**Milestone test:** Larry runs a typed interview on that tree from the browser; it descends only after good answers, stops by its rule, and the folder holds the transcript and policy log.
 
 ### R37. Interview storage (Medium) · item STORE-1 (part 1)
 - One folder per interview: `transcript.jsonl` (every turn with timestamps and interruptions), `policy.jsonl` (each move and why), the `topics.json` snapshot, and the run metadata (model names, versions, seed, prompts version).
@@ -355,10 +380,12 @@ The interview itself, typed: storage, the one call per turn interviewer, the con
 
 ## Milestone 9: Final grading and scoring gate
 
-After the interview: the strong model grades every answer with verbatim evidence, and the deterministic gate validates the grades and calculates the scores. The gate is split into reviewable pieces because it is the part every score depends on.
+After the interview: the configured grader model grades every answer with verbatim evidence, and the deterministic gate validates the grades and calculates the scores. The gate is split into reviewable pieces because it is the part every score depends on.
+
+**Milestone test:** after that interview, the grader and gate produce `scores.json` without manual steps once R53a lands; until then `interviewer grade` and `interviewer gate` produce it, and a forced bad record shows the provisional path.
 
 ### R42. Final grader (Medium) · items GRADE-1, GRADE-2, GRADE-3, GRADE-4, GRADE-5, STORE-1 (part 2)
-- Grades every answer against its targeted claims with the strong model, k = 3 runs: Met, Partially met, Not met, Not answered, each with a verbatim quote and character offsets; the faking it rule grades bluffing as Not met.
+- Grades every answer against its targeted claims with the configured grader model, k = 3 runs: Met, Partially met, Not met, Not answered, each with a verbatim quote and character offsets; the faking it rule grades bluffing as Not met.
 - Writes `scoring_inputs.jsonl`, one record per run per claim, and the scores the grader believes follow, for the cross check.
 - Log lines: `grade.start`, `grade.claim`, `grade.end`.
 - **Can show:** after a typed interview, `scoring_inputs.jsonl` holds three records per asked claim, each with a quote.
@@ -377,9 +404,9 @@ After the interview: the strong model grades every answer with verbatim evidence
 ### R45. Gate: combine, calculate and cross check (Medium) · items GATE-S5, GATE-S6, GATE-S7, GATE-S9 (part 1), STORE-1 (part 3)
 - Majority grade per claim with agreement rate; no majority is flagged for review and counted at the median.
 - Calculates topic scores, Mastery and Accuracy (exactly, no random draws); cross checks the grader's stated scores; the gate's numbers are always the ones reported.
-- Writes `scores.json` and records every calculation step.
+- Writes `scores.json` with the scoring snapshot (priors version, calibration version, δ, method) and records every calculation step.
 - Log lines: `gate.scores`, `gate.cross_check_diff`.
-- **Can show:** `interviewer gate <interview>` writes `scores.json`; running it twice gives identical output.
+- **Can show:** `interviewer gate <interview>` writes `scores.json`; running it twice gives identical output; tests cover the no answer and full pool endpoints.
 
 ### R46. No silent drops and automatic regrade (Medium) · items GATE-S8, GRADE-7
 - Failed records are listed with the reason; scores are marked **provisional** until they are fixed.
@@ -400,6 +427,8 @@ After the interview: the strong model grades every answer with verbatim evidence
 
 The audit makes every number checkable by hand in a spreadsheet. The automated spreadsheet check (T-5) is part of R49 and R50.
 
+**Milestone test:** Larry ends a typed interview and the results appear on their own: report, transcript and audit files, and the spreadsheet formulas reproduce both scores.
+
 ### R49. Mastery audit file (Medium) · items AUDIT-1, AUDIT-4 (part 1), GATE-S9 (part 2)
 - `audit_claims.csv`, one row per claim: asked, grade, question and answer turns and a concise reason (grader runs, turns and quote).
 - `audit_mastery.csv`, one row per topic: weight and its reason, pool size, asked, sum of grades, score (or 0 and "not reached") and its reason.
@@ -413,8 +442,8 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 - **Can show:** that formula in a spreadsheet gives the reported Accuracy.
 
 ### R51. Audit verify command (Medium) · item AUDIT-5
-- `interviewer audit verify <interview>` recomputes every topic score and each P_t from the stored inputs with the pinned library versions, and reports any difference.
-- **Can show:** `interviewer audit verify` on a finished interview reports "identical".
+- `interviewer audit verify <interview>` recomputes every topic score and each P_t from the stored inputs and the interview's scoring snapshot, with the pinned library versions, and reports any difference.
+- **Can show:** `interviewer audit verify` on a finished interview reports "identical", also after the priors are refit (a test refits, then replays an old interview).
 
 ### R52. Transcript page (Simple) · item STORE-3
 - `transcript.html` beside the CSV files: the full conversation with one numbered turn per question or answer, interruptions marked.
@@ -426,9 +455,18 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 - Log lines: `report.written`.
 - **Can show:** after a typed interview, the report opens in the browser within 3 minutes of the end (T-17).
 
+### R53a. End of interview pipeline (Medium) · items GRADE-7 (partial), GATE-S8 (partial), STORE-4 (partial)
+- Added from Codex's review, 2026-12-14.
+- When an interview ends, the app runs final grading, the gate, automatic regrade and the gate again, then writes the audit files, transcript and report, with no manual commands.
+- A failure at any step leaves the interview in a named state (for example "grading failed" or "scores provisional") that the browser shows, with a resume command.
+- Log lines: `pipeline.step`, `pipeline.done`, `pipeline.failed`.
+- **Can show:** Larry ends a typed interview and the results appear on their own; with a grader failure forced in a test, the browser shows the provisional state and resuming finishes it.
+
 ## Milestone 11: Tier 1 answers and M1 exit
 
 Realistic answers with known outcomes test the real grader and the whole scoring path, and the M1 exit is checked on a real typed interview.
+
+**Milestone test:** a Tier 1 run and the model role check complete on this project's repository, and `planning/m1-results.md` records the M1 exit.
 
 ### R54. Tier 1 controlled answerer (Medium) · item EVAL-2 (part 1)
 - An LLM answerer given the claim table answers each claim correctly, partly, with "I don't know" or a plausible misconception, per an assigned profile.
@@ -436,10 +474,21 @@ Realistic answers with known outcomes test the real grader and the whole scoring
 - Log lines: `tier1.answer`, `tier1.check_failed`.
 - **Can show:** a run on a small tree prints each generated answer with its assigned outcome and the check result.
 
-### R55. Tier 1 runs in the harness (Medium) · items EVAL-2 (part 2), EVAL-3 (Tier 1)
-- Every claim graded once by the real grader for a complete graded reference; full interviews run with the answerer as the candidate through the real interviewer, grader and gate.
-- M\* and M_true computed for Tier 1 runs; per profile metrics added to the harness report.
+### R55. Tier 1 complete graded reference (Medium) · item EVAL-2 (part 2)
+- Every claim in a tree is answered by the answerer and graded once by the real grader, giving the complete graded reference that M\* needs.
+- **Can show:** a reference file for a small tree, with every claim's assigned outcome and its real grade side by side.
+
+### R55a. Tier 1 interviews and metrics (Medium) · item EVAL-3 (Tier 1)
+- Added from Codex's review, 2026-12-14.
+- Full interviews with the answerer as the candidate through the real interviewer, grader and gate; M\* and M_true for each run; per profile metrics added to the harness report.
 - **Can show:** the harness report gains Tier 1 rows: bias and error per profile against T-2.
+
+### R55b. Model role check (Simple) · item MODEL-4 (partial)
+- Added from Codex's review, 2026-12-14.
+- Runs the Tier 1 reference with the configured grader and interviewer models and with the next stronger allowed model, on the same answers, and reports agreement with the known outcomes and the usage of each.
+- For the topic modeler, reports the shape check pass rate and retries per model on this project's repository.
+- A role moves up only when the cheaper model falls short; the result goes in `models.toml` with a dated note.
+- **Can show:** a table per role: model, agreement or pass rate, usage, and the model chosen.
 
 ### R56. M1 exit run (Simple)
 - Larry does a typed 30 minute interview on a repository; results recorded in `planning/m1-results.md`: both scores, exchanges in 30 minutes (T-15), time to results (T-17), and the Tier 1 results against the 7.1 targets or the gaps named.
@@ -448,6 +497,8 @@ Realistic answers with known outcomes test the real grader and the whole scoring
 ## Milestone 12: Voice interview
 
 Voice in the real app, built on the measurements from R24 and R25: speech in and out, turn detection, barge in, spoken controls and speculative questions, ending with the latency targets measured.
+
+**Milestone test:** Larry does a full spoken interview: transcription, natural voice, barge in, spoken controls and speculative questions together, followed by the latency report and the end to end usage recheck.
 
 ### R57. Streaming speech to text (Medium) · items VOICE-3, VOICE-8 (part 1), PLAT-1 (part 2)
 - faster-whisper in the size chosen in R24, int8 on CPU, transcribing short chunks while the person speaks, with the topic tree's key terms as the prompt; fallbacks as listed in VOICE-3.
@@ -496,15 +547,27 @@ Voice in the real app, built on the measurements from R24 and R25: speech in and
 - Larry's side by side rating against Chakra is recorded in `planning/m2-results.md`.
 - **Can show:** `planning/m2-results.md` shows T-11, T-12, T-13 and T-14, each pass or fail.
 
+### R65a. End to end usage recheck (Simple) · item GATE-2 (part 2)
+- Added from Codex's review, 2026-12-14.
+- Measures the plan usage of a real spoken interview from topic build to final results, including speculative questions, retries and k = 3 final grading, and compares it with R7.
+- **Can show:** `planning/gates.md` gains the end to end usage and says whether it still fits the plan within the caps (T-19).
+
 ## Milestone 13: More content formats
 
 The routine part of ingest: each format is normalized into Markdown or a timestamped transcript with anchors, and then goes through the topic modeler unchanged.
 
-### R66. PDF, Word, slides and HTML (Medium) · item INGEST-4 (part 1)
-- MarkItDown converts each to Markdown with page or slide anchors that source pointers can use.
-- **Can show:** ingesting a PDF, a Word file and a slide deck produces Markdown with anchors and a usable topic tree for each (T-20).
+**Milestone test:** one session ingests a PDF, a Word file, slides, an HTML file, a web site, an audio file and a video, and each produces a usable tree.
 
-### R67. Layout heavy PDFs (Simple) · item INGEST-4 (part 2)
+### R66. PDF and Word (Medium) · item INGEST-4 (part 1)
+- MarkItDown converts each to Markdown with page anchors that source pointers can use.
+- **Can show:** ingesting a PDF and a Word file produces Markdown with page anchors and a usable topic tree for each (T-20).
+
+### R66a. Slides and HTML files (Simple) · item INGEST-4 (part 2)
+- Added from Codex's review, 2026-12-14.
+- MarkItDown converts slide decks with slide anchors and saved HTML pages with heading anchors.
+- **Can show:** ingesting a slide deck and an HTML file produces anchored Markdown and a usable topic tree for each (T-20).
+
+### R67. Layout heavy PDFs (Simple) · item INGEST-4 (part 3)
 - Docling for PDFs where MarkItDown loses the layout (tables, columns), chosen automatically by a simple check or by a flag.
 - **Can show:** a two column PDF with tables converts with its tables intact, and its tree builds within 10 minutes for 100 pages (T-16).
 
@@ -516,40 +579,49 @@ The routine part of ingest: each format is normalized into Markdown or a timesta
 ### R69. Audio and video ingest (Medium) · item INGEST-6
 - `ffmpeg` (bundled through `imageio-ffmpeg` *(default)*) extracts the audio; the same Whisper model transcribes it into a timestamped transcript.
 - Source pointers are timestamps.
-- **Can show:** ingesting a recorded talk produces a timestamped transcript and a tree whose claims point at times in the talk (T-20).
+- **Can show:** ingesting an audio recording and, separately, a video produces a timestamped transcript and a tree whose claims point at times in each (T-20).
 
 ## Milestone 14: Comparisons
 
 The M4 comparisons on the harness: the remaining policy and Accuracy methods, then a report that confirms or replaces each default on evidence.
+
+**Milestone test:** `interviewer harness compare` followed by the report gives a recommendation for every default.
 
 ### R70. Pure breadth policy (Simple) · item FLOW-7
 - A selectable pure breadth policy for comparison.
 - **Can show:** a harness run with `--policy breadth` shows breadth first moves in the policy log.
 
 ### R71. 10 sample consistency baseline (Medium) · item ACC-6
-- The Goal's hypothesis as an Accuracy method: jackknife over rounds with finite population correction.
-- **Can show:** the harness reports this method's reliability beside the model based P.
+- The Goal's hypothesis as a per topic method: jackknife over each topic's asked claims with finite population correction for its pool size; topics with fewer than 2 asked claims are reported as "too few answers".
+- **Can show:** the harness reports this method's per topic reliability beside the Dirichlet based P_t.
 
 ### R72. Bootstrap Accuracy (Simple) · item ACC-7
-- Bootstrap over answers as a third Accuracy method.
-- **Can show:** the harness reports the bootstrap method's reliability beside the other two.
+- Bootstrap over each topic's asked answers as a third per topic method, with the same rule for fewer than 2 answers.
+- **Can show:** the harness reports the bootstrap method's per topic reliability beside the other two.
 
-### R73. Comparison runner and report (Medium) · item EVAL-7 (part 1)
-- Runs the comparisons with enough Tier 0 runs and 30+ Tier 1 runs per content: policy, Accuracy method, unasked claims (model estimate against zero) and level share settings.
-- Writes a comparison report with a recommendation per default.
+### R73. Comparison runner and configurations (Medium) · item EVAL-7 (part 1)
+- Runs the comparisons with Tier 0 runs and Tier 1 runs per content: policy, per topic Accuracy method and level share settings, each as a named configuration.
+- The proposal's "unasked claims: model estimate against zero" experiment is not run: Larry's scoring rule settled it, and the old model is not reintroduced.
+- **Can show:** `interviewer harness compare` runs every configuration and writes one results file per configuration.
+
+### R73a. Comparison report (Simple) · item EVAL-7 (part 2)
+- Added from Codex's review, 2026-12-14.
+- A report with per topic reliability for each Accuracy method, bias and error for each policy and level share setting, and a recommendation per default.
 - **Can show:** the comparison report, with each default marked confirmed or replaced and the evidence for it.
 
-### R74. Provisional grading effect (Medium) · item EVAL-7 (part 2)
+### R74. Provisional grading effect (Medium) · item EVAL-7 (part 3)
 - Measures how often the policy move on provisional grades differs from the move on final grades, and its effect on error and Accuracy against a run that waited for final grades.
 - **Can show:** the report shows the decision change rate and the Accuracy difference against T-4, and whether background grading (ASK-8) is needed.
 
 ### R75. Prior refit (Simple) · item SCORE-10 (part 2)
-- Refits the priors with Tier 1 and comparison runs; held out metrics before and after.
+- Refits the priors with Tier 1 and comparison runs as a new version; held out metrics before and after; finished interviews keep the version in their scoring snapshot.
 - **Can show:** the harness report shows the refit priors' bias and error beside the earlier ones.
 
 ## Milestone 15: Validation and release
 
 The M5 validation: Larry reviews interviews and overrides grades when he chooses, runs the fuller assessment, self tests and repeat tests, and gets a time estimate. The milestone ends with the quality targets measured and the terms re-checked before release.
+
+**Milestone test:** Larry reviews a finished interview, overrides a grade and sees the scores rerun, sees the time estimate before and during an interview, and `planning/m5-results.md` shows every target with the terms re-check.
 
 ### R76. Review page (Medium) · item REVIEW-1
 - The transcript with provisional and final grades, evidence quotes inline, interruptions and overrides.
@@ -569,8 +641,9 @@ The M5 validation: Larry reviews interviews and overrides grades when he chooses
 - **Can show:** the start screen shows the estimated time to reach the target Accuracy for the chosen content.
 
 ### R82. Fuller assessment mode (Medium) · item EVAL-8
-- A long untimed session that asks every claim, or a large stratified sample, for near full coverage; compared with a normal 30 minute interview on the same content and person.
-- **Can show:** the comparison of the two scores against T-7.
+- A long untimed session that reaches every topic, overriding the normal descent, breakdown and stop rules, and asks a large share of each pool.
+- Compared with a normal 30 minute interview on the same content and person, topic by topic for the topics both reached.
+- **Can show:** a per topic comparison of the two sessions against T-7 (within ±10 points for each topic reached in both).
 
 ### R83. Self tests and repeat tests (Simple) · items EVAL-9, EVAL-10
 - Tags interviews as known, studied or unseen content, and as repeats; a summary checks the order and the repeat difference.
@@ -608,7 +681,7 @@ The items in `features.md` section 16 (not planned for now) are out of scope and
 
 **Code reuse.** The topic tree model, the scoring code, the estimator and the question policies are written once as product code in Milestones 2 to 4 and tested there by the harness; the interview reuses them (R41). This meets HARNESS-0, which wants them proven before M1, without building them twice.
 
-**Milestone testing** (Larry, 2026-12-14). At the end of each milestone Larry tests the app on his laptop. The **Can show** lines of the milestone's PRs are his test list, and he checks the scoring through the audit files (transcript, evidence quotes and spreadsheet formulas). Nothing in the app depends on Larry grading answers.
+**Milestone testing** (Larry, 2026-12-14). At the end of each milestone Larry tests the app on his laptop. Each milestone's **Milestone test** exercises its PRs together, and the **Can show** lines of its PRs are the detailed test list. The 20 minute review limit is checked when each PR is written, not only by its size label; a PR that grows past it is split with lettered ids before it is opened. Larry checks the scoring through the audit files (transcript, evidence quotes and spreadsheet formulas). Nothing in the app depends on Larry grading answers.
 
 **Numbering rules.**
 
