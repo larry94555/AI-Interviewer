@@ -95,11 +95,12 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** `interviewer --version` prints the version; `scripts\check.bat` passes on the laptop.
 - **Built:** package `interviewer` under `src/` with `pyproject.toml` (setuptools), a `--version` command (also `python -m interviewer`), pinned `pytest`, `pytest-cov`, `ruff` and `mypy` in `requirements.txt`, `scripts\check.bat` (tests with an 80% coverage floor, lint, format check, strict type check; prints `CHECK PASSED` or `CHECK FAILED`), a `manual` test marker that the check leaves out, and Windows setup steps for both shells in the README. No runtime dependencies yet. As planned.
 
-### R3. Configuration and logging (Simple)
+### R3. Configuration and logging (Simple) · Done in [PR #8](https://github.com/larry94555/ai-interviewer/pull/8)
 - Settings from a `interviewer.toml` file with environment overrides, validated at start; `interviewer config show` prints the effective settings.
 - Structured JSON logging to a rotating file under the data folder, plus readable console output.
 - Log lines: `app.start`, `config.loaded`.
 - **Can show:** `interviewer config show` prints the settings; the log file holds `app.start` with the version.
+- **Built:** `interviewer.toml` in the current folder (or the file `INTERVIEWER_CONFIG` names) with `INTERVIEWER_*` overrides, for three settings so far: `data_dir` (default `~/ai-interviewer-data`), `console_log_level` (`WARNING`) and `file_log_level` (`INFO`). A wrong value or an unknown name stops the app with the reason. `interviewer config show` also prints where each value came from. The log is `logs/interviewer.log` in the data folder, 5 MB with 5 old files kept. Standard library only. As planned, but it came out Medium rather than Simple because of the validation messages and their tests.
 
 ### R4. ModelClient interface and fake (Simple) · item MODEL-2
 - `ModelClient` interface: streamed text, structured output, sessions, interrupt.
