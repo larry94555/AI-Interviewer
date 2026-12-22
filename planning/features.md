@@ -31,7 +31,7 @@ All features start as **Planned** unless marked Conditional.
 
 | ID | Feature | M | Ref | Status |
 |---|---|---|---|---|
-| PLAT-1 | Runs locally on Larry's Windows 11 laptop (i7-1360P, 15.7 GB RAM, no GPU). Every speech model is a CPU build. | M1 | 3.2, 4.3 | Planned |
+| PLAT-1 | Runs locally on Larry's Windows 11 laptop (i7-1360P, 15.7 GB RAM, no GPU). Every speech model is a CPU build. | M1 | 3.2, 4.3 | In progress: project skeleton installs with `pip` into a `venv` on Windows (R2) |
 | PLAT-2 | Local server: Python 3.12, FastAPI, WebSocket carrying text, audio and interrupt events. | M1 | 4, 4.3 | Planned |
 | PLAT-3 | Single user only. Not hosted, not shared with others, no "log in with Claude" for other people. | M1 | 3.1, 7.4 | Planned |
 | MODEL-1 | **Claude Agent SDK (Python)** signed in with Larry's own plan, **subscription only**. No API key path in the design. | M1 | 3.1 | Planned |
@@ -277,6 +277,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-14 | R2: PLAT-1 In progress. The project skeleton (Python 3.12 package, `interviewer --version`, `scripts\check.bat`) is built. |
 | 2026-12-14 | R1: GATE-1 and GATE-3 In progress. Gate 1 reading recorded in `planning/gates.md` (passed, with conditions); GATE-3 failure path recorded there. |
 | 2026-12-14 | Second alignment from Codex's review: SCORE-10 and ACC-1 use the three parameter Dirichlet; AUDIT-2 records the three grade counts, three prior parameters, raw and calibrated P_t and the scoring snapshot. |
 | 2026-12-14 | Alignment from Codex's review of PR 4: TOPIC-1 uses the configured model; SCORE-6 and SCORE-7 model the three grades with a Dirichlet so partial grades are predicted correctly; ACC-5 applies an accepted recalibration as a versioned table; STORE-1 snapshots the priors, calibration, δ and method per interview; ACC-6 and ACC-7 are per topic with a rule for tiny samples; EVAL-7 drops the superseded unasked claims experiment; EVAL-8 reaches every topic; GATE-2 is re-measured end to end before release. |
