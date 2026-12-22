@@ -30,7 +30,27 @@ With the virtual environment active, in either shell:
 
 ```
 interviewer --version
+interviewer config show
 ```
+
+## Settings
+
+Every setting has a default, so no settings file is needed. To change one, create `interviewer.toml` in the folder you run `interviewer` from (git ignores it), or set the environment variable, which wins over the file. `interviewer config show` prints the settings in effect and where each came from. A wrong value or a misspelled name stops the app with the reason.
+
+| In `interviewer.toml` | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `data_dir` | `INTERVIEWER_DATA_DIR` | `~/ai-interviewer-data` | Folder for everything the app saves. A full path, or one starting with `~` (your user folder). |
+| `console_log_level` | `INTERVIEWER_CONSOLE_LOG_LEVEL` | `WARNING` | Least serious log lines shown on the console: `DEBUG`, `INFO`, `WARNING` or `ERROR`. |
+| `file_log_level` | `INTERVIEWER_FILE_LOG_LEVEL` | `INFO` | The same, for the log file. |
+
+Example (single quotes, so the backslashes in Windows paths are kept):
+
+```toml
+data_dir = 'D:\interviewer-data'
+console_log_level = 'INFO'
+```
+
+To use a settings file somewhere else, set `INTERVIEWER_CONFIG` to its path. The log is `logs\interviewer.log` in the data folder, one JSON object per line; it rolls over at 5 MB and keeps the last 5 files.
 
 ## Checks
 

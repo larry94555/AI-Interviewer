@@ -1,0 +1,66 @@
+"""Logging: JSON lines in a rotating file, and readable lines on the console (stderr)."""
+
+import json
+import logging
+from datetime import UTC, datetime
+from logging.handlers import RotatingFileHandler
+
+from interviewer.config import ConfigError, Settings
+
+MAX_FILE_BYTES = 5_000_000
+OLD_FILES_KEPT = 5
+
+_logger = logging.getLogger("interviewer")
+
+
+def log_event(level: int, event: str, **fields: object) -> None:
+    """Log a named event such as ``app.start``. Never pass secrets or personal content."""
+    _logger.log(level, event, extra={"fields": fields})
+
+
+def setup_logging(settings: Settings) -> None:
+    """Send events to the log file and the console, replacing any earlier setup."""
+    close_logging()
+    try:
+        settings.log_file.parent.mkdir(parents=True, exist_ok=True)
+        file_handler = RotatingFileHandler(
+            settings.log_file,
+            maxBytes=MAX_FILE_BYTES,
+            backupCount=OLD_FILES_KEPT,
+            encoding="utf-8",
+        )
+    except OSError as error:
+        raise ConfigError(
+            f"cannot write the log file {settings.log_file} (check data_dir): {error.strerror}"
+        ) from error
+    file_handler.setLevel(settings.file_log_level)
+    file_handler.setFormatter(_JsonFormatter())
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(settings.console_log_level)
+    console_handler.setFormatter(_ConsoleFormatter("%(asctime)s %(levelname)s %(message)s"))
+    _logger.setLevel(logging.DEBUG)  # each handler applies its own level
+    _logger.addHandler(file_handler)
+    _logger.addHandler(console_handler)
+
+
+def close_logging() -> None:
+    for handler in list(_logger.handlers):
+        _logger.removeHandler(handler)
+        handler.close()
+
+
+class _JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        entry = {
+            "time": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
+            "level": record.levelname,
+            "event": record.getMessage(),
+            **getattr(record, "fields", {}),
+        }
+        return json.dumps(entry, ensure_ascii=False, default=str)
+
+
+class _ConsoleFormatter(logging.Formatter):
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        fields: dict[str, object] = getattr(record, "fields", {})
+        return " ".join([super().formatMessage(record), *(f"{k}={v}" for k, v in fields.items())])
