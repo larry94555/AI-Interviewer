@@ -1,5 +1,7 @@
+import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -34,3 +36,40 @@ def test_python_dash_m_runs_the_cli() -> None:
         check=True,
     )
     assert result.stdout.strip() == f"interviewer {__version__}"
+
+
+def test_config_show_prints_settings_and_logs_the_start(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INTERVIEWER_CONSOLE_LOG_LEVEL", "INFO")
+    assert main(["config", "show"]) == 0
+    output = capsys.readouterr()
+    log_file = tmp_path / "ai-interviewer-data" / "logs" / "interviewer.log"
+    assert "Settings file: none found\n" in output.out
+    assert f"Log file: {log_file}" in output.out
+    assert f"data_dir = {tmp_path / 'ai-interviewer-data'}  (default)" in output.out
+    assert "console_log_level = INFO  (INTERVIEWER_CONSOLE_LOG_LEVEL)" in output.out
+    assert f"INFO app.start version={__version__}" in output.err
+
+    start, loaded = [json.loads(line) for line in log_file.read_text("utf-8").splitlines()]
+    assert (start["event"], start["version"]) == ("app.start", __version__)
+    assert (loaded["event"], loaded["file_log_level"]) == ("config.loaded", "INFO")
+
+
+def test_bad_setting_stops_the_app(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INTERVIEWER_FILE_LOG_LEVEL", "LOUD")
+    assert main(["config", "show"]) == 2
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "configuration error: file_log_level (from INTERVIEWER_FILE_LOG_LEVEL)" in output.err
+
+
+def test_unusable_data_folder_stops_the_app(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a_file").touch()
+    monkeypatch.setenv("INTERVIEWER_DATA_DIR", str(tmp_path / "a_file"))
+    assert main(["config", "show"]) == 2
+    assert "cannot write the log file" in capsys.readouterr().err
