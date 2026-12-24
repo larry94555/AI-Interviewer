@@ -51,9 +51,13 @@ def test_config_show_prints_settings_and_logs_the_start(
     assert "console_log_level = INFO  (INTERVIEWER_CONSOLE_LOG_LEVEL)" in output.out
     assert f"INFO app.start version={__version__}" in output.err
 
-    start, loaded = [json.loads(line) for line in log_file.read_text("utf-8").splitlines()]
+    start, loaded, models = [json.loads(line) for line in log_file.read_text("utf-8").splitlines()]
     assert (start["event"], start["version"]) == ("app.start", __version__)
     assert (loaded["event"], loaded["file_log_level"]) == ("config.loaded", "INFO")
+    assert (models["event"], models["models"]["grader"]) == (
+        "model.config.loaded",
+        "claude-sonnet-5-5",
+    )
 
 
 def test_bad_setting_stops_the_app(
@@ -73,3 +77,35 @@ def test_unusable_data_folder_stops_the_app(
     monkeypatch.setenv("INTERVIEWER_DATA_DIR", str(tmp_path / "a_file"))
     assert main(["config", "show"]) == 2
     assert "cannot write the log file" in capsys.readouterr().err
+
+
+def test_config_models_prints_each_roles_model(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    (folder / "interviewer.toml").touch()
+    (folder / "models.toml").write_text("[models]\ngrader = 'claude-opus-5-5'\n", "utf-8")
+    monkeypatch.setenv("INTERVIEWER_CONFIG", str(folder / "interviewer.toml"))
+    assert main(["config", "models"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"Models file: {folder / 'models.toml'}",
+        "interviewer = claude-haiku-5-5  (default)",
+        "chunk_summarizer = claude-haiku-5-5  (default)",
+        "tier1_answerer = claude-haiku-5-5  (default)",
+        "topic_modeler = claude-sonnet-5-5  (default)",
+        f"grader = claude-opus-5-5  ({folder / 'models.toml'} line 2)",
+    ]
+
+
+def test_fable_stops_every_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "models.toml").write_text("[models]\ngrader = 'claude-fable-5-2'\n", "utf-8")
+    for command in ("show", "models"):
+        assert main(["config", command]) == 2
+        output = capsys.readouterr()
+        assert output.out == ""
+        assert "models.toml line 2) may not use the model 'claude-fable-5-2'" in output.err
+    log_file = tmp_path / "ai-interviewer-data" / "logs" / "interviewer.log"
+    refused = json.loads(log_file.read_text("utf-8").splitlines()[-1])
+    assert (refused["event"], refused["role"]) == ("model.gate.refused", "grader")
+    assert refused["model"] == "claude-fable-5-2"

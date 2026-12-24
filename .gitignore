@@ -10,3 +10,4 @@ dist/
 htmlcov/
 # Personal settings
 interviewer.toml
+models.toml

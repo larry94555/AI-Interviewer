@@ -66,7 +66,8 @@ def load_config() -> LoadedConfig:
         name: (default, "default") for name, (default, _) in _SETTINGS.items()
     }
     if config_file:
-        for name, value in _read_toml(config_file).items():
+        hint = " Put Windows paths in single quotes."
+        for name, value in read_toml(config_file, hint).items():
             _check_known(name, name, str(config_file))
             raw[name] = (value, str(config_file))
     for variable, value in os.environ.items():
@@ -96,7 +97,7 @@ def _find_config_file() -> Path | None:
     return path if path.exists() else None
 
 
-def _read_toml(path: Path) -> dict[str, Any]:
+def read_toml(path: Path, hint: str = "") -> dict[str, Any]:
     try:
         # utf-8-sig: Windows PowerShell 5.1 writes a byte order mark, which tomllib refuses.
         return tomllib.loads(path.read_text(encoding="utf-8-sig"))
@@ -105,9 +106,7 @@ def _read_toml(path: Path) -> dict[str, Any]:
     except UnicodeDecodeError as error:
         raise ConfigError(f"{path} is not saved as UTF-8 text") from error
     except tomllib.TOMLDecodeError as error:
-        raise ConfigError(
-            f"{path} is not valid TOML: {error}. Put Windows paths in single quotes."
-        ) from error
+        raise ConfigError(f"{path} is not valid TOML: {error}.{hint}") from error
 
 
 def _check_known(name: str, shown_as: str, where: str) -> None:
