@@ -67,5 +67,6 @@ def _show_config(config: LoadedConfig) -> None:
 
 def _show_models(config: ModelConfig) -> None:
     print(f"Models file: {config.models_file or 'none found'}")
+    print(f"Allowed models: {', '.join(config.allowed)}")
     for role in config.models:
         print(f"{role} = {config.model_for(role)}  ({config.sources[role]})")

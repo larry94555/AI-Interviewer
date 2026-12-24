@@ -72,7 +72,16 @@ Example:
 grader = "claude-opus-5-5"
 ```
 
-Only `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5` are allowed. With any other model in the file, the app refuses to start and names the line.
+Only allowed models can be used. By default these are `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-sonnet-5-6`, `claude-opus-5-5` and `claude-opus-5-6`. To change the list, set `allowed_models` above the `[models]` line. It replaces the default list, so name every model you want, with its full name:
+
+```toml
+allowed_models = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-6"]
+
+[models]
+grader = "claude-opus-5-6"
+```
+
+If a role's model is not on the list, or the list holds a Fable model, the app refuses to start and names the line.
 
 ## Checks
 

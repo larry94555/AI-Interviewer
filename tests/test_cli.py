@@ -90,6 +90,8 @@ def test_config_models_prints_each_roles_model(
     assert main(["config", "models"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"Models file: {folder / 'models.toml'}",
+        "Allowed models: claude-haiku-5-5, claude-sonnet-5-5, claude-sonnet-5-6, "
+        "claude-opus-5-5, claude-opus-5-6",
         "interviewer = claude-haiku-5-5  (default)",
         "chunk_summarizer = claude-haiku-5-5  (default)",
         "tier1_answerer = claude-haiku-5-5  (default)",
