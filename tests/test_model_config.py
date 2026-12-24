@@ -14,11 +14,11 @@ def test_defaults_without_a_file(tmp_path: Path) -> None:
 
 
 def test_file_changes_only_the_roles_it_names(tmp_path: Path) -> None:
-    text = "# grader = 'claude-fable-5-2'\n[models]\n\"grader\" = 'claude-opus-5-5'\n"
+    text = "# grader = 'claude-fable-5-2'\n[models]\n\"grader\" = 'claude-opus-5-6'\n"
     # With a byte order mark, as Windows PowerShell 5.1 saves it.
     (tmp_path / "models.toml").write_text(text, encoding="utf-8-sig")
     config = load_model_config(tmp_path)
-    assert config.model_for("grader") == "claude-opus-5-5"
+    assert config.model_for("grader") == "claude-opus-5-6"
     assert config.sources["grader"] == f"{tmp_path / 'models.toml'} line 3"
     assert config.model_for("interviewer") == DEFAULT_MODELS["interviewer"]
     assert config.sources["interviewer"] == "default"
@@ -43,7 +43,7 @@ def test_any_other_model_is_refused_with_its_line(tmp_path: Path, model: str) ->
 
 
 def test_allowed_models_in_the_file_replace_the_default_list(tmp_path: Path) -> None:
-    names = "'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-7'"
+    names = "'claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-7'"
     text = f"allowed_models = [{names}]\n[models]\ngrader = '%s'\n"
     file = tmp_path / "models.toml"
     file.write_text(text % "claude-opus-5-7", encoding="utf-8")
@@ -70,9 +70,9 @@ def test_the_gate_checks_again_when_a_model_is_used() -> None:
 @pytest.mark.parametrize(
     ("content", "message"),
     [
-        ("[models]\ngradr = 'claude-opus-5-5'", "unknown role gradr in .*Known roles: interviewer"),
-        ("grader = 'claude-opus-5-5'", r"unknown entry grader in .*under \[models\]"),
-        ("models = 'claude-opus-5-5'", r"must be a \[models\] table"),
+        ("[models]\ngradr = 'claude-opus-5-6'", "unknown role gradr in .*Known roles: interviewer"),
+        ("grader = 'claude-opus-5-6'", r"unknown entry grader in .*under \[models\]"),
+        ("models = 'claude-opus-5-6'", r"must be a \[models\] table"),
         ("allowed_models = ['claude-Fable-6']", "line 1.* may not hold .*never Fable"),
         ("allowed_models = ['opus']", "line 1.* must be a list of full model names"),
         ("allowed_models = []", "must be a list of full model names"),
@@ -80,7 +80,7 @@ def test_the_gate_checks_again_when_a_model_is_used() -> None:
         ("[models]\nallowed_models = ['claude-opus-5-6']", r"must be above the \[models\] line"),
         ("[models]\ngrader = 5", "grader .*line 2.* must be a model name in quotes"),
         ("models = {grader = 'claude-fable-5-2'}", r"grader \(from .*models.toml\) may not use"),
-        ("[models]\ngrader = claude-opus-5-5", "models.toml is not valid TOML: .*line 2"),
+        ("[models]\ngrader = claude-opus-5-6", "models.toml is not valid TOML: .*line 2"),
     ],
 )
 def test_bad_file_is_refused_with_the_reason(tmp_path: Path, content: str, message: str) -> None:

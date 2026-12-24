@@ -66,6 +66,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R2 | **Decided** 2026-12-14 (Larry): the standard `pip` and `venv`. Rejected: `uv`, an extra tool with no real gain here. |
 | R4a | **Decided** 2026-12-14 (Larry): a model configuration file sets each role's model, always the simplest and cheapest model that does the job; never Fable, enforced by a model gate (MODEL-4, MODEL-10, MODEL-11). Its limit of Opus 5.5 is replaced by the next row. |
 | R4a | **Decided** 2026-12-24 (Larry): the allowed models are configurable, and the default limit is Opus 5.6 (MODEL-11). Rejected: a fixed limit of Opus 5.5, because Opus 5.6 is available. |
+| R4a | **Decided** 2026-12-24 (Larry): use the latest Sonnet and Opus: the topic tree and final grading default to Sonnet 5.6, and where Opus is used it is Opus 5.6 (MODEL-4). Rejected: staying on Sonnet 5.5, which is older at the same API list price. |
 | R4b | **Decided** 2026-12-14 (Larry): an optional cap on Claude calls per model, per run and per day, so a run cannot use up the plan (MODEL-12). |
 | R5 | **Decided** 2026-12-14 (Larry): automated tests never use the subscription. When Larry runs the app on his laptop, any check may use it: Gate 2, Tier 1 runs and the comparisons, within the caps. |
 | R7 | **Decided** 2026-12-14 (Larry): no content is fixed in the plan. Every command that needs content, including Gate 2 (R7) and the comparisons (R73), takes it as an argument and Larry picks it when he runs the program. Checks during development use this project's own repository. |
@@ -111,7 +112,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 
 ### R4a. Model configuration file and model gate (Medium) · items MODEL-10, MODEL-11, MODEL-4 (partial) · Done in [PR #10](https://github.com/larry94555/ai-interviewer/pull/10)
 - Added by Larry, 2026-12-14.
-- `models.toml`: the model for each role, with the cheapest model that should do each job as the default (Haiku 5.5 for interviewer turns, provisional grades, chunk summaries and the Tier 1 answerer; Sonnet 5.5 for the topic tree and final grading).
+- `models.toml`: the model for each role, with the cheapest model that should do each job as the default (Haiku 5.5 for interviewer turns, provisional grades, chunk summaries and the Tier 1 answerer; Sonnet 5.6 for the topic tree and final grading (Larry, 2026-12-24; was Sonnet 5.5)).
 - Every `ModelClient` call goes through a gate that allows only the models on the allowed list; a configuration giving a role any other model, or naming Fable, is refused at start with the reason. The list is `allowed_models` in `models.toml`; by default it goes up to Opus 5.6 (Larry, 2026-12-24; was fixed at Opus 5.5).
 - Log lines: `model.config.loaded`, `model.gate.refused`.
 - **Can show:** `interviewer config models` prints each role's model; putting Fable in the file makes the app refuse to start and name the line.

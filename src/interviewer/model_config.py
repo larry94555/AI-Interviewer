@@ -12,10 +12,10 @@ from interviewer.logs import log_event
 MODELS_FILE_NAME = "models.toml"
 
 HAIKU = "claude-haiku-5-5"
-SONNET = "claude-sonnet-5-5"
+SONNET = "claude-sonnet-5-6"
 
 # Used when models.toml has no allowed_models. Larry's limit (2026-12-24): up to Opus 5.6.
-DEFAULT_ALLOWED = (HAIKU, SONNET, "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5-6")
+DEFAULT_ALLOWED = (HAIKU, "claude-sonnet-5-5", SONNET, "claude-opus-5-5", "claude-opus-5-6")
 
 # Every role, with the cheapest model that should do its job.
 DEFAULT_MODELS = {

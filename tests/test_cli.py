@@ -56,7 +56,7 @@ def test_config_show_prints_settings_and_logs_the_start(
     assert (loaded["event"], loaded["file_log_level"]) == ("config.loaded", "INFO")
     assert (models["event"], models["models"]["grader"]) == (
         "model.config.loaded",
-        "claude-sonnet-5-5",
+        "claude-sonnet-5-6",
     )
 
 
@@ -85,7 +85,7 @@ def test_config_models_prints_each_roles_model(
     folder = tmp_path / "elsewhere"
     folder.mkdir()
     (folder / "interviewer.toml").touch()
-    (folder / "models.toml").write_text("[models]\ngrader = 'claude-opus-5-5'\n", "utf-8")
+    (folder / "models.toml").write_text("[models]\ngrader = 'claude-opus-5-6'\n", "utf-8")
     monkeypatch.setenv("INTERVIEWER_CONFIG", str(folder / "interviewer.toml"))
     assert main(["config", "models"]) == 0
     assert capsys.readouterr().out.splitlines() == [
@@ -95,8 +95,8 @@ def test_config_models_prints_each_roles_model(
         "interviewer = claude-haiku-5-5  (default)",
         "chunk_summarizer = claude-haiku-5-5  (default)",
         "tier1_answerer = claude-haiku-5-5  (default)",
-        "topic_modeler = claude-sonnet-5-5  (default)",
-        f"grader = claude-opus-5-5  ({folder / 'models.toml'} line 2)",
+        "topic_modeler = claude-sonnet-5-6  (default)",
+        f"grader = claude-opus-5-6  ({folder / 'models.toml'} line 2)",
     ]
 
 

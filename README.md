@@ -62,20 +62,20 @@ Each job (role) uses the cheapest Claude model that should do it. To change one,
 | `interviewer` | `claude-haiku-5-5` | Asks the questions and gives the provisional grades |
 | `chunk_summarizer` | `claude-haiku-5-5` | Summarizes pieces of large content |
 | `tier1_answerer` | `claude-haiku-5-5` | Plays the candidate in test interviews |
-| `topic_modeler` | `claude-sonnet-5-5` | Builds the topic tree |
-| `grader` | `claude-sonnet-5-5` | Final grading |
+| `topic_modeler` | `claude-sonnet-5-6` | Builds the topic tree |
+| `grader` | `claude-sonnet-5-6` | Final grading |
 
 Example:
 
 ```toml
 [models]
-grader = "claude-opus-5-5"
+grader = "claude-opus-5-6"
 ```
 
 Only allowed models can be used. By default these are `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-sonnet-5-6`, `claude-opus-5-5` and `claude-opus-5-6`. To change the list, set `allowed_models` above the `[models]` line. It replaces the default list, so name every model you want, with its full name:
 
 ```toml
-allowed_models = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-6"]
+allowed_models = ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]
 
 [models]
 grader = "claude-opus-5-6"
