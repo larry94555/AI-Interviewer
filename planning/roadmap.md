@@ -102,7 +102,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** `interviewer config show` prints the settings; the log file holds `app.start` with the version.
 - **Built:** `interviewer.toml` in the current folder (or the file `INTERVIEWER_CONFIG` names) with `INTERVIEWER_*` overrides, for three settings so far: `data_dir` (default `~/ai-interviewer-data`), `console_log_level` (`WARNING`) and `file_log_level` (`INFO`). A wrong value or an unknown name stops the app with the reason. `interviewer config show` also prints where each value came from. The log is `logs/interviewer.log` in the data folder, 5 MB with 5 old files kept. Standard library only. As planned, except that it was planned Simple and came out Medium because of the validation messages and their tests.
 
-### R4. ModelClient interface and fake (Simple) · item MODEL-2
+### R4. ModelClient interface and fake (Simple) · item MODEL-2 · Done in [PR #9](https://github.com/larry94555/ai-interviewer/pull/9)
 - `ModelClient` interface: streamed text, structured output, sessions, interrupt.
 - `FakeModelClient` with scripted streams for tests.
 - **Can show:** tests drive a scripted streamed reply and a scripted interrupt through the fake.
