@@ -59,6 +59,30 @@ def test_a_default_that_is_no_longer_allowed_is_refused(tmp_path: Path) -> None:
         load_model_config(tmp_path)
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "claude-opus-latest",
+        "claude-opus",
+        "claude-",
+        "claude-opus-5-6\\nwrong",
+        "claude-opus-5-6\\n",
+    ],
+)
+def test_names_without_a_fixed_version_cannot_be_allowed(tmp_path: Path, name: str) -> None:
+    text = f'allowed_models = ["{name}"]\n[models]\ngrader = "{name}"\n'
+    (tmp_path / "models.toml").write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError, match="line 1.* must be a list of full model names"):
+        load_model_config(tmp_path)
+
+
+def test_the_gate_refuses_fable_even_when_the_list_holds_it() -> None:
+    fable = "claude-fable-5-2"
+    config = ModelConfig({"grader": fable}, {"grader": "a test"}, (fable,), None)
+    with pytest.raises(ConfigError, match="Fable can never"):
+        config.model_for("grader")
+
+
 def test_the_gate_checks_again_when_a_model_is_used() -> None:
     config = ModelConfig(
         {"grader": "claude-fable-5-2"}, {"grader": "a test"}, DEFAULT_ALLOWED, None
@@ -73,7 +97,7 @@ def test_the_gate_checks_again_when_a_model_is_used() -> None:
         ("[models]\ngradr = 'claude-opus-5-6'", "unknown role gradr in .*Known roles: interviewer"),
         ("grader = 'claude-opus-5-6'", r"unknown entry grader in .*under \[models\]"),
         ("models = 'claude-opus-5-6'", r"must be a \[models\] table"),
-        ("allowed_models = ['claude-Fable-6']", "line 1.* may not hold .*never Fable"),
+        ("allowed_models = ['claude-fable-6']", "line 1.* may not hold .*never Fable"),
         ("allowed_models = ['opus']", "line 1.* must be a list of full model names"),
         ("allowed_models = []", "must be a list of full model names"),
         ("allowed_models = 'claude-opus-5-6'", "must be a list of full model names"),

@@ -17,6 +17,10 @@ SONNET = "claude-sonnet-5-6"
 # Used when models.toml has no allowed_models. Larry's limit (2026-12-24): up to Opus 5.6.
 DEFAULT_ALLOWED = (HAIKU, "claude-sonnet-5-5", SONNET, "claude-opus-5-5", "claude-opus-5-6")
 
+# A family and a version, such as claude-opus-5-6. A name without a version, such as "opus" or
+# "claude-opus-latest", can come to mean a stronger model than the one that was allowed.
+_VERSIONED_NAME = re.compile(r"claude-[a-z]+(-[0-9]+)+")
+
 # Every role, with the cheapest model that should do its job.
 DEFAULT_MODELS = {
     "interviewer": HAIKU,  # asks the questions and gives the provisional grades, in one call
@@ -25,6 +29,11 @@ DEFAULT_MODELS = {
     "topic_modeler": SONNET,
     "grader": SONNET,  # final grading
 }
+
+
+def _is_fable(model: str) -> bool:
+    """Larry's rule (2026-12-14): never Fable, whatever the allowed list says."""
+    return "fable" in model.lower()
 
 
 @dataclass(frozen=True)
@@ -37,7 +46,7 @@ class ModelConfig:
     def model_for(self, role: str) -> str:
         """The gate: the only way to get a model to call. Refuses one that is not allowed."""
         model = self.models[role]
-        if model not in self.allowed:
+        if model not in self.allowed or _is_fable(model):
             source = self.sources[role]
             log_event(logging.ERROR, "model.gate.refused", role=role, model=model, source=source)
             raise ConfigError(
@@ -77,18 +86,17 @@ def load_model_config(folder: Path) -> ModelConfig:
 
 def _check_allowed(path: Path, names: object) -> tuple[str, ...]:
     source = _source(path, "allowed_models")
-    # Full names only: what a short name such as "opus" means can change to a stronger model.
     if (
         not isinstance(names, list)
         or not names
-        or not all(isinstance(name, str) and name.startswith("claude-") for name in names)
+        or not all(isinstance(name, str) and _VERSIONED_NAME.fullmatch(name) for name in names)
     ):
         raise ConfigError(
-            f"allowed_models (from {source}) must be a list of full model names, "
+            f"allowed_models (from {source}) must be a list of full model names with a version, "
             f'such as ["{HAIKU}", "{SONNET}"]'
         )
     for name in names:
-        if "fable" in name.lower():
+        if _is_fable(name):
             log_event(logging.ERROR, "model.gate.refused", model=name, source=source)
             raise ConfigError(f"allowed_models (from {source}) may not hold {name!r}: never Fable")
     return tuple(names)

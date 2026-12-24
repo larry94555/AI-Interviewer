@@ -72,7 +72,7 @@ Example:
 grader = "claude-opus-5-6"
 ```
 
-Only allowed models can be used. By default these are `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-sonnet-5-6`, `claude-opus-5-5` and `claude-opus-5-6`. To change the list, set `allowed_models` above the `[models]` line. It replaces the default list, so name every model you want, with its full name:
+Only allowed models can be used. By default these are `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-sonnet-5-6`, `claude-opus-5-5` and `claude-opus-5-6`. To change the list, set `allowed_models` above the `[models]` line. It replaces the default list, so name every model you want, with its full name and version (`claude-opus-latest` is refused):
 
 ```toml
 allowed_models = ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]
