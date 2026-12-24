@@ -45,7 +45,7 @@ def test_config_show_prints_settings_and_logs_the_start(
     assert main(["config", "show"]) == 0
     output = capsys.readouterr()
     log_file = tmp_path / "ai-interviewer-data" / "logs" / "interviewer.log"
-    assert "Settings file: none found, using defaults" in output.out
+    assert "Settings file: none found\n" in output.out
     assert f"Log file: {log_file}" in output.out
     assert f"data_dir = {tmp_path / 'ai-interviewer-data'}  (default)" in output.out
     assert "console_log_level = INFO  (INTERVIEWER_CONSOLE_LOG_LEVEL)" in output.out

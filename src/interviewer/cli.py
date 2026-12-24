@@ -51,7 +51,7 @@ def _start() -> LoadedConfig:
 
 
 def _show_config(config: LoadedConfig) -> None:
-    print(f"Settings file: {config.config_file or 'none found, using defaults'}")
+    print(f"Settings file: {config.config_file or 'none found'}")
     print(f"Log file: {config.settings.log_file}")
     for name, value in asdict(config.settings).items():
         print(f"{name} = {value}  ({config.sources[name]})")

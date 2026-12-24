@@ -25,7 +25,7 @@ def test_environment_overrides_file_overrides_default(
     assert config.settings.data_dir == tmp_path / "mine"
     assert config.settings.console_log_level == "DEBUG"
     assert config.sources == {
-        "data_dir": "interviewer.toml",
+        "data_dir": str(tmp_path / "interviewer.toml"),
         "console_log_level": "INTERVIEWER_CONSOLE_LOG_LEVEL",
         "file_log_level": "default",
     }
@@ -39,7 +39,12 @@ def test_interviewer_config_names_another_file(
     with pytest.raises(ConfigError, match="cannot read .*other.toml"):
         load_config()
     other.write_text("file_log_level = 'DEBUG'", encoding="utf-8")
-    assert load_config().settings.file_log_level == "DEBUG"
+    config = load_config()
+    assert config.settings.file_log_level == "DEBUG"
+    assert config.sources["file_log_level"] == str(other)
+    other.write_text("file_log_level = 'LOUD'", encoding="utf-8")
+    with pytest.raises(ConfigError, match=r"file_log_level \(from .*other.toml\)"):
+        load_config()
 
 
 @pytest.mark.parametrize(
@@ -48,6 +53,8 @@ def test_interviewer_config_names_another_file(
         (b"data_dri = 'x'", "unknown setting data_dri in .*interviewer.toml"),
         (b"data_dir = 'relative/folder'", "data_dir .* must be a full folder path"),
         (b"data_dir = 5", "data_dir .* must be a full folder path"),
+        (b'data_dir = "/tmp/bad\\u0000path"', "data_dir .* must be a full folder path"),
+        (b'data_dir = "C:/bad\\u0000path"', "data_dir .* must be a full folder path"),
         (b"file_log_level = 'LOUD'", "file_log_level .* must be one of DEBUG, .* not 'LOUD'"),
         (b'data_dir = "C:\\Users\\me"', "not valid TOML: .*line 1.*single quotes"),
         ("data_dir = '/x'".encode("utf-16"), "not saved as UTF-8"),

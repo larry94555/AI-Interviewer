@@ -36,7 +36,8 @@ class LoadedConfig:
 
 
 def _folder(value: object) -> Path:
-    if isinstance(value, str):
+    # Windows and Linux both refuse a NUL character in a path, but only once it is used.
+    if isinstance(value, str) and "\0" not in value:
         path = Path(os.path.expanduser(value))
         if path.is_absolute():
             return path
@@ -67,7 +68,7 @@ def load_config() -> LoadedConfig:
     if config_file:
         for name, value in _read_toml(config_file).items():
             _check_known(name, name, str(config_file))
-            raw[name] = (value, CONFIG_FILE_NAME)
+            raw[name] = (value, str(config_file))
     for variable, value in os.environ.items():
         if variable.startswith(ENV_PREFIX) and variable != CONFIG_FILE_ENV:
             name = variable.removeprefix(ENV_PREFIX).lower()
