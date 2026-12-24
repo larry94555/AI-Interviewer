@@ -56,6 +56,31 @@ def test_interrupt_ends_the_stream_early_and_the_session_carries_on() -> None:
     asyncio.run(run(FakeModelClient({"interviewer": [["one ", "two ", "three"], ["four"]]})))
 
 
+def test_interrupt_after_the_last_text_still_counts() -> None:
+    async def run(client: ModelClient) -> None:
+        async with client.open_session("interviewer", "Ask questions.") as session:
+            stream = session.send("Begin")
+            assert await anext(stream) == "one"
+            await session.interrupt()
+            assert await anext(stream) == Reply("one", interrupted=True)
+            await session.interrupt()  # the Reply ended the call, so this one is idle
+            assert await read(session, "Go on") == ["two", Reply("two")]
+
+    asyncio.run(run(FakeModelClient({"interviewer": [["one"], ["two"]]})))
+
+
+@pytest.mark.parametrize("answer", [["one"], ["one", "two"]])
+def test_a_running_stream_stops_when_its_session_closes(answer: list[str]) -> None:
+    async def run(client: ModelClient) -> None:
+        async with client.open_session("interviewer", "Ask questions.") as session:
+            stream = session.send("Begin")
+            assert await anext(stream) == "one"
+        with pytest.raises(AssertionError, match="closed"):
+            await anext(stream)
+
+    asyncio.run(run(FakeModelClient({"interviewer": [answer]})))
+
+
 def test_interrupt_from_another_task_leaves_no_structured_output() -> None:
     async def run(client: ModelClient) -> None:
         async with client.open_session("grader", "Grade.", SCHEMA) as session:

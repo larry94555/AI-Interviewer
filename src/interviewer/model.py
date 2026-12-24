@@ -12,7 +12,7 @@ class Reply:
 
     text: str = ""  # everything that was streamed
     data: dict[str, Any] | None = None  # the structured output, when the session has a schema
-    interrupted: bool = False  # cut short by ``interrupt``: text is partial and data is None
+    interrupted: bool = False  # stopped by ``interrupt``: text may be partial, data is None
 
 
 class ModelSession(Protocol):
@@ -21,13 +21,18 @@ class ModelSession(Protocol):
     def send(self, prompt: str) -> AsyncIterator[str | Reply]:
         """Stream the answer: pieces of text as they arrive, then one ``Reply``.
 
-        A session with a schema streams no text, only the ``Reply``. Read each stream to its
-        end, also after an interrupt, before sending the next prompt.
+        A session with a schema streams no text, only the ``Reply``. The ``Reply`` ends the
+        call: read up to it, also after an interrupt, before sending the next prompt. Closing
+        the session ends a running call without one; reading its stream further is an error.
         """
         ...
 
     async def interrupt(self) -> None:
-        """Stop the running answer; its stream then ends early. Does nothing when idle."""
+        """Stop the running answer. Does nothing when idle.
+
+        A call runs until its ``Reply`` is read. An interrupt before that always counts, even
+        when all the text had already arrived: the ``Reply`` then has ``interrupted`` set.
+        """
         ...
 
 

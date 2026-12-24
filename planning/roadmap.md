@@ -106,7 +106,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - `ModelClient` interface: streamed text, structured output, sessions, interrupt.
 - `FakeModelClient` with scripted streams for tests.
 - **Can show:** tests drive a scripted streamed reply and a scripted interrupt through the fake.
-- **Built:** `src/interviewer/model.py` with the `ModelClient` and `ModelSession` interfaces and `Reply`. A session is opened for a role; each prompt streams pieces of text and ends with one `Reply` (full text, structured data, interrupted or not); `interrupt` ends the running stream early and the session carries on. `FakeModelClient` is in `tests/fake_model.py`, with one script per role. As planned, with one detail settled: the JSON schema belongs to the session and not to each prompt, because the Agent SDK fixes it when a session starts. The interface is asynchronous, like the SDK.
+- **Built:** `src/interviewer/model.py` with the `ModelClient` and `ModelSession` interfaces and `Reply`. A session is opened for a role; each prompt streams pieces of text and ends with one `Reply` (full text, structured data, interrupted or not); `interrupt` ends the running stream early and the session carries on; closing the session ends a running stream too. `FakeModelClient` is in `tests/fake_model.py`, with one script per role. As planned, with one detail settled: the JSON schema belongs to the session and not to each prompt, because the Agent SDK fixes it when a session starts. The interface is asynchronous, like the SDK.
 
 ### R4a. Model configuration file and model gate (Simple) · items MODEL-10, MODEL-11, MODEL-4 (partial)
 - Added by Larry, 2026-12-14.

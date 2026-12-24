@@ -52,19 +52,23 @@ class FakeModelSession:
             f"{self._role}: script a dict for a session with a schema, a list of text without"
         )
         self._running, self._interrupted = True, False
-        reply = Reply()
-        for piece in [answer] if isinstance(answer, dict) else answer:
-            await asyncio.sleep(0)  # let other tasks run, as waiting for Claude would
+        text = ""
+        for piece in answer if isinstance(answer, list) else []:
+            await self._wait()
             if self._interrupted:
-                reply = Reply(text=reply.text, interrupted=True)
                 break
-            if isinstance(piece, dict):
-                reply = Reply(data=piece)
-            else:
-                reply = Reply(text=reply.text + piece)
-                yield piece
+            text += piece
+            yield piece
+        await self._wait()
         self._running = False
-        yield reply
+        if self._interrupted:
+            yield Reply(text, interrupted=True)
+        else:
+            yield Reply(text, data=answer if isinstance(answer, dict) else None)
+
+    async def _wait(self) -> None:
+        await asyncio.sleep(0)  # let other tasks run, as waiting for Claude would
+        assert not self.closed, "the session is closed"
 
     async def interrupt(self) -> None:
         self._interrupted = self._running
