@@ -35,7 +35,7 @@ All features start as **Planned** unless marked Conditional.
 | PLAT-2 | Local server: Python 3.12, FastAPI, WebSocket carrying text, audio and interrupt events. | M1 | 4, 4.3 | Planned |
 | PLAT-3 | Single user only. Not hosted, not shared with others, no "log in with Claude" for other people. | M1 | 3.1, 7.4 | Planned |
 | MODEL-1 | **Claude Agent SDK (Python)** signed in with Larry's own plan, **subscription only**. No API key path in the design. | M1 | 3.1 | Planned |
-| MODEL-2 | `ModelClient` interface, so every Claude call goes through one place (the model gate and caps) and tests can use a fake. No API key implementation is planned (Larry, 2026-12-14). | M1 | 3.1 | Changed (Larry, 2026-12-14) |
+| MODEL-2 | `ModelClient` interface, so every Claude call goes through one place (the model gate and caps) and tests can use a fake. No API key implementation is planned (Larry, 2026-12-14). | M1 | 3.1 | In progress (R4: interface and test fake; the gate and caps follow in R4a and R4b). Changed (Larry, 2026-12-14) |
 | MODEL-3 | The app never reads, stores or passes on Claude.ai credentials; sign in happens through Claude Code's own flow. | M1 | 3.1 | Planned |
 | MODEL-4 | Model roles through the Agent SDK `model` option, set in the model configuration file (MODEL-10). **Each role uses the simplest and cheapest model that does its job** (Larry, 2026-12-14): starting defaults are Haiku 5.5 for interviewer turns, provisional grades, chunk summaries and the Tier 1 answerer, and Sonnet 5.5 for the topic tree and final grading. A role moves up to a stronger model only when a check shows the cheaper one is not good enough (Tier 1 known answers, EVAL-2, or Larry's milestone testing), and **never above Opus 5.5**. | M1 | 4.3 | Changed: cheapest model per role, Opus 5.5 at most |
 | MODEL-5 | Streaming with `include_partial_messages=True`, feeding TTS as text arrives. | M1 | 4.3 | Planned |
@@ -277,6 +277,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | R4: MODEL-2 In progress. The `ModelClient` interface and the test fake are built; the gate and caps follow in R4a and R4b. |
 | 2026-12-14 | R2: PLAT-1 In progress. The project skeleton (Python 3.12 package, `interviewer --version`, `scripts\check.bat`) is built. |
 | 2026-12-14 | R1: GATE-1 and GATE-3 In progress. Gate 1 reading recorded in `planning/gates.md` (passed, with conditions); GATE-3 failure path recorded there. |
 | 2026-12-14 | Second alignment from Codex's review: SCORE-10 and ACC-1 use the three parameter Dirichlet; AUDIT-2 records the three grade counts, three prior parameters, raw and calibrated P_t and the scoring snapshot. |
