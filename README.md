@@ -83,6 +83,21 @@ grader = "claude-opus-5-6"
 
 If a role's model is not on the list, or the list holds a Fable model, the app refuses to start and names the line.
 
+### Usage caps
+
+Caps stop a run before it uses up your plan. They are optional, and none are set by default. A cap is a number of Claude calls (prompts sent) per run (one start of the app) or per day (midnight to midnight, all runs together), for one model or for `all` models together. Set any of them in `models.toml`:
+
+```toml
+[caps.run]
+all = 200
+
+[caps.day]
+all = 500
+claude-opus-5-6 = 50
+```
+
+When a cap is reached, the app stops before the next call and says which cap it was and how to go on. Every call is counted, with or without caps, in `model_calls.db` in the data folder. A call that fails or is interrupted counts too. `interviewer config models` prints the caps and today's calls.
+
 ## Checks
 
 With the virtual environment active, run every check (tests with coverage, lint, format check and type check):

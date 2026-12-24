@@ -27,6 +27,10 @@ class Settings:
     def log_file(self) -> Path:
         return self.data_dir / "logs" / "interviewer.log"
 
+    @property
+    def calls_file(self) -> Path:
+        return self.data_dir / "model_calls.db"
+
 
 @dataclass(frozen=True)
 class LoadedConfig:

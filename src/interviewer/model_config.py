@@ -1,4 +1,4 @@
-"""Which Claude model each role uses, and the gate that every use of a model goes through."""
+"""``models.toml``: the model of each role, the gate every use of a model goes through, the caps."""
 
 import logging
 import re
@@ -30,10 +30,26 @@ DEFAULT_MODELS = {
     "grader": SONNET,  # final grading
 }
 
+CAP_PERIODS = ("run", "day")
+ALL_MODELS = "all"  # in place of a model name: a cap on the calls to every model together
+
 
 def _is_fable(model: str) -> bool:
     """Larry's rule (2026-12-14): never Fable, whatever the allowed list says."""
     return "fable" in model.lower()
+
+
+@dataclass(frozen=True)
+class Cap:
+    """The most Claude calls allowed in a run or a day."""
+
+    period: str  # one of CAP_PERIODS
+    model: str  # a model name, or ALL_MODELS
+    limit: int
+
+    def __str__(self) -> str:
+        models = "all models together" if self.model == ALL_MODELS else self.model
+        return f"the cap of {self.limit} per {self.period} for {models}"
 
 
 @dataclass(frozen=True)
@@ -42,6 +58,7 @@ class ModelConfig:
     sources: dict[str, str]  # role -> where its model came from
     allowed: tuple[str, ...]
     models_file: Path | None
+    caps: tuple[Cap, ...] = ()
 
     def model_for(self, role: str) -> str:
         """The gate: the only way to get a model to call. Refuses one that is not allowed."""
@@ -64,14 +81,16 @@ def load_model_config(folder: Path) -> ModelConfig:
     models = dict(DEFAULT_MODELS)
     sources = dict.fromkeys(models, "default")
     allowed: tuple[str, ...] = DEFAULT_ALLOWED
+    caps: tuple[Cap, ...] = ()
     if models_file:
         data = read_toml(models_file)
         if "allowed_models" in data:
             allowed = _check_allowed(models_file, data.pop("allowed_models"))
+        caps = _check_caps(models_file, data.pop("caps", {}), allowed)
         for role, model in _check_roles(models_file, data).items():
             models[role] = model
             sources[role] = _source(models_file, role)
-    config = ModelConfig(models, sources, allowed, models_file)
+    config = ModelConfig(models, sources, allowed, models_file, caps)
     for role in models:
         config.model_for(role)
     log_event(
@@ -80,6 +99,7 @@ def load_model_config(folder: Path) -> ModelConfig:
         models_file=models_file,
         models=models,
         allowed=allowed,
+        caps=[str(cap) for cap in caps],
     )
     return config
 
@@ -100,6 +120,31 @@ def _check_allowed(path: Path, names: object) -> tuple[str, ...]:
             log_event(logging.ERROR, "model.gate.refused", model=name, source=source)
             raise ConfigError(f"allowed_models (from {source}) may not hold {name!r}: never Fable")
     return tuple(names)
+
+
+def _check_caps(path: Path, periods: object, allowed: tuple[str, ...]) -> tuple[Cap, ...]:
+    if not isinstance(periods, dict):
+        raise ConfigError(f"caps in {path} must be the tables [caps.run] and [caps.day]")
+    caps = []
+    for period, limits in periods.items():
+        if period not in CAP_PERIODS or not isinstance(limits, dict):
+            raise ConfigError(
+                f"wrong entry {period} under caps in {path}. Put caps under [caps.run] or "
+                f"[caps.day], such as {ALL_MODELS} = 100"
+            )
+        for model, limit in limits.items():
+            if model != ALL_MODELS and model not in allowed:
+                raise ConfigError(
+                    f"unknown name {model} under [caps.{period}] in {path}. Use {ALL_MODELS} or "
+                    f"an allowed model: {', '.join(allowed)}"
+                )
+            # type and not isinstance: True and False are ints too.
+            if type(limit) is not int or limit < 0:
+                raise ConfigError(
+                    f"{model} under [caps.{period}] in {path} must be a whole number, 0 or more"
+                )
+            caps.append(Cap(period, model, limit))
+    return tuple(caps)
 
 
 def _check_roles(path: Path, data: dict[str, Any]) -> dict[str, str]:

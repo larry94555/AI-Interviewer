@@ -104,6 +104,13 @@ def test_the_gate_checks_again_when_a_model_is_used() -> None:
         ("[models]\nallowed_models = ['claude-opus-5-6']", r"must be above the \[models\] line"),
         ("[models]\ngrader = 5", "grader .*line 2.* must be a model name in quotes"),
         ("models = {grader = 'claude-fable-5-2'}", r"grader \(from .*models.toml\) may not use"),
+        ("caps = 3", r"must be the tables \[caps.run\] and \[caps.day\]"),
+        ("[caps]\nrun = 3", r"wrong entry run under caps .*under \[caps.run\]"),
+        ("[caps.week]\nall = 3", "wrong entry week under caps"),
+        ("[caps.day]\nclaude-opus-5-7 = 3", r"unknown name claude-opus-5-7 under \[caps.day\]"),
+        ("[caps.run]\nall = -1", r"all under \[caps.run\] .* must be a whole number"),
+        ("[caps.run]\nall = true", "must be a whole number"),
+        ("[caps.run]\nall = '3'", "must be a whole number"),
         ("[models]\ngrader = claude-opus-5-6", "models.toml is not valid TOML: .*line 2"),
     ],
 )

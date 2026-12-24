@@ -4,9 +4,13 @@ import sys
 from pathlib import Path
 
 import pytest
+from fake_model import FakeModelClient
 
 from interviewer import __version__
 from interviewer.cli import main
+from interviewer.config import load_config
+from interviewer.model_config import load_model_config
+from interviewer.usage import CappedModelClient
 
 
 def test_version_prints_version_and_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
@@ -97,6 +101,28 @@ def test_config_models_prints_each_roles_model(
         "tier1_answerer = claude-haiku-5-5  (default)",
         "topic_modeler = claude-sonnet-5-6  (default)",
         f"grader = claude-opus-5-6  ({folder / 'models.toml'} line 2)",
+        "Usage caps: none",
+        "Claude calls today: 0",
+    ]
+
+
+def test_config_models_prints_the_caps_and_todays_calls(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    caps = "[caps.run]\nclaude-opus-5-6 = 0\n[caps.day]\nall = 500\n"
+    (tmp_path / "models.toml").write_text(caps, "utf-8")
+    assert main(["config", "models"]) == 0
+    calls_file = load_config().settings.calls_file
+    client = CappedModelClient(FakeModelClient({}), load_model_config(tmp_path), calls_file)
+    client.count_call("claude-haiku-5-5")
+    capsys.readouterr()
+    assert main(["config", "models"]) == 0
+    assert capsys.readouterr().out.splitlines()[-5:] == [
+        "Usage caps: 2",
+        "  the cap of 0 per run for claude-opus-5-6",
+        "  the cap of 500 per day for all models together",
+        "Claude calls today: 1",
+        "  claude-haiku-5-5: 1",
     ]
 
 

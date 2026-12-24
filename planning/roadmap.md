@@ -10,7 +10,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 
 | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
 |---|---|---|---|---|---|---|
-| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 55.6% | 5 of 9 | 10.0% |
+| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 66.7% | 6 of 9 | 10.0% |
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 0% | 0 of 3 | 3.3% |
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 0% | 0 of 3 | 3.3% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.0% |
@@ -25,9 +25,9 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.6% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.8% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.9% |
-| | **Total** | | **90** | **5.6%** | **5 of 90** | **100%** |
+| | **Total** | | **90** | **6.7%** | **6 of 90** | **100%** |
 
-Sizes: 29 Simple, 61 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
+Sizes: 28 Simple, 62 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
 ## How sizes were judged
 
@@ -118,7 +118,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** `interviewer config models` prints each role's model; putting Fable in the file makes the app refuse to start and name the line.
 - **Built:** `src/interviewer/model_config.py` reads an optional `models.toml` (beside `interviewer.toml`, or in the current folder; git ignored) over defaults in the code, and `ModelConfig.model_for(role)` is the gate: it returns only models on the allowed list, by exact name (by default Haiku 5.5, Sonnet 5.5 and 5.6, Opus 5.5 and 5.6). Every role goes through it at start, and again each time a model is asked for. As planned, except that there are five roles (`interviewer`, `chunk_summarizer`, `tier1_answerer`, `topic_modeler`, `grader`): interviewer turns and provisional grades share one, because ASK-1 makes them a single call. Planned Simple; it came out Medium once the allowed list became configurable. The first real Claude call goes through the gate in R5.
 
-### R4b. Usage cap (Simple) · item MODEL-12
+### R4b. Usage cap (Medium) · item MODEL-12
 - Added by Larry, 2026-12-14.
 - Optional caps on Claude calls per model, per run and per day, set in `models.toml`; counts kept in a small file under the data folder.
 - When a cap is reached the app stops before the next call, saves its state and tells Larry how to raise the cap or resume.
@@ -127,7 +127,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 
 ### R5. Agent SDK client with streaming (Medium) · items MODEL-1, MODEL-3, MODEL-5, SPIKE-1 (part 1)
 - `AgentSdkClient` implementing `ModelClient` with the Claude Agent SDK, signed in through Claude Code's own flow; no API key path; never reads or stores credentials.
-- Streaming with `include_partial_messages=True`; the model for each call comes from the role's entry in `models.toml` through the model gate (R4a).
+- Streaming with `include_partial_messages=True`; the model for each call comes from the role's entry in `models.toml` through the model gate (R4a), and every call goes through `CappedModelClient` (R4b); at a cap the command prints its message and stops.
 - `interviewer ask "<prompt>"` streams a reply to the console.
 - Log lines: `model.call.start`, `model.call.first_token`, `model.call.end` (with usage the SDK reports).
 - **Can show:** `interviewer ask "Explain a hash map in one sentence"` streams the reply on Larry's plan, and the log shows the time to first token.
