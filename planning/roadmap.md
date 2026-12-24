@@ -10,7 +10,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 
 | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
 |---|---|---|---|---|---|---|
-| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 44.4% | 4 of 9 | 10.0% |
+| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 55.6% | 5 of 9 | 10.0% |
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 0% | 0 of 3 | 3.3% |
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 0% | 0 of 3 | 3.3% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.0% |
@@ -25,9 +25,9 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.6% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.8% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.9% |
-| | **Total** | | **90** | **4.4%** | **4 of 90** | **100%** |
+| | **Total** | | **90** | **5.6%** | **5 of 90** | **100%** |
 
-Sizes: 30 Simple, 60 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
+Sizes: 29 Simple, 61 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
 ## How sizes were judged
 
@@ -46,7 +46,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 
 **Stack.** Windows 11 on Larry's laptop (i7-1360P, 15.7 GB RAM, no GPU). Python 3.12 backend with FastAPI and a WebSocket; a small TypeScript page served by the backend; the Claude Agent SDK (Python) signed in with Larry's own plan, subscription only. Speech models are CPU builds (faster-whisper, Silero VAD, Kokoro on ONNX).
 
-**When the subscription is used** (Larry, 2026-12-14). Automated tests never use it. When Larry runs the app on his laptop, any check may use it: Gate 2, Tier 1 runs and the comparisons. Every call goes through the model gate and the usage caps (R4a, R4b), using the cheapest model that does the job and never anything above Opus 5.5 or Fable.
+**When the subscription is used** (Larry, 2026-12-14). Automated tests never use it. When Larry runs the app on his laptop, any check may use it: Gate 2, Tier 1 runs and the comparisons. Every call goes through the model gate and the usage caps (R4a, R4b), using the cheapest model that does the job and only models on the allowed list (up to Opus 5.6 by default, never Fable).
 
 **Testing without paid services or special hardware.**
 
@@ -64,7 +64,9 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R1 | **Decided** 2026-12-14 (Larry): never an API key. If Gate 2 fails, usage is shrunk first (cheaper models, fewer grader runs, tighter caps); if that is not enough, or Gate 1 fails, Larry chooses to stop or to change his plan (GATE-3). |
 | R2 | **Decided** 2026-12-14 (Larry): everything runs on Larry's laptop, tests included. GitHub is for version control only, with no CI. Rejected: CI on GitHub. |
 | R2 | **Decided** 2026-12-14 (Larry): the standard `pip` and `venv`. Rejected: `uv`, an extra tool with no real gain here. |
-| R4a | **Decided** 2026-12-14 (Larry): a model configuration file sets each role's model, always the simplest and cheapest model that does the job; nothing above Opus 5.5 and never Fable, enforced by a model gate (MODEL-4, MODEL-10, MODEL-11). |
+| R4a | **Decided** 2026-12-14 (Larry): a model configuration file sets each role's model, always the simplest and cheapest model that does the job; never Fable, enforced by a model gate (MODEL-4, MODEL-10, MODEL-11). Its limit of Opus 5.5 is replaced by the next row. |
+| R4a | **Decided** 2026-12-24 (Larry): the allowed models are configurable, and the default limit is Opus 5.6 (MODEL-11). Rejected: a fixed limit of Opus 5.5, because Opus 5.6 is available. |
+| R4a | **Decided** 2026-12-24 (Larry): use the latest Sonnet and Opus: the topic tree and final grading default to Sonnet 5.6, and where Opus is used it is Opus 5.6 (MODEL-4). Rejected: staying on Sonnet 5.5, which is older at the same API list price. |
 | R4b | **Decided** 2026-12-14 (Larry): an optional cap on Claude calls per model, per run and per day, so a run cannot use up the plan (MODEL-12). |
 | R5 | **Decided** 2026-12-14 (Larry): automated tests never use the subscription. When Larry runs the app on his laptop, any check may use it: Gate 2, Tier 1 runs and the comparisons, within the caps. |
 | R7 | **Decided** 2026-12-14 (Larry): no content is fixed in the plan. Every command that needs content, including Gate 2 (R7) and the comparisons (R73), takes it as an argument and Larry picks it when he runs the program. Checks during development use this project's own repository. |
@@ -108,12 +110,13 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** tests drive a scripted streamed reply and a scripted interrupt through the fake.
 - **Built:** `src/interviewer/model.py` with the `ModelClient` and `ModelSession` interfaces and `Reply`. A session is opened for a role; each prompt streams pieces of text and ends with one `Reply` (full text, structured data, interrupted or not); `interrupt` ends the running stream early and the session carries on; closing the session ends a running stream too. `FakeModelClient` is in `tests/fake_model.py`, with one script per role. As planned, with one detail settled: the JSON schema belongs to the session and not to each prompt, because the Agent SDK fixes it when a session starts. The interface is asynchronous, like the SDK.
 
-### R4a. Model configuration file and model gate (Simple) · items MODEL-10, MODEL-11, MODEL-4 (partial)
+### R4a. Model configuration file and model gate (Medium) · items MODEL-10, MODEL-11, MODEL-4 (partial) · Done in [PR #10](https://github.com/larry94555/ai-interviewer/pull/10)
 - Added by Larry, 2026-12-14.
-- `models.toml`: the model for each role, with the cheapest model that should do each job as the default (Haiku 5.5 for interviewer turns, provisional grades, chunk summaries and the Tier 1 answerer; Sonnet 5.5 for the topic tree and final grading).
-- Every `ModelClient` call goes through a gate that allows only Haiku 5.5, Sonnet 5.5 and Opus 5.5; a configuration naming anything stronger, or Fable, is refused at start with the reason.
+- `models.toml`: the model for each role, with the cheapest model that should do each job as the default (Haiku 5.5 for interviewer turns, provisional grades, chunk summaries and the Tier 1 answerer; Sonnet 5.6 for the topic tree and final grading (Larry, 2026-12-24; was Sonnet 5.5)).
+- Every `ModelClient` call goes through a gate that allows only the models on the allowed list; a configuration giving a role any other model, or naming Fable, is refused at start with the reason. The list is `allowed_models` in `models.toml`; by default it goes up to Opus 5.6 (Larry, 2026-12-24; was fixed at Opus 5.5).
 - Log lines: `model.config.loaded`, `model.gate.refused`.
 - **Can show:** `interviewer config models` prints each role's model; putting Fable in the file makes the app refuse to start and name the line.
+- **Built:** `src/interviewer/model_config.py` reads an optional `models.toml` (beside `interviewer.toml`, or in the current folder; git ignored) over defaults in the code, and `ModelConfig.model_for(role)` is the gate: it returns only models on the allowed list, by exact name (by default Haiku 5.5, Sonnet 5.5 and 5.6, Opus 5.5 and 5.6). Every role goes through it at start, and again each time a model is asked for. As planned, except that there are five roles (`interviewer`, `chunk_summarizer`, `tier1_answerer`, `topic_modeler`, `grader`): interviewer turns and provisional grades share one, because ASK-1 makes them a single call. Planned Simple; it came out Medium once the allowed list became configurable. The first real Claude call goes through the gate in R5.
 
 ### R4b. Usage cap (Simple) · item MODEL-12
 - Added by Larry, 2026-12-14.
@@ -491,7 +494,7 @@ Realistic answers with known outcomes test the real grader and the whole scoring
 - Added from Codex's review, 2026-12-14.
 - Runs the Tier 1 reference with the configured grader and interviewer models and with the next stronger allowed model, on the same answers, and reports agreement with the known outcomes and the usage of each.
 - For the topic modeler, reports the shape check pass rate and retries per model on this project's repository.
-- A role moves up only when the cheaper model falls short; the result goes in `models.toml` with a dated note.
+- A role moves up only when the cheaper model falls short; the result becomes the role's built-in default, with a dated note.
 - **Can show:** a table per role: model, agreement or pass rate, usage, and the model chosen.
 
 ### R56. M1 exit run (Simple)

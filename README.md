@@ -31,6 +31,7 @@ With the virtual environment active, in either shell:
 ```
 interviewer --version
 interviewer config show
+interviewer config models
 ```
 
 ## Settings
@@ -51,6 +52,36 @@ console_log_level = 'INFO'
 ```
 
 To use a settings file somewhere else, set `INTERVIEWER_CONFIG` to its path. The log is `logs\interviewer.log` in the data folder, one JSON object per line; it rolls over at 5 MB and keeps the last 5 files.
+
+## Models
+
+Each job (role) uses the cheapest Claude model that should do it. To change one, create `models.toml` beside `interviewer.toml`, or in the folder you run `interviewer` from if you have no settings file (git ignores it), and list only the roles you want to change. `interviewer config models` prints the model of every role and where it came from.
+
+| Role | Default | Job |
+|---|---|---|
+| `interviewer` | `claude-haiku-5-5` | Asks the questions and gives the provisional grades |
+| `chunk_summarizer` | `claude-haiku-5-5` | Summarizes pieces of large content |
+| `tier1_answerer` | `claude-haiku-5-5` | Plays the candidate in test interviews |
+| `topic_modeler` | `claude-sonnet-5-6` | Builds the topic tree |
+| `grader` | `claude-sonnet-5-6` | Final grading |
+
+Example:
+
+```toml
+[models]
+grader = "claude-opus-5-6"
+```
+
+Only allowed models can be used. By default these are `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-sonnet-5-6`, `claude-opus-5-5` and `claude-opus-5-6`. To change the list, set `allowed_models` above the `[models]` line. It replaces the default list, so name every model you want, with its full name and version (`claude-opus-latest` is refused):
+
+```toml
+allowed_models = ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]
+
+[models]
+grader = "claude-opus-5-6"
+```
+
+If a role's model is not on the list, or the list holds a Fable model, the app refuses to start and names the line.
 
 ## Checks
 
