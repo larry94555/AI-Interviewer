@@ -108,12 +108,13 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** tests drive a scripted streamed reply and a scripted interrupt through the fake.
 - **Built:** `src/interviewer/model.py` with the `ModelClient` and `ModelSession` interfaces and `Reply`. A session is opened for a role; each prompt streams pieces of text and ends with one `Reply` (full text, structured data, interrupted or not); `interrupt` ends the running stream early and the session carries on; closing the session ends a running stream too. `FakeModelClient` is in `tests/fake_model.py`, with one script per role. As planned, with one detail settled: the JSON schema belongs to the session and not to each prompt, because the Agent SDK fixes it when a session starts. The interface is asynchronous, like the SDK.
 
-### R4a. Model configuration file and model gate (Simple) · items MODEL-10, MODEL-11, MODEL-4 (partial)
+### R4a. Model configuration file and model gate (Simple) · items MODEL-10, MODEL-11, MODEL-4 (partial) · Done in [PR #10](https://github.com/larry94555/ai-interviewer/pull/10)
 - Added by Larry, 2026-12-14.
 - `models.toml`: the model for each role, with the cheapest model that should do each job as the default (Haiku 5.5 for interviewer turns, provisional grades, chunk summaries and the Tier 1 answerer; Sonnet 5.5 for the topic tree and final grading).
 - Every `ModelClient` call goes through a gate that allows only Haiku 5.5, Sonnet 5.5 and Opus 5.5; a configuration naming anything stronger, or Fable, is refused at start with the reason.
 - Log lines: `model.config.loaded`, `model.gate.refused`.
 - **Can show:** `interviewer config models` prints each role's model; putting Fable in the file makes the app refuse to start and name the line.
+- **Built:** `src/interviewer/model_config.py` reads an optional `models.toml` (beside `interviewer.toml`, or in the current folder; git ignored) over defaults in the code, and `ModelConfig.model_for(role)` is the gate: it returns only Haiku 5.5, Sonnet 5.5 or Opus 5.5, by exact name. Every role goes through it at start, and again each time a model is asked for. As planned, except that there are five roles (`interviewer`, `chunk_summarizer`, `tier1_answerer`, `topic_modeler`, `grader`): interviewer turns and provisional grades share one, because ASK-1 makes them a single call. The first real Claude call goes through the gate in R5.
 
 ### R4b. Usage cap (Simple) · item MODEL-12
 - Added by Larry, 2026-12-14.
