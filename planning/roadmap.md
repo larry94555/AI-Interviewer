@@ -118,12 +118,13 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** `interviewer config models` prints each role's model; putting Fable in the file makes the app refuse to start and name the line.
 - **Built:** `src/interviewer/model_config.py` reads an optional `models.toml` (beside `interviewer.toml`, or in the current folder; git ignored) over defaults in the code, and `ModelConfig.model_for(role)` is the gate: it returns only models on the allowed list, by exact name (by default Haiku 5.5, Sonnet 5.5 and 5.6, Opus 5.5 and 5.6). Every role goes through it at start, and again each time a model is asked for. As planned, except that there are five roles (`interviewer`, `chunk_summarizer`, `tier1_answerer`, `topic_modeler`, `grader`): interviewer turns and provisional grades share one, because ASK-1 makes them a single call. Planned Simple; it came out Medium once the allowed list became configurable. The first real Claude call goes through the gate in R5.
 
-### R4b. Usage cap (Medium) · item MODEL-12
+### R4b. Usage cap (Medium) · item MODEL-12 · Done in [PR #11](https://github.com/larry94555/ai-interviewer/pull/11)
 - Added by Larry, 2026-12-14.
 - Optional caps on Claude calls per model, per run and per day, set in `models.toml`; counts kept in a small file under the data folder.
 - When a cap is reached the app stops before the next call, saves its state and tells Larry how to raise the cap or resume.
 - Log lines: `model.cap.count`, `model.cap.reached`.
 - **Can show:** with a cap of 3 calls, a scripted run with the fake model stops before the fourth call and prints the message.
+- **Built:** `src/interviewer/usage.py` with `CappedModelClient`, which wraps any `ModelClient`, counts each prompt before passing it on and raises `CapReached` with the message instead of going over a cap. Caps are optional tables `[caps.run]` and `[caps.day]` in `models.toml`, for one model or for `all` together. Counts are kept per day and model in `model_calls.db` (SQLite) in the data folder, also when no cap is set, and `interviewer config models` prints the caps and today's calls. As planned, with two notes: the counts are the only state there is to save so far, so each later command saves its own when it is built; and it was planned Simple but came out Medium because of the validation, the locking and their tests.
 
 ### R5. Agent SDK client with streaming (Medium) · items MODEL-1, MODEL-3, MODEL-5, SPIKE-1 (part 1)
 - `AgentSdkClient` implementing `ModelClient` with the Claude Agent SDK, signed in through Claude Code's own flow; no API key path; never reads or stores credentials.
