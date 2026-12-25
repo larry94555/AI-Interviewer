@@ -126,7 +126,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** with a cap of 3 calls, a scripted run with the fake model stops before the fourth call and prints the message.
 - **Built:** `src/interviewer/usage.py` with `CappedModelClient`, which wraps any `ModelClient`, counts each prompt before passing it on and raises `CapReached` with the message instead of going over a cap. Caps are optional tables `[caps.run]` and `[caps.day]` in `models.toml`, for one model or for `all` together. Counts are kept per day and model in `model_calls.db` (SQLite) in the data folder, also when no cap is set, and `interviewer config models` prints the caps and today's calls. As planned, with two notes: the counts are the only state there is to save so far, so each later command saves its own when it is built; and it was planned Simple but came out Medium because of the validation, the locking and their tests.
 
-### R5. Agent SDK client with streaming (Medium) · items MODEL-1, MODEL-3, MODEL-5, SPIKE-1 (part 1)
+### R5. Agent SDK client with streaming (Medium) · items MODEL-1, MODEL-3, MODEL-5, SPIKE-1 (part 1) · Done in [PR #12](https://github.com/larry94555/ai-interviewer/pull/12)
 - `AgentSdkClient` implementing `ModelClient` with the Claude Agent SDK, signed in through Claude Code's own flow; no API key path; never reads or stores credentials.
 - Streaming with `include_partial_messages=True`; the model for each call comes from the role's entry in `models.toml` through the model gate (R4a), and every call goes through `CappedModelClient` (R4b); at a cap the command prints its message and stops.
 - `interviewer ask "<prompt>"` streams a reply to the console.
