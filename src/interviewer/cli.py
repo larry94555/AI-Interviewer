@@ -16,6 +16,7 @@ from interviewer.config import ConfigError, LoadedConfig, load_config
 from interviewer.logs import log_event, setup_logging
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
+from interviewer.spike import session_spike
 from interviewer.usage import CappedModelClient, CapReached, calls_today
 
 ASK_SYSTEM_PROMPT = "Answer the user's question in plain text."
@@ -34,6 +35,11 @@ def build_parser() -> argparse.ArgumentParser:
     config_commands.add_parser("models", help="print each role's Claude model and the usage caps")
     ask = commands.add_parser("ask", help="ask Claude one question, to check that it works")
     ask.add_argument("prompt", type=_prompt, help="the question, in quotes")
+    spike = commands.add_parser("spike", help="measure how fast Claude works on this computer")
+    spike_commands = spike.add_subparsers(dest="spike_command", required=True)
+    spike_commands.add_parser(
+        "session", help="time 10 turns in one session and an interrupt (11 Claude calls)"
+    )
     return parser
 
 
@@ -51,9 +57,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     try:
         config, models = _start()
-        if args.command == "ask":
+        if args.command in ("ask", "spike"):
+            if isinstance(sys.stdout, io.TextIOWrapper):
+                # Sent to a file, Windows output can't hold every character: print "?" for those.
+                sys.stdout.reconfigure(errors="replace")
             client = CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
-            asyncio.run(_ask(client, args.prompt))
+            asyncio.run(
+                _ask(client, args.prompt) if args.command == "ask" else session_spike(client)
+            )
         elif args.config_command == "models":
             _show_models(models, calls_today(config.settings.calls_file))
         else:
@@ -71,9 +82,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 async def _ask(client: ModelClient, prompt: str) -> None:
     """Print the answer as it arrives, from the model of the interviewer role."""
-    if isinstance(sys.stdout, io.TextIOWrapper):
-        # Sent to a file, Windows output can't hold every character: print "?" for those.
-        sys.stdout.reconfigure(errors="replace")
     async with client.open_session("interviewer", ASK_SYSTEM_PROMPT) as session:
         try:
             async for item in session.send(prompt):

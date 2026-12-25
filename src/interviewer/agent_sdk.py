@@ -55,6 +55,7 @@ class AgentSdkClient:
     ) -> AsyncIterator["_AgentSdkSession"]:
         model = self._config.model_for(role)
         _check_address()
+        start = time.perf_counter()
         client = ClaudeSDKClient(_options(model, system_prompt, schema))
         try:
             try:
@@ -66,10 +67,22 @@ class AgentSdkClient:
                 raise ModelError(f"cannot start Claude Code: {error}") from error
             _check_sign_in(info)
             session = _AgentSdkSession(client, role, model, structured=schema is not None)
+            log_event(
+                logging.INFO, "model.session.open", role=role, model=model, seconds=_since(start)
+            )
+            opened = time.perf_counter()
             try:
                 yield session
             finally:
                 session.closed = True
+                log_event(
+                    logging.INFO,
+                    "model.session.close",
+                    role=role,
+                    model=model,
+                    seconds=_since(opened),
+                    calls=session.calls,
+                )
         finally:
             await client.disconnect()
 
@@ -134,7 +147,8 @@ class _AgentSdkSession:
         self._model = model
         self._structured = structured
         self._running = False
-        self._interrupted = False
+        self._interrupted_at: float | None = None
+        self.calls = 0
         self.closed = False
 
     async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
@@ -142,8 +156,9 @@ class _AgentSdkSession:
             raise RuntimeError("the session is closed")
         if self._running:
             raise RuntimeError("the previous answer was not read to its end")
-        self._running, self._interrupted = True, False
-        start = time.monotonic()
+        self._running, self._interrupted_at = True, None
+        self.calls += 1
+        start = time.perf_counter()
         self._log("start")
         text = ""
         first = True
@@ -155,7 +170,7 @@ class _AgentSdkSession:
                 if self.closed:  # what had already arrived may not be read any more
                     break
                 if isinstance(message, StreamEvent):
-                    if self._interrupted:
+                    if self._interrupted_at is not None:
                         continue  # only the result still matters
                     delta = message.event.get("delta", {})
                     if delta.get("type") not in ("text_delta", "input_json_delta"):
@@ -182,7 +197,7 @@ class _AgentSdkSession:
             raise ModelError("the Claude session ended before the answer was complete")
         self._running = False
         self._log_result(result, start, error_kind)
-        if self._interrupted:
+        if self._interrupted_at is not None:
             yield Reply(text, interrupted=True)
         elif result.is_error:
             reason = result.result or "; ".join(result.errors or []) or result.subtype
@@ -194,14 +209,20 @@ class _AgentSdkSession:
 
     async def interrupt(self) -> None:
         if self._running and not self.closed:
-            self._interrupted = True
+            if self._interrupted_at is None:
+                self._interrupted_at = time.perf_counter()
             await self._client.interrupt()
 
     def _log_result(self, result: ResultMessage, start: float, error_kind: str | None) -> None:
-        failed = result.is_error and not self._interrupted
+        interrupted = False
+        if self._interrupted_at is not None:
+            interrupted = True
+            # "success" means that the answer was already complete when the interrupt arrived.
+            self._log("interrupted", seconds=_since(self._interrupted_at), result=result.subtype)
+        failed = result.is_error and not interrupted
         fields: dict[str, object] = {
             "seconds": _since(start),
-            "interrupted": self._interrupted,
+            "interrupted": interrupted,
             "usage": {name: (result.usage or {}).get(name) for name in _USAGE_LOGGED},
             "models_used": list(result.model_usage or {}),
         }
@@ -214,4 +235,5 @@ class _AgentSdkSession:
 
 
 def _since(start: float) -> float:
-    return round(time.monotonic() - start, 3)
+    # perf_counter, not monotonic: on Windows, monotonic moves in steps of 16 ms.
+    return round(time.perf_counter() - start, 3)
