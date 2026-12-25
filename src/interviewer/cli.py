@@ -1,6 +1,8 @@
 """Command line entry point for ``interviewer``."""
 
 import argparse
+import asyncio
+import io
 import logging
 import sys
 from collections import Counter
@@ -9,10 +11,14 @@ from dataclasses import asdict
 from pathlib import Path
 
 from interviewer import __version__
+from interviewer.agent_sdk import AgentSdkClient
 from interviewer.config import ConfigError, LoadedConfig, load_config
 from interviewer.logs import log_event, setup_logging
+from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
-from interviewer.usage import calls_today
+from interviewer.usage import CappedModelClient, CapReached, calls_today
+
+ASK_SYSTEM_PROMPT = "Answer the user's question in plain text."
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -26,7 +32,15 @@ def build_parser() -> argparse.ArgumentParser:
     config_commands = config.add_subparsers(dest="config_command", required=True)
     config_commands.add_parser("show", help="print the settings in effect and their sources")
     config_commands.add_parser("models", help="print each role's Claude model and the usage caps")
+    ask = commands.add_parser("ask", help="ask Claude one question, to check that it works")
+    ask.add_argument("prompt", type=_prompt, help="the question, in quotes")
     return parser
+
+
+def _prompt(text: str) -> str:
+    if not text.strip():
+        raise argparse.ArgumentTypeError("the question is empty")
+    return text
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -37,14 +51,36 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     try:
         config, models = _start()
-        if args.config_command == "models":
+        if args.command == "ask":
+            client = CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
+            asyncio.run(_ask(client, args.prompt))
+        elif args.config_command == "models":
             _show_models(models, calls_today(config.settings.calls_file))
         else:
             _show_config(config)
     except ConfigError as error:
         print(f"interviewer: configuration error: {error}", file=sys.stderr)
         return 2
+    except (CapReached, ModelError) as error:
+        print(f"interviewer: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
     return 0
+
+
+async def _ask(client: ModelClient, prompt: str) -> None:
+    """Print the answer as it arrives, from the model of the interviewer role."""
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        # Sent to a file, Windows output can't hold every character: print "?" for those.
+        sys.stdout.reconfigure(errors="replace")
+    async with client.open_session("interviewer", ASK_SYSTEM_PROMPT) as session:
+        try:
+            async for item in session.send(prompt):
+                if not isinstance(item, Reply):
+                    print(item, end="", flush=True)
+        finally:
+            print()  # also after half an answer, so that an error starts on its own line
 
 
 def _start() -> tuple[LoadedConfig, ModelConfig]:

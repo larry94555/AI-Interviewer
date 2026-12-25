@@ -24,6 +24,16 @@ python -m pip install -r requirements.txt -e .
 
 If PowerShell refuses to run `Activate.ps1`, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then activate again.
 
+### Sign in to Claude
+
+The app uses your own Claude plan, through the sign-in of Claude Code. If you already use Claude Code on this computer, there is nothing to do. If not, [install it](https://code.claude.com/docs/en/setup), then run this in any folder and follow the browser:
+
+```
+claude auth login
+```
+
+`claude auth status --text` shows which account is signed in. The app itself never reads or stores the sign-in. It never uses an API key: if Claude Code would use one, or anything other than a plan, the app stops before it sends anything and says why.
+
 ## Use
 
 With the virtual environment active, in either shell:
@@ -32,7 +42,10 @@ With the virtual environment active, in either shell:
 interviewer --version
 interviewer config show
 interviewer config models
+interviewer ask "Explain a hash map in one sentence"
 ```
+
+`ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
 
 ## Settings
 

@@ -1,0 +1,185 @@
+"""The real ``ModelClient``: the Claude Agent SDK, signed in with the user's own Claude plan.
+
+The SDK runs the Claude Code program that comes with it, and that program signs in by itself. This
+app never reads, stores or passes on a credential; it only looks at which kind is in use.
+"""
+
+import logging
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    ResultMessage,
+    StreamEvent,
+)
+
+from interviewer.logs import log_event
+from interviewer.model import ModelError, Reply
+from interviewer.model_config import ModelConfig
+
+_USAGE_LOGGED = (
+    "input_tokens",
+    "output_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+)
+
+
+# Documented at https://code.claude.com/docs/en/env-vars
+_CLAUDE_CODE_ENV = {
+    # Don't add the user's saved Claude Code memory to the prompt.
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+    # No calls of its own to name the session: the usage caps would not see them.
+    "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
+    # Never switch to another model by itself: that would go around the model gate.
+    "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK": "1",
+    "CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK": "1",
+}
+
+
+class AgentSdkClient:
+    """Use it inside ``CappedModelClient``, so that every call is counted."""
+
+    def __init__(self, config: ModelConfig) -> None:
+        self._config = config
+
+    @asynccontextmanager
+    async def open_session(
+        self, role: str, system_prompt: str, schema: dict[str, Any] | None = None
+    ) -> AsyncIterator["_AgentSdkSession"]:
+        model = self._config.model_for(role)
+        client = ClaudeSDKClient(_options(model, system_prompt, schema))
+        try:
+            await client.connect()
+        except Exception as error:  # the SDK raises plain ones too, such as for a timeout
+            log_event(logging.ERROR, "model.connect.failed", role=role, error=type(error).__name__)
+            raise ModelError(f"cannot start Claude Code: {error}") from error
+        try:
+            _check_sign_in(await client.get_server_info())
+            yield _AgentSdkSession(client, role, model, structured=schema is not None)
+        finally:
+            await client.disconnect()
+
+
+def _options(model: str, system_prompt: str, schema: dict[str, Any] | None) -> ClaudeAgentOptions:
+    """Claude Code as a plain model: no tools, and nothing taken from the user's own setup."""
+    return ClaudeAgentOptions(
+        model=model,
+        system_prompt=system_prompt,
+        output_format={"type": "json_schema", "schema": schema} if schema else None,
+        include_partial_messages=True,
+        tools=[],
+        strict_mcp_config=True,  # no MCP servers
+        setting_sources=[],  # no settings files, hooks or CLAUDE.md
+        env=_CLAUDE_CODE_ENV,
+        verbatim_prompts=True,  # "@file" and "/command" in a prompt are only text
+        extra_args={"no-session-persistence": None},  # conversations are not saved on disk
+    )
+
+
+def _check_sign_in(info: dict[str, Any] | None) -> None:
+    """Refuse, before any prompt is sent, everything but a Claude plan: never an API key."""
+    account = (info or {}).get("account") or {}
+    key = account.get("apiKeySource")
+    token = account.get("tokenSource")
+    provider = account.get("apiProvider")
+    if provider != "firstParty":
+        problem = f"Claude Code is set up to use {provider or 'an unknown provider'}"
+    elif key:
+        problem = f"Claude Code would use an API key ({key})"
+    elif token == "CLAUDE_CODE_OAUTH_TOKEN" or account.get("subscriptionType"):
+        # The token is the one that `claude setup-token` makes for a plan.
+        return
+    elif token in (None, "none"):
+        problem = "Claude Code is not signed in with a Claude plan"
+    else:
+        problem = f"Claude Code would use {token}"
+    log_event(logging.ERROR, "model.sign_in.refused", provider=provider, api_key=key, token=token)
+    raise ModelError(
+        f"{problem}. This app only runs on your own Claude plan. Remove any ANTHROPIC_* and "
+        "CLAUDE_CODE_USE_* environment variables, run `claude auth login`, and try again."
+    )
+
+
+class _AgentSdkSession:
+    def __init__(self, client: ClaudeSDKClient, role: str, model: str, structured: bool) -> None:
+        self._client = client
+        self._role = role
+        self._model = model
+        self._structured = structured
+        self._running = False
+        self._interrupted = False
+
+    async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
+        if self._running:
+            raise RuntimeError("the previous answer was not read to its end")
+        self._running, self._interrupted = True, False
+        start = time.monotonic()
+        self._log("start")
+        text = ""
+        first = True
+        error_kind = None
+        result = None
+        try:
+            await self._client.query(prompt)
+            async for message in self._client.receive_response():
+                if isinstance(message, StreamEvent):
+                    delta = message.event.get("delta", {})
+                    if delta.get("type") not in ("text_delta", "input_json_delta"):
+                        continue  # thinking, or not a piece of the answer
+                    if first:
+                        first = False
+                        self._log("first_token", seconds=_since(start))
+                    if delta["type"] == "text_delta" and not self._structured:
+                        text += delta["text"]
+                        yield delta["text"]
+                elif isinstance(message, AssistantMessage):
+                    error_kind = message.error or error_kind
+                elif isinstance(message, ResultMessage):
+                    result = message
+        except Exception as error:  # as in open_session
+            self._log("end", logging.ERROR, seconds=_since(start), error=type(error).__name__)
+            raise ModelError(f"Claude Code stopped working: {error}") from error
+        if result is None:  # the session was closed, or Claude Code ended
+            self._log("end", logging.ERROR, seconds=_since(start), error="no_result")
+            raise ModelError("the Claude session ended before the answer was complete")
+        self._running = False
+        self._log_result(result, start, error_kind)
+        if self._interrupted:
+            yield Reply(text, interrupted=True)
+        elif result.is_error:
+            reason = result.result or "; ".join(result.errors or []) or result.subtype
+            raise ModelError(f"Claude did not answer: {reason}")
+        elif self._structured and not isinstance(result.structured_output, dict):
+            raise ModelError("Claude did not answer in the form that was asked for")
+        else:
+            yield Reply(text, data=result.structured_output if self._structured else None)
+
+    async def interrupt(self) -> None:
+        if self._running:
+            self._interrupted = True
+            await self._client.interrupt()
+
+    def _log_result(self, result: ResultMessage, start: float, error_kind: str | None) -> None:
+        failed = result.is_error and not self._interrupted
+        fields: dict[str, object] = {
+            "seconds": _since(start),
+            "interrupted": self._interrupted,
+            "usage": {name: (result.usage or {}).get(name) for name in _USAGE_LOGGED},
+            "models_used": list(result.model_usage or {}),
+        }
+        if failed:
+            fields |= {"error": error_kind or result.subtype, "status": result.api_error_status}
+        self._log("end", logging.ERROR if failed else logging.INFO, **fields)
+
+    def _log(self, event: str, level: int = logging.INFO, **fields: object) -> None:
+        log_event(level, f"model.call.{event}", role=self._role, model=self._model, **fields)
+
+
+def _since(start: float) -> float:
+    return round(time.monotonic() - start, 3)

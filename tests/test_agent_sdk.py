@@ -1,0 +1,309 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import claude_agent_sdk as sdk
+import pytest
+
+from interviewer import agent_sdk
+from interviewer.agent_sdk import AgentSdkClient
+from interviewer.cli import main
+from interviewer.config import Settings
+from interviewer.logs import setup_logging
+from interviewer.model import ModelError, Reply
+from interviewer.model_config import load_model_config
+
+PLAN = {"apiProvider": "firstParty", "subscriptionType": "Claude Max"}
+HAIKU = "claude-haiku-5-5"
+
+
+def delta(**fields: Any) -> sdk.StreamEvent:
+    return sdk.StreamEvent("u", "s", {"type": "content_block_delta", "delta": fields})
+
+
+def text(piece: str) -> sdk.StreamEvent:
+    return delta(type="text_delta", text=piece)
+
+
+def result(**fields: Any) -> sdk.ResultMessage:
+    usage = {"input_tokens": 12, "output_tokens": 9, "service_tier": "standard"}
+    values: dict[str, Any] = {"subtype": "success", "is_error": False, "usage": usage, **fields}
+    return sdk.ResultMessage(
+        duration_ms=1, duration_api_ms=1, num_turns=1, session_id="s", **values
+    )
+
+
+ANSWER = [
+    delta(type="thinking_delta", thinking="hmm"),
+    text("A hash map "),
+    text("maps."),
+    result(),
+]
+
+
+class FakeSdk:
+    """Stands in for ``ClaudeSDKClient``: plays back SDK messages, one list per prompt."""
+
+    def __init__(self) -> None:
+        self.account: dict[str, Any] = PLAN
+        self.answers: list[list[Any]] = []  # an exception in a list is raised
+        self.connect_error: Exception | None = None
+        self.options = sdk.ClaudeAgentOptions()
+        self.calls: list[str] = []
+
+    def __call__(self, options: sdk.ClaudeAgentOptions) -> "FakeSdk":
+        self.options = options
+        return self
+
+    async def connect(self) -> None:
+        if self.connect_error:
+            raise self.connect_error
+
+    async def get_server_info(self) -> dict[str, Any]:
+        return {"account": self.account}
+
+    async def query(self, prompt: str) -> None:
+        self.calls.append(f"query {prompt}")
+
+    async def receive_response(self) -> AsyncIterator[Any]:
+        for message in self.answers.pop(0):
+            if isinstance(message, Exception):
+                raise message
+            yield message
+
+    async def interrupt(self) -> None:
+        self.calls.append("interrupt")
+
+    async def disconnect(self) -> None:
+        self.calls.append("disconnect")
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSdk:
+    fake = FakeSdk()
+    monkeypatch.setattr(agent_sdk, "ClaudeSDKClient", fake)
+    return fake
+
+
+def events(tmp_path: Path) -> list[dict[str, Any]]:
+    log = tmp_path / "ai-interviewer-data" / "logs" / "interviewer.log"
+    lines = [json.loads(line) for line in log.read_text("utf-8").splitlines()]
+    return [line for line in lines if line["event"].startswith("model.")]
+
+
+def ask(tmp_path: Path, *prompts: str, schema: dict[str, Any] | None = None) -> list[Any]:
+    """Everything that each prompt's stream gave, in one session."""
+    setup_logging(Settings(tmp_path / "ai-interviewer-data", "ERROR", "INFO"))
+
+    async def run() -> list[Any]:
+        client = AgentSdkClient(load_model_config(tmp_path))
+        async with client.open_session("interviewer", "Be brief.", schema) as session:
+            return [[item async for item in session.send(prompt)] for prompt in prompts]
+
+    return asyncio.run(run())
+
+
+def test_streams_text_then_the_reply_and_logs_the_call(tmp_path: Path, fake: FakeSdk) -> None:
+    fake.answers = [ANSWER, [text("Yes."), result()]]
+    assert ask(tmp_path, "What?", "Sure?") == [
+        ["A hash map ", "maps.", Reply("A hash map maps.")],
+        ["Yes.", Reply("Yes.")],
+    ]
+    assert fake.calls == ["query What?", "query Sure?", "disconnect"]
+    _, start, first, end = events(tmp_path)[:4]
+    assert [line["event"] for line in (start, first, end)] == [
+        "model.call.start",
+        "model.call.first_token",
+        "model.call.end",
+    ]
+    assert (start["role"], start["model"]) == ("interviewer", HAIKU)
+    assert 0 <= first["seconds"] <= end["seconds"]
+    assert end["usage"]["output_tokens"] == 9
+    assert "What?" not in json.dumps(events(tmp_path))
+
+
+def test_claude_code_runs_as_a_plain_model(tmp_path: Path, fake: FakeSdk) -> None:
+    fake.answers = [ANSWER]
+    ask(tmp_path, "What?")
+    options = fake.options
+    assert (options.model, options.system_prompt) == (HAIKU, "Be brief.")
+    assert options.include_partial_messages and options.verbatim_prompts
+    assert (options.tools, options.setting_sources, options.strict_mcp_config) == ([], [], True)
+    assert options.extra_args == {"no-session-persistence": None}
+    assert options.env == {
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
+        "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK": "1",
+        "CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK": "1",
+    }
+    assert options.output_format is None
+
+
+def test_structured_output_streams_no_text(tmp_path: Path, fake: FakeSdk) -> None:
+    schema = {"type": "object"}
+    piece = delta(type="input_json_delta", partial_json="{")
+    fake.answers = [[text("Here:"), piece, result(structured_output={"grade": "met"})]]
+    assert ask(tmp_path, "Grade it", schema=schema) == [[Reply(data={"grade": "met"})]]
+    assert fake.options.output_format == {"type": "json_schema", "schema": schema}
+
+
+def test_missing_structured_output_is_an_error(tmp_path: Path, fake: FakeSdk) -> None:
+    fake.answers = [[result()]]
+    with pytest.raises(ModelError, match="in the form"):
+        ask(tmp_path, "Grade it", schema={"type": "object"})
+
+
+def test_interrupt_ends_the_answer_and_the_session_goes_on(tmp_path: Path, fake: FakeSdk) -> None:
+    stopped = result(subtype="error_during_execution", is_error=True)
+    fake.answers = [[text("One"), stopped], [text("Two"), result()]]
+    setup_logging(Settings(tmp_path / "ai-interviewer-data", "ERROR", "INFO"))
+
+    async def run() -> list[Any]:
+        client = AgentSdkClient(load_model_config(tmp_path))
+        items: list[Any] = []
+        async with client.open_session("interviewer", "") as session:
+            await session.interrupt()  # idle: does nothing
+            async for item in session.send("a"):
+                items.append(item)
+                if item == "One":
+                    await session.interrupt()
+            items += [item async for item in session.send("b")]
+        return items
+
+    assert asyncio.run(run()) == ["One", Reply("One", interrupted=True), "Two", Reply("Two")]
+    assert fake.calls == ["query a", "interrupt", "query b", "disconnect"]
+    assert all(line["level"] == "INFO" for line in events(tmp_path))
+
+
+def test_second_prompt_during_an_answer_is_refused(tmp_path: Path, fake: FakeSdk) -> None:
+    fake.answers = [ANSWER]
+
+    async def run() -> None:
+        client = AgentSdkClient(load_model_config(tmp_path))
+        async with client.open_session("interviewer", "") as session:
+            await anext(session.send("a"))
+            await anext(session.send("b"))
+
+    with pytest.raises(RuntimeError, match="not read to its end"):
+        asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("answer", "message", "logged"),
+    [
+        (
+            [
+                sdk.AssistantMessage([], "<synthetic>", error="rate_limit"),
+                result(is_error=True, result="Limit reached", api_error_status=429),
+            ],
+            "Claude did not answer: Limit reached",
+            "rate_limit",
+        ),
+        (
+            [result(subtype="error_max_turns", is_error=True, errors=["too many"])],
+            "Claude did not answer: too many",
+            "error_max_turns",
+        ),
+        ([text("Half"), sdk.ProcessError("gone")], "Claude Code stopped working", "ProcessError"),
+        ([text("Half")], "ended before the answer was complete", "no_result"),
+    ],
+)
+def test_failed_call_is_an_error_and_logged(
+    tmp_path: Path, fake: FakeSdk, answer: list[Any], message: str, logged: str
+) -> None:
+    fake.answers = [answer]
+    with pytest.raises(ModelError, match=message):
+        ask(tmp_path, "What?")
+    end = events(tmp_path)[-1]
+    assert (end["event"], end["level"], end["error"]) == ("model.call.end", "ERROR", logged)
+    assert fake.calls[-1] == "disconnect"
+
+
+def test_claude_code_that_does_not_start_is_an_error(tmp_path: Path, fake: FakeSdk) -> None:
+    fake.connect_error = Exception("Control request timeout: initialize")
+    with pytest.raises(ModelError, match="cannot start Claude Code: Control request timeout"):
+        ask(tmp_path, "What?")
+    assert events(tmp_path)[-1]["event"] == "model.connect.failed"
+
+
+# What Claude Code 2.1.358 reports for each kind of sign-in.
+@pytest.mark.parametrize(
+    ("account", "problem"),
+    [
+        ({"apiProvider": "firstParty", "tokenSource": "none"}, "not signed in"),
+        ({"apiProvider": "firstParty"}, "not signed in"),  # a Claude Console profile
+        ({**PLAN, "apiKeySource": "ANTHROPIC_API_KEY"}, "an API key .ANTHROPIC_API_KEY"),
+        (
+            {"apiProvider": "firstParty", "tokenSource": "ANTHROPIC_AUTH_TOKEN"},
+            "would use ANTHROPIC_AUTH_TOKEN",
+        ),
+        ({"apiProvider": "bedrock"}, "set up to use bedrock"),
+        ({}, "an unknown provider"),
+    ],
+)
+def test_anything_but_a_plan_is_refused_before_a_prompt(
+    tmp_path: Path, fake: FakeSdk, account: dict[str, Any], problem: str
+) -> None:
+    fake.account = account
+    with pytest.raises(ModelError, match=problem):
+        ask(tmp_path, "What?")
+    assert fake.calls == ["disconnect"]
+    assert events(tmp_path)[-1]["event"] == "model.sign_in.refused"
+
+
+def test_plan_token_is_accepted(tmp_path: Path, fake: FakeSdk) -> None:
+    fake.account = {"apiProvider": "firstParty", "tokenSource": "CLAUDE_CODE_OAUTH_TOKEN"}
+    fake.answers = [ANSWER]
+    assert len(ask(tmp_path, "What?")) == 1
+
+
+def test_ask_prints_the_answer(
+    tmp_path: Path, fake: FakeSdk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake.answers = [ANSWER]
+    assert main(["ask", "What is a hash map?"]) == 0
+    assert capsys.readouterr().out == "A hash map maps.\n"
+    assert [line["event"] for line in events(tmp_path)] == [
+        "model.config.loaded",
+        "model.cap.count",
+        "model.call.start",
+        "model.call.first_token",
+        "model.call.end",
+    ]
+
+
+def test_ask_stops_at_a_cap(
+    tmp_path: Path, fake: FakeSdk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "models.toml").write_text("[caps.day]\nall = 1\n", "utf-8")
+    fake.answers = [ANSWER]
+    assert main(["ask", "One?"]) == 0
+    assert main(["ask", "Two?"]) == 1
+    assert "the cap of 1 per day for all models together is reached" in capsys.readouterr().err
+    assert "query Two?" not in fake.calls
+
+
+def test_ask_prints_an_error_on_its_own_line(
+    fake: FakeSdk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake.answers = [[text("Half"), result(is_error=True, result="Overloaded")]]
+    assert main(["ask", "What?"]) == 1
+    output = capsys.readouterr()
+    assert output.out == "Half\n"
+    assert output.err.endswith("interviewer: Claude did not answer: Overloaded\n")
+
+
+def test_ask_refuses_an_empty_question(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["ask", " "])
+    assert "the question is empty" in capsys.readouterr().err
+
+
+def test_ctrl_c_stops_quietly(fake: FakeSdk, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def stop(client: object, prompt: str) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("interviewer.cli._ask", stop)
+    assert main(["ask", "What?"]) == 130
