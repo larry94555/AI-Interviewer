@@ -10,7 +10,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 
 | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
 |---|---|---|---|---|---|---|
-| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 77.8% | 7 of 9 | 10.0% |
+| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 88.9% | 8 of 9 | 10.0% |
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 0% | 0 of 3 | 3.3% |
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 0% | 0 of 3 | 3.3% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.0% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.6% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.8% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.9% |
-| | **Total** | | **90** | **7.8%** | **7 of 90** | **100%** |
+| | **Total** | | **90** | **8.9%** | **8 of 90** | **100%** |
 
 Sizes: 28 Simple, 62 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -134,12 +134,13 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** `interviewer ask "Explain a hash map in one sentence"` streams the reply on Larry's plan, and the log shows the time to first token.
 - **Built:** `src/interviewer/agent_sdk.py` with `AgentSdkClient`, used inside `CappedModelClient`, and `interviewer ask`, which uses the `interviewer` role's model. Claude Code runs as a plain model: no tools, no MCP servers, no settings, memory or `CLAUDE.md` of the user, prompts taken literally, no conversation saved on disk, no background call to name the session (the caps would not see it), and no switch to another model by itself. Before the first prompt of a session the app checks which sign-in Claude Code would use and refuses anything but a Claude plan, an API key above all. It also refuses to start when an environment variable sends Claude Code to another address (a gateway). The first runtime dependency is `claude-agent-sdk`, which brings its own Claude Code program (about 150 MB to download). As planned, with one addition: structured output and `interrupt` work too, because the `ModelClient` interface has them; R6 measures the interrupt and adds its log line.
 
-### R6. Persistent session and interrupt (Medium) · items MODEL-7 (partial), MODEL-8 (partial), SPIKE-1 (part 2)
+### R6. Persistent session and interrupt (Medium) · items MODEL-7 (partial), MODEL-8 (partial), SPIKE-1 (part 2) · Done in [PR #NN](https://github.com/larry94555/ai-interviewer/pull/NN)
 - One long lived Agent SDK session per role, reused across turns.
 - Interrupting a running query mid stream.
 - `interviewer spike session` runs 10 turns in one session and interrupts the 11th, reporting start up cost against per turn cost.
 - Log lines: `model.session.open`, `model.session.close`, `model.call.interrupted`.
 - **Can show:** the spike prints the first turn's start up time, the later turns' times, and the time from interrupt to the stream stopping.
+- **Built:** `interviewer spike session` (`src/interviewer/spike.py`): 10 turns and an interrupted 11th in one `interviewer` session, 11 calls through the gate and the caps. Claude numbers its questions, so the printed answers show that the session remembers the earlier turns. The three log lines are in `agent_sdk.py`: the start up time, the length of a session and its number of calls, and the time from an interrupt until the session is free again. All model times now use a finer clock, because the old one moves in steps of 16 ms on Windows. As planned, with one note: a session already stayed open across turns since R5, so nothing was added to keep one per role; the typed interview opens its sessions once and keeps them. The figures on Larry's laptop come from his manual run.
 
 ### R7. Plan capacity measurement (Medium) · items GATE-2 (part 1), SPIKE-4 (partial)
 - `interviewer spike capacity <repo>` replays a full interview's worth of calls on Larry's plan: a topic build sized workload, 35 interviewer turns on the fast model and k = 3 final grading on the strong model (decision rows R5 and R7).

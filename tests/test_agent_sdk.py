@@ -118,12 +118,20 @@ def test_streams_text_then_the_reply_and_logs_the_call(tmp_path: Path, fake: Fak
         ["Yes.", Reply("Yes.")],
     ]
     assert fake.calls == ["query What?", "query Sure?", "disconnect"]
-    _, start, first, end = events(tmp_path)[:4]
-    assert [line["event"] for line in (start, first, end)] == [
+    _, opened, start, first, end = events(tmp_path)[:5]
+    assert [line["event"] for line in (opened, start, first, end)] == [
+        "model.session.open",
         "model.call.start",
         "model.call.first_token",
         "model.call.end",
     ]
+    closed = events(tmp_path)[-1]
+    assert (closed["event"], closed["role"], closed["calls"]) == (
+        "model.session.close",
+        "interviewer",
+        2,
+    )
+    assert opened["seconds"] >= 0 and closed["seconds"] >= end["seconds"]
     assert (start["role"], start["model"]) == ("interviewer", HAIKU)
     assert 0 <= first["seconds"] <= end["seconds"]
     assert end["usage"]["output_tokens"] == 9
@@ -183,7 +191,14 @@ def test_interrupt_ends_the_answer_and_the_session_goes_on(tmp_path: Path, fake:
 
     assert asyncio.run(run()) == ["One", Reply("One", interrupted=True), "Two", Reply("Two")]
     assert fake.calls == ["query a", "interrupt", "query b", "disconnect"]
-    assert all(line["level"] == "INFO" for line in events(tmp_path))
+    log = events(tmp_path)
+    assert all(line["level"] == "INFO" for line in log)
+    stops = [i for i, line in enumerate(log) if line["event"] == "model.call.interrupted"]
+    assert len(stops) == 1 and log[stops[0]]["seconds"] >= 0
+    assert (log[stops[0] + 1]["event"], log[stops[0] + 1]["interrupted"]) == (
+        "model.call.end",
+        True,
+    )
 
 
 @pytest.mark.parametrize("rest", [[text(" more"), result()], [result()], [], [Exception("gone")]])
@@ -244,7 +259,8 @@ def test_failed_call_is_an_error_and_logged(
     fake.answers = [answer]
     with pytest.raises(ModelError, match=message):
         ask(tmp_path, "What?")
-    end = events(tmp_path)[-1]
+    end, closed = events(tmp_path)[-2:]
+    assert closed["event"] == "model.session.close"
     assert (end["event"], end["level"], end["error"]) == ("model.call.end", "ERROR", logged)
     assert fake.calls[-1] == "disconnect"
 
@@ -316,10 +332,12 @@ def test_ask_prints_the_answer(
     assert capsys.readouterr().out == "A hash map maps.\n"
     assert [line["event"] for line in events(tmp_path)] == [
         "model.config.loaded",
+        "model.session.open",
         "model.cap.count",
         "model.call.start",
         "model.call.first_token",
         "model.call.end",
+        "model.session.close",
     ]
 
 
