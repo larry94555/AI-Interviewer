@@ -2,7 +2,7 @@
 
 This file records the two feasibility gates from [features.md](features.md) section 1: may the app run on Larry's own Claude plan (Gate 1, GATE-1), and does a full interview fit that plan (Gate 2, GATE-2). It also records what happens if a gate fails (GATE-3).
 
-Gate 1 was read for roadmap R1. Gate 2 is measured in roadmap R7 and recorded here then.
+Gate 1 was read for roadmap R1. Gate 2 is measured with the command from roadmap R7, and its result is recorded here.
 
 ## Gate 1: permitted use
 
@@ -65,4 +65,53 @@ From GATE-3 and decision row R1 in [roadmap.md](roadmap.md):
 
 ## Gate 2: plan capacity
 
-Not yet measured. Roadmap R7 records the capacity report here.
+**Result (2026-12-25): passed, as a preliminary measurement.** A topic build plus a full interview fits Larry's Max plan (T-19). The plan answered all 173 calls in 8.9 minutes. Right after the run both meters stood at 3%, which is about 6% at normal limits (see the report).
+
+### How it is measured
+
+`interviewer spike capacity <repo>` makes the Claude calls of one topic build and one full interview, through the model gate and the caps. The prompts have the size and shape planned for the real ones, which are built later.
+
+| Phase | Role | Calls | What is sent |
+|---|---|---|---|
+| Summaries | `chunk_summarizer` | 1 for each part of 40,000 characters, at most 25 parts (about 20,000 lines, the size in T-16) | The part. 3 sessions side by side. |
+| Topic tree | `topic_modeler` | 1 for the tree, then 1 for each main topic (3 to 8) | All summaries, then each topic to write its pools of claims for |
+| Interview | `interviewer` | 35, in one session | The last answer, the claim to test next and 4,000 characters of the content |
+| Final grading | `grader` | 105: 35 answers, k = 3 | The claim, question, answer and 4,000 characters of the content. 3 sessions side by side, one for each run. |
+
+The person's answers are put together from the claims, so no calls are made to play the person.
+
+**Not included**, because they are not built yet: retries, speculative questions (ASK-7) and the voice path. GATE-2 is measured again with the real parts before release.
+
+### When it passes
+
+- The run finishes, so the plan answered every call, **and**
+- the plan's five hour meter rises by less than 100 points from start to end, so that a topic build plus one interview fits in one five hour window.
+
+The rise of the weekly meter shows how many such runs fit in a week. That is recorded too, but it does not decide the gate. The meter covers everything done on the plan, so nothing else should use Claude during the run, and the run should not cross the time at which the five hour meter resets. If the gate fails, the path above applies.
+
+### Report
+
+| Meter | Before | After |
+|---|---|---|
+| Five hour | not noted | 3%, 19 minutes into the window |
+| Weekly (all models) | not noted | 3%, on day 5 of 7 |
+
+The readings before the run were not saved, so 3% is the most the run can have used, not its exact share:
+
+- **The weekly meter** covers everything Larry did on the plan that week, this run included. So the run used at most 3% of a week.
+- **The five hour meter** shows the same 3%, if the whole run fell in the window that was open at the reading. That is likely, as the run took 8.9 minutes, but its start time was not noted. The gate does not depend on it: usage credits were off, so the plan would have refused calls at a full meter, and it refused none.
+- **Double usage was on.** Until 2027-01-03 usage counts half toward both meters ([Anthropic's terms](https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion)). At normal limits the figures are about 6%, or roughly 15 such runs in a week or in one window. An interview on content that already has its topic tree uses less.
+
+Run by Larry on his Windows laptop, 2026-12-25, on his `ImageSkinForLLM` repository. It is larger than the measurement needs, so only the first 25 of its 118 parts were used: 16,531 lines.
+
+| Phase | Model | Calls | Minutes | Input tokens | Cache write | Cache read | Output |
+|---|---|---|---|---|---|---|---|
+| Summaries | claude-haiku-5-5 | 25 | 2.5 | 50 | 407,616 | 0 | 94,115 |
+| Topic tree | claude-sonnet-5-6 | 8 | 4.2 | 28 | 106,898 | 314,148 | 49,194 |
+| Interview | claude-haiku-5-5 | 35 | 1.1 | 138 | 70,657 | 1,184,236 | 10,832 |
+| Final grading | claude-sonnet-5-6 | 105 | 1.1 | 414 | 209,886 | 3,497,255 | 19,918 |
+| Total | | 173 | 8.9 | 630 | 795,057 | 4,995,639 | 174,059 |
+
+- Topic build: 6.7 minutes for 16,531 lines. T-16 asks for 10 or less for 20,000 lines, and is checked with the real topic builder.
+- Final grading: 1.1 minutes, within the 3 of T-17. The scoring gate and the audit files, which T-17 also covers, are not built yet.
+- The interview's 1.1 minutes are Claude's time only: nobody spoke or listened.

@@ -1,8 +1,9 @@
 """The one way the app talks to Claude. Tests use ``FakeModelClient`` (tests/fake_model.py)."""
 
+from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 
@@ -17,6 +18,7 @@ class Reply:
     text: str = ""  # everything that was streamed
     data: dict[str, Any] | None = None  # the structured output, when the session has a schema
     interrupted: bool = False  # stopped by ``interrupt``: text may be partial, data is None
+    usage: Counter[str] = field(default_factory=Counter, compare=False)  # kind of token -> tokens
 
 
 class ModelSession(Protocol):

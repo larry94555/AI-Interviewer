@@ -7,6 +7,7 @@ app never reads, stores or passes on a credential; it only looks at which kind i
 import logging
 import os
 import time
+from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -23,7 +24,7 @@ from interviewer.logs import log_event
 from interviewer.model import ModelError, Reply
 from interviewer.model_config import ModelConfig
 
-_USAGE_LOGGED = (
+_USAGE = (
     "input_tokens",
     "output_tokens",
     "cache_read_input_tokens",
@@ -197,15 +198,18 @@ class _AgentSdkSession:
             raise ModelError("the Claude session ended before the answer was complete")
         self._running = False
         self._log_result(result, start, error_kind)
+        # What this call used; the session's running total is in model_usage.
+        usage = Counter({name: (result.usage or {}).get(name) or 0 for name in _USAGE})
         if self._interrupted_at is not None:
-            yield Reply(text, interrupted=True)
+            yield Reply(text, interrupted=True, usage=usage)
         elif result.is_error:
             reason = result.result or "; ".join(result.errors or []) or result.subtype
             raise ModelError(f"Claude did not answer: {reason}")
         elif self._structured and not isinstance(result.structured_output, dict):
             raise ModelError("Claude did not answer in the form that was asked for")
         else:
-            yield Reply(text, data=result.structured_output if self._structured else None)
+            data = result.structured_output if self._structured else None
+            yield Reply(text, data=data, usage=usage)
 
     async def interrupt(self) -> None:
         if self._running and not self.closed:
@@ -223,7 +227,7 @@ class _AgentSdkSession:
         fields: dict[str, object] = {
             "seconds": _since(start),
             "interrupted": interrupted,
-            "usage": {name: (result.usage or {}).get(name) for name in _USAGE_LOGGED},
+            "usage": {name: (result.usage or {}).get(name) for name in _USAGE},
             "models_used": list(result.model_usage or {}),
         }
         if failed:
