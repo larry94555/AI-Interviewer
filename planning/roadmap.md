@@ -148,7 +148,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - Results go in `planning/gates.md`.
 - Log lines: `capacity.phase.start`, `capacity.phase.end`.
 - **Can show:** the capacity report in `planning/gates.md` says whether a topic build plus a full interview fits Larry's Max plan (T-19), or what to shrink.
-- **Progress:** the command, its report and its log lines are in [PR #NN](https://github.com/larry94555/ai-interviewer/pull/NN), and `planning/gates.md` says what is measured and when the gate passes. Left: Larry's run on his plan, and its report and result in `planning/gates.md`. R7 counts as done once those are in.
+- **Progress:** the command, its report and its log lines are in [PR #14](https://github.com/larry94555/ai-interviewer/pull/14), and `planning/gates.md` says what is measured and when the gate passes. Left: Larry's run on his plan, and its report and result in `planning/gates.md`. R7 counts as done once those are in.
 
 ## Milestone 2: Scoring core
 
