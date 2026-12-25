@@ -65,7 +65,7 @@ From GATE-3 and decision row R1 in [roadmap.md](roadmap.md):
 
 ## Gate 2: plan capacity
 
-**Result: open.** The run of 2026-12-25 finished: the plan answered all 173 calls in 8.9 minutes. The readings of the plan's usage meter are still missing, so the gate is not decided yet.
+**Result (2026-12-25): passed.** A topic build plus a full interview fits Larry's Max plan (T-19). The plan answered all 173 calls in 8.9 minutes. Right after the run both meters stood at 3%, which is about 6% at normal limits (see the report).
 
 ### How it is measured
 
@@ -91,10 +91,16 @@ The rise of the weekly meter shows how many such runs fit in a week. That is rec
 
 ### Report
 
-| | Before | After |
+| Meter | Before | After |
 |---|---|---|
-| Five hour meter | to fill in | to fill in |
-| Weekly meter | to fill in | to fill in |
+| Five hour | not noted | 3%, 19 minutes into the window |
+| Weekly (all models) | not noted | 3%, on day 5 of 7 |
+
+The readings before the run were not saved, so 3% is the most the run can have used, not its exact share:
+
+- **The weekly meter** covers everything Larry did on the plan that week, this run included. So the run used at most 3% of a week.
+- **The five hour meter** shows the same 3%, if the whole run fell in the window that was open at the reading. That is likely, as the run took 8.9 minutes, but its start time was not noted. The gate does not depend on it: usage credits were off, so the plan would have refused calls at a full meter, and it refused none.
+- **Double usage was on.** Until 2027-01-03 usage counts half toward both meters ([Anthropic's terms](https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion)). At normal limits the figures are about 6%, or roughly 15 such runs in a week or in one window. An interview on content that already has its topic tree uses less.
 
 Run by Larry on his Windows laptop, 2026-12-25, on his `ImageSkinForLLM` repository. It is larger than the measurement needs, so only the first 25 of its 118 parts were used: 16,531 lines.
 

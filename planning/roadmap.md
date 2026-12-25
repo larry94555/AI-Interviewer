@@ -10,7 +10,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 
 | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
 |---|---|---|---|---|---|---|
-| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 88.9% | 8 of 9 | 10.0% |
+| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 100% | 9 of 9 | 10.0% |
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 0% | 0 of 3 | 3.3% |
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 0% | 0 of 3 | 3.3% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.0% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.6% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.8% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.9% |
-| | **Total** | | **90** | **8.9%** | **8 of 90** | **100%** |
+| | **Total** | | **90** | **10.0%** | **9 of 90** | **100%** |
 
 Sizes: 28 Simple, 62 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -142,13 +142,13 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - **Can show:** the spike prints the first turn's start up time, the later turns' times, and the time from interrupt to the stream stopping.
 - **Built:** `interviewer spike session` (`src/interviewer/spike.py`): 10 turns and an interrupted 11th in one `interviewer` session, 11 calls through the gate and the caps. Claude numbers its questions, so the printed answers show that the session remembers the earlier turns. The three log lines are in `agent_sdk.py`: the start up time, the length of a session and its number of calls, and the time from an interrupt until the session is free again. All model times now use a finer clock, because the old one moves in steps of 16 ms on Windows. As planned, with one note: a session already stayed open across turns since R5, so nothing was added to keep one per role; the typed interview opens its sessions once and keeps them. The figures on Larry's laptop come from his manual run.
 
-### R7. Plan capacity measurement (Medium) · items GATE-2 (part 1), SPIKE-4 (partial)
+### R7. Plan capacity measurement (Medium) · items GATE-2 (part 1), SPIKE-4 (partial) · Done in [PR #14](https://github.com/larry94555/ai-interviewer/pull/14)
 - `interviewer spike capacity <repo>` replays a full interview's worth of calls on Larry's plan: a topic build sized workload, 35 interviewer turns on the fast model and k = 3 final grading on the strong model (decision rows R5 and R7).
 - Records the usage the SDK reports per call and per phase, and times the final grading phase for the time to results estimate (R27); Larry notes the plan's usage meter before and after.
 - Results go in `planning/gates.md`.
 - Log lines: `capacity.phase.start`, `capacity.phase.end`.
 - **Can show:** the capacity report in `planning/gates.md` says whether a topic build plus a full interview fits Larry's Max plan (T-19), or what to shrink.
-- **Progress:** the command, its report and its log lines are in [PR #14](https://github.com/larry94555/ai-interviewer/pull/14), and `planning/gates.md` says what is measured and when the gate passes. Larry's run of 2026-12-25 finished (173 calls, 8.9 minutes) and its report is in `planning/gates.md`. Left: the readings of the plan's usage meter and the gate's result. R7 counts as done once those are in.
+- **Built:** `interviewer spike capacity <repo>` (`src/interviewer/capacity.py`), which reads the text files git tracks, up to about 20,000 lines, makes the calls and prints calls, minutes and tokens per phase, also when it stops early. `Reply` now carries the tokens of its call. Larry's run on 2026-12-25 passed Gate 2: 173 calls in 8.9 minutes, topic build 6.7 minutes, final grading 1.1 minutes, at most about 6% of the plan's normal limits. As planned, with one gap: the meter was not noted before the run, so its share is an upper limit.
 
 ## Milestone 2: Scoring core
 
