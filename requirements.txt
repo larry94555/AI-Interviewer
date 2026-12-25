@@ -1,6 +1,7 @@
 # Pinned versions of the app's dependencies and the development tools.
 # Install with: python -m pip install -r requirements.txt -e .
 claude-agent-sdk==0.2.205
+pydantic==2.14.4
 pytest==9.2.0
 pytest-cov==7.1.0
 ruff==0.17.7

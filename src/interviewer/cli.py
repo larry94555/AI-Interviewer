@@ -18,6 +18,7 @@ from interviewer.logs import log_event, setup_logging
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.spike import session_spike
+from interviewer.tree import TreeError, load_tree, shape_problems
 from interviewer.usage import CappedModelClient, CapReached, calls_today
 
 ASK_SYSTEM_PROMPT = "Answer the user's question in plain text."
@@ -51,6 +52,10 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="the folder of a git repository; the text files git tracks in it are sent to Claude",
     )
+    tree = commands.add_parser("tree", help="look at a topic tree")
+    tree_commands = tree.add_subparsers(dest="tree_command", required=True)
+    check = tree_commands.add_parser("check", help="report what is wrong with the tree's shape")
+    check.add_argument("file", type=Path, help="the topics.json file")
     return parser
 
 
@@ -68,10 +73,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     try:
         config, models = _start()
+        if isinstance(sys.stdout, io.TextIOWrapper):
+            # Sent to a file, Windows output can't hold every character: print "?" for those.
+            sys.stdout.reconfigure(errors="replace")
         if args.command in ("ask", "spike"):
-            if isinstance(sys.stdout, io.TextIOWrapper):
-                # Sent to a file, Windows output can't hold every character: print "?" for those.
-                sys.stdout.reconfigure(errors="replace")
             client = CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
             if args.command == "ask":
                 asyncio.run(_ask(client, args.prompt))
@@ -79,6 +84,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 asyncio.run(session_spike(client))
             else:
                 asyncio.run(capacity_spike(client, models, args.repo))
+        elif args.command == "tree":
+            _check_tree(args.file)
         elif args.config_command == "models":
             _show_models(models, calls_today(config.settings.calls_file))
         else:
@@ -86,7 +93,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as error:
         print(f"interviewer: configuration error: {error}", file=sys.stderr)
         return 2
-    except (CapReached, ContentError, ModelError) as error:
+    except (CapReached, ContentError, ModelError, TreeError) as error:
         print(f"interviewer: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
@@ -103,6 +110,20 @@ async def _ask(client: ModelClient, prompt: str) -> None:
                     print(item, end="", flush=True)
         finally:
             print()  # also after half an answer, so that an error starts on its own line
+
+
+def _check_tree(file: Path) -> None:
+    tree = load_tree(file)
+    problems = shape_problems(tree)
+    for node, problem in problems:
+        print(f"{node}: {problem}")
+    if problems:
+        # Without the nodes: their titles come from the content.
+        log_event(logging.ERROR, "tree.shape_error", file=file, problems=len(problems))
+        raise TreeError(f"{file} has shape problems: {len(problems)}")
+    topics = [topic for _, topic in tree.walk()]
+    claims = sum(len(topic.claims) for topic in topics)
+    print(f"OK: {len(topics)} topics, {claims} claims, no shape problems")
 
 
 def _start() -> tuple[LoadedConfig, ModelConfig]:

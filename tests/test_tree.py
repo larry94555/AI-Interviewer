@@ -1,0 +1,194 @@
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from interviewer.cli import main
+from interviewer.tree import TopicTree, TreeError, load_tree, shape_problems, synthetic_tree
+
+
+def _claims(topic: str, count: int = 5) -> list[dict[str, Any]]:
+    source = {"file": "a.py", "first_line": 3, "last_line": 9}
+    return [
+        {"id": f"{topic}-c{n}", "text": "It is so.", "source": source, "difficulty": "easy"}
+        for n in range(count)
+    ]
+
+
+def _topic(id_: str, *subtopics: dict[str, Any], claims: int = 5) -> dict[str, Any]:
+    return {
+        "id": id_,
+        "title": f"About {id_}",
+        "claims": _claims(id_, claims),
+        "subtopics": list(subtopics),
+    }
+
+
+def _tree(*topics: dict[str, Any]) -> dict[str, Any]:
+    return {"topics": list(topics)}
+
+
+def _problems(tree: dict[str, Any]) -> list[tuple[str, str]]:
+    return shape_problems(TopicTree.model_validate_json(json.dumps(tree)))
+
+
+def _save(folder: Path, tree: object) -> Path:
+    file = folder / "topics.json"
+    file.write_text(json.dumps(tree), encoding="utf-8-sig")  # as Windows PowerShell 5.1 saves it
+    return file
+
+
+def _logged(folder: Path) -> list[dict[str, Any]]:
+    log_file = folder / "ai-interviewer-data" / "logs" / "interviewer.log"
+    return [json.loads(line) for line in log_file.read_text("utf-8").splitlines()]
+
+
+def test_the_limits_themselves_are_allowed() -> None:
+    small = _tree(_topic("A", _topic("A.1"), _topic("A.2")), _topic("B"), _topic("C"))
+    assert _problems(small) == []
+    eight = [_topic(f"A.{n}", claims=15) for n in range(8)]
+    large = _tree(_topic("A", *eight), *[_topic(letter) for letter in "BCDEFGH"])
+    assert _problems(large) == []
+
+
+def test_every_node_that_breaks_a_rule_is_named() -> None:
+    nine = [_topic(f"B.{n}") for n in range(9)]
+    tree = _tree(_topic("A", _topic("A.1", claims=4)), _topic("B", *nine, claims=16))
+    assert _problems(tree) == [
+        ("level 1", "2 topics, must be 3 to 8"),
+        ("A 'About A'", "1 subtopics, must be 2 to 8"),
+        ("A.1 'About A.1'", "4 claims, must be 5 to 15"),
+        ("B 'About B'", "9 subtopics, must be 2 to 8"),
+        ("B 'About B'", "16 claims, must be 5 to 15"),
+    ]
+    assert _problems(_tree(*[_topic(letter) for letter in "ABCDEFGHI"])) == [
+        ("level 1", "9 topics, must be 3 to 8")
+    ]
+
+
+def test_ids_used_twice_are_named() -> None:
+    tree = _tree(_topic("A"), _topic("B"), {**_topic("C"), "id": "a"})
+    tree["topics"][1]["claims"][0]["id"] = "A-c0"
+    assert _problems(tree) == [
+        ("B 'About B'", "the id A-c0 is used more than once"),
+        ("a 'About C'", "the id a is used more than once"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"file": "a.py", "first_line": 3, "last_line": 3},
+        {"file": "a.pdf", "page": 1},
+        {"file": "a.mp3", "seconds": 0},
+    ],
+)
+def test_a_source_is_lines_or_a_page_or_a_time(tmp_path: Path, source: dict[str, Any]) -> None:
+    tree = _tree(_topic("A"))
+    tree["topics"][0]["claims"][0]["source"] = source
+    loaded = load_tree(_save(tmp_path, tree)).topics[0].claims[0].source
+    assert loaded.model_dump(exclude_none=True) == source
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"id": "1.1"}, r"topics\[0\].claims\[0\].id: String should match pattern"),
+        ({"id": "A*"}, "id: String should match pattern"),
+        ({"text": " "}, "text: String should match pattern"),
+        ({"difficulty": "tricky"}, "difficulty: Input should be 'easy', 'medium' or 'hard'"),
+        ({"grade": 1}, "grade: Extra inputs are not permitted"),
+        ({"source": {"file": "a.py"}}, "source: Value error, needs one of"),
+        ({"source": {"file": "a.py", "page": 1, "seconds": 2}}, "needs one of"),
+        ({"source": {"file": "a.py", "first_line": 2}}, "go together"),
+        ({"source": {"file": "a.py", "first_line": 2, "last_line": 1}}, "before first_line"),
+        ({"source": {"file": "a.py", "page": "1"}}, "page: Input should be a valid integer"),
+    ],
+)
+def test_a_claim_that_does_not_match_the_schema_is_refused(
+    tmp_path: Path, change: dict[str, Any], message: str
+) -> None:
+    tree = _tree(_topic("A"))
+    tree["topics"][0]["claims"][0].update(change)
+    with pytest.raises(TreeError, match=message):
+        load_tree(_save(tmp_path, tree))
+
+
+def test_files_that_cannot_be_read_are_refused(tmp_path: Path) -> None:
+    file = tmp_path / "topics.json"
+    with pytest.raises(TreeError, match="cannot read .*topics.json: No such file"):
+        load_tree(file)
+    file.write_text("{", encoding="utf-8")
+    with pytest.raises(TreeError, match="not a topic tree:\n  the file: Invalid JSON"):
+        load_tree(file)
+    file.write_bytes(b"\xff\xfe{")
+    with pytest.raises(TreeError, match="not saved as UTF-8"):
+        load_tree(file)
+    with pytest.raises(TreeError, match=r"topics\[4\].*\n  and 5 more$"):
+        load_tree(_save(tmp_path, {"topics": [1] * 10}))
+
+
+def test_nesting_without_end_is_refused(tmp_path: Path) -> None:
+    file = tmp_path / "topics.json"
+    file.write_text('{"topics": [' + '{"subtopics": [' * 100_000, encoding="utf-8")
+    with pytest.raises(TreeError, match="not a topic tree"):
+        load_tree(file)
+
+
+@pytest.mark.parametrize("levels", [1, 2, 3, 4])
+def test_synthetic_trees_keep_the_shape_rules(tmp_path: Path, levels: int) -> None:
+    for seed in range(5):
+        tree = synthetic_tree(seed, levels)
+        assert shape_problems(tree) == []
+        assert max(level for level, _ in tree.walk()) == levels
+        assert tree == synthetic_tree(seed, levels)
+    assert synthetic_tree(0, levels) != synthetic_tree(1, levels)
+    assert load_tree(_save(tmp_path, tree.model_dump(mode="json"))) == tree
+
+
+def test_walk_gives_each_topic_before_its_subtopics() -> None:
+    tree = _tree(_topic("A", _topic("A.1", _topic("A.1.1")), _topic("A.2")), _topic("B"))
+    walked = TopicTree.model_validate_json(json.dumps(tree)).walk()
+    assert [(level, topic.id) for level, topic in walked] == [
+        (1, "A"),
+        (2, "A.1"),
+        (3, "A.1.1"),
+        (2, "A.2"),
+        (1, "B"),
+    ]
+
+
+def test_tree_check_passes_a_valid_tree(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    file = _save(
+        tmp_path, _tree(_topic("A", _topic("A.1"), _topic("A.2")), _topic("B"), _topic("C"))
+    )
+    assert main(["tree", "check", str(file)]) == 0
+    assert capsys.readouterr().out == "OK: 5 topics, 25 claims, no shape problems\n"
+    loaded = _logged(tmp_path)[-1]
+    assert loaded["event"] == "tree.loaded"
+    assert (loaded["topics"], loaded["levels"], loaded["claims"]) == (5, 2, 25)
+
+
+def test_tree_check_prints_and_logs_the_problems(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = _save(tmp_path, _tree(_topic("A"), _topic("B", claims=2)))
+    assert main(["tree", "check", str(file)]) == 1
+    output = capsys.readouterr()
+    assert output.out.splitlines() == [
+        "level 1: 2 topics, must be 3 to 8",
+        "B 'About B': 2 claims, must be 5 to 15",
+    ]
+    assert f"interviewer: {file} has shape problems: 2" in output.err
+    event = _logged(tmp_path)[-1]
+    assert (event["event"], event["problems"]) == ("tree.shape_error", 2)
+    assert "About" not in json.dumps(event)
+
+
+def test_tree_check_stops_at_a_file_that_is_no_tree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["tree", "check", str(_save(tmp_path, {}))]) == 1
+    assert "topics: Field required" in capsys.readouterr().err
+    assert _logged(tmp_path)[-1]["event"] == "tree.load_error"
