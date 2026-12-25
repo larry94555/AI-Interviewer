@@ -9,8 +9,10 @@ from typing import Annotated, Literal, Self
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
     StringConstraints,
+    Tag,
     ValidationError,
     model_validator,
 )
@@ -24,9 +26,10 @@ CLAIMS = (5, 15)
 
 ERRORS_SHOWN = 5
 
-# Spreadsheets count the audit rows by id. They read 1.1 and 1.10 as the same number and * as "any
-# text", so an id starts with a letter and holds few other characters.
-Id = Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9._-]*$")]
+# Such as A.1.2 for a topic and A.1.2-c3 for a claim. The audit spreadsheets count rows by id, and
+# they change freer ids: 1.10 becomes the number 1.1, JAN-1 a date, and * matches any text.
+TopicId = Annotated[str, StringConstraints(pattern=r"^[A-Z](\.[0-9]+)*$")]
+ClaimId = Annotated[str, StringConstraints(pattern=r"^[A-Z](\.[0-9]+)*-c[0-9]+$")]
 Text = Annotated[str, StringConstraints(pattern=r"\S")]  # not blank
 
 
@@ -39,37 +42,60 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True, allow_inf_nan=False)
 
 
-class Source(_Model):
-    """Where in the content a claim comes from: lines, a page or a time."""
-
+class LineSource(_Model):
     file: Text
-    first_line: int | None = Field(default=None, ge=1)
-    last_line: int | None = Field(default=None, ge=1)
-    page: int | None = Field(default=None, ge=1)
-    seconds: float | None = Field(default=None, ge=0)  # from the start of a recording
+    first_line: int = Field(ge=1)
+    last_line: int = Field(ge=1)
 
     @model_validator(mode="after")
-    def _one_place(self) -> Self:
-        if (self.first_line is None) != (self.last_line is None):
-            raise ValueError("first_line and last_line go together")
-        if sum(place is not None for place in (self.first_line, self.page, self.seconds)) != 1:
-            raise ValueError("needs one of: first_line and last_line, page, seconds")
-        if self.first_line and self.last_line and self.last_line < self.first_line:
+    def _in_order(self) -> Self:  # the one rule that the JSON schema cannot hold
+        if self.last_line < self.first_line:
             raise ValueError("last_line is before first_line")
         return self
+
+
+class PageSource(_Model):
+    file: Text
+    page: int = Field(ge=1)
+
+
+class TimeSource(_Model):
+    file: Text
+    seconds: float = Field(ge=0)  # from the start of a recording
+
+
+def _source_kind(source: object) -> str | None:
+    """Pick the kind first, so that an error is about that kind and not about all three."""
+    names = source if isinstance(source, dict) else getattr(source, "__dict__", {})
+    if "first_line" in names or "last_line" in names:
+        return "lines"
+    return next((name for name in ("page", "seconds") if name in names), None)
+
+
+# Where in the content a claim comes from.
+Source = Annotated[
+    Annotated[LineSource, Tag("lines")]
+    | Annotated[PageSource, Tag("page")]
+    | Annotated[TimeSource, Tag("seconds")],
+    Discriminator(
+        _source_kind,
+        custom_error_type="source_kind",
+        custom_error_message="needs one of: first_line and last_line, page, seconds",
+    ),
+]
 
 
 class Claim(_Model):
     """A short, checkable statement; the basis of a question."""
 
-    id: Id
+    id: ClaimId
     text: Text
     source: Source
     difficulty: Literal["easy", "medium", "hard"]
 
 
 class Topic(_Model):
-    id: Id
+    id: TopicId
     title: Text
     claims: tuple[Claim, ...]  # its question pool
     subtopics: tuple["Topic", ...] = ()
@@ -138,9 +164,9 @@ def shape_problems(tree: TopicTree) -> list[tuple[str, str]]:
             problems.append((node, f"{count} {what}, must be {fewest} to {most}"))
 
     def check_id(node: str, id_: str, seen: set[str]) -> None:
-        if id_.lower() in seen:  # spreadsheets do not tell A from a
+        if id_ in seen:
             problems.append((node, f"the id {id_} is used more than once"))
-        seen.add(id_.lower())
+        seen.add(id_)
 
     topic_ids: set[str] = set()
     claim_ids: set[str] = set()
@@ -182,7 +208,7 @@ def synthetic_tree(seed: int, levels: int = 3) -> TopicTree:
         return Claim(
             id=id_,
             text=f"Statement {id_}",
-            source=Source(file="synthetic.md", first_line=line, last_line=line + 5),
+            source=LineSource(file="synthetic.md", first_line=line, last_line=line + 5),
             difficulty=rng.choice(("easy", "medium", "hard")),
         )
 

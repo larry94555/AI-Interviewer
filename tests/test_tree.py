@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 
 from interviewer.cli import main
 from interviewer.tree import TopicTree, TreeError, load_tree, shape_problems, synthetic_tree
@@ -68,11 +69,11 @@ def test_every_node_that_breaks_a_rule_is_named() -> None:
 
 
 def test_ids_used_twice_are_named() -> None:
-    tree = _tree(_topic("A"), _topic("B"), {**_topic("C"), "id": "a"})
+    tree = _tree(_topic("A"), _topic("B"), {**_topic("C"), "id": "A"})
     tree["topics"][1]["claims"][0]["id"] = "A-c0"
     assert _problems(tree) == [
         ("B 'About B'", "the id A-c0 is used more than once"),
-        ("a 'About C'", "the id a is used more than once"),
+        ("A 'About C'", "the id A is used more than once"),
     ]
 
 
@@ -88,20 +89,28 @@ def test_a_source_is_lines_or_a_page_or_a_time(tmp_path: Path, source: dict[str,
     tree = _tree(_topic("A"))
     tree["topics"][0]["claims"][0]["source"] = source
     loaded = load_tree(_save(tmp_path, tree)).topics[0].claims[0].source
-    assert loaded.model_dump(exclude_none=True) == source
+    assert loaded.model_dump() == source
 
 
 @pytest.mark.parametrize(
     ("change", "message"),
     [
         ({"id": "1.1"}, r"topics\[0\].claims\[0\].id: String should match pattern"),
-        ({"id": "A*"}, "id: String should match pattern"),
+        ({"id": "A*-c1"}, "id: String should match pattern"),
+        ({"id": "JAN-1"}, "id: String should match pattern"),
+        ({"id": "A.1"}, "id: String should match pattern"),
         ({"text": " "}, "text: String should match pattern"),
         ({"difficulty": "tricky"}, "difficulty: Input should be 'easy', 'medium' or 'hard'"),
         ({"grade": 1}, "grade: Extra inputs are not permitted"),
-        ({"source": {"file": "a.py"}}, "source: Value error, needs one of"),
-        ({"source": {"file": "a.py", "page": 1, "seconds": 2}}, "needs one of"),
-        ({"source": {"file": "a.py", "first_line": 2}}, "go together"),
+        (
+            {"source": {"file": "a.py"}},
+            "source: needs one of: first_line and last_line, page, seconds",
+        ),
+        (
+            {"source": {"file": "a.py", "page": 1, "seconds": 2}},
+            "seconds: Extra inputs are not permitted",
+        ),
+        ({"source": {"file": "a.py", "first_line": 2}}, "last_line: Field required"),
         ({"source": {"file": "a.py", "first_line": 2, "last_line": 1}}, "before first_line"),
         ({"source": {"file": "a.py", "page": "1"}}, "page: Input should be a valid integer"),
     ],
@@ -113,6 +122,41 @@ def test_a_claim_that_does_not_match_the_schema_is_refused(
     tree["topics"][0]["claims"][0].update(change)
     with pytest.raises(TreeError, match=message):
         load_tree(_save(tmp_path, tree))
+
+
+@pytest.mark.parametrize("id_", ["1.1", "JAN-1", "JAN1", "a", "A.", "A*", "A-c1", "A\n"])
+def test_topic_ids_that_a_spreadsheet_could_change_are_refused(tmp_path: Path, id_: str) -> None:
+    with pytest.raises(TreeError, match=r"topics\[0\].id: String should match pattern"):
+        load_tree(_save(tmp_path, _tree({**_topic("A"), "id": id_})))
+
+
+@pytest.mark.parametrize(
+    ("place", "valid"),
+    [
+        ({"first_line": 2, "last_line": 3}, True),
+        ({"page": 1}, True),
+        ({"seconds": 1.5}, True),
+        ({}, False),
+        ({"first_line": 2}, False),
+        ({"last_line": 2}, False),
+        ({"page": 1, "seconds": 2}, False),
+        ({"first_line": 2, "last_line": 3, "page": 1}, False),
+        ({"page": None}, False),
+    ],
+)
+def test_the_json_schema_and_the_loader_agree_on_sources(
+    tmp_path: Path, place: dict[str, Any], valid: bool
+) -> None:
+    schema = TopicTree.model_json_schema()
+    Draft202012Validator.check_schema(schema)
+    tree = _tree(_topic("A"))
+    tree["topics"][0]["claims"][0]["source"] = {"file": "a", **place}
+    assert Draft202012Validator(schema).is_valid(tree) == valid
+    if valid:
+        load_tree(_save(tmp_path, tree))
+    else:
+        with pytest.raises(TreeError):
+            load_tree(_save(tmp_path, tree))
 
 
 def test_files_that_cannot_be_read_are_refused(tmp_path: Path) -> None:

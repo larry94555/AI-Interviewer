@@ -54,7 +54,7 @@ interviewer tree check topics.json
 
 `spike capacity` measures how much of your Claude plan a full interview uses. **It uses a real part of your plan:** about 150 to 175 calls, as many as a topic build, a 35 question interview and its final grading (each answer graded 3 times) would make. Give it the folder of a git repository. It sends Claude the text files that git tracks there, up to about 20,000 lines, never the files git ignores, and never through a link. You answer nothing: the answers are made from the statements Claude wrote. Note the plan's usage meter before and after (run `claude`, then type `/usage`). The command ends with a table of completed calls, time and tokens per phase. If it stops early, such as at a plan limit or a cap, the table leaves out the calls that failed or were stopped. What it is for and how to read it: [planning/gates.md](planning/gates.md).
 
-`tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no id used twice. It does not call Claude. The app cannot build a tree from content yet.
+`tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no topic id or claim id used twice. A topic id looks like `A` or `A.1.2`, and a claim id like `A.1.2-c3`. It does not call Claude. The app cannot build a tree from content yet.
 
 ## Settings
 
