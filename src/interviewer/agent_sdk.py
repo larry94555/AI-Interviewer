@@ -217,7 +217,8 @@ class _AgentSdkSession:
         interrupted = False
         if self._interrupted_at is not None:
             interrupted = True
-            self._log("interrupted", seconds=_since(self._interrupted_at))
+            # "success" means that the answer was already complete when the interrupt arrived.
+            self._log("interrupted", seconds=_since(self._interrupted_at), result=result.subtype)
         failed = result.is_error and not interrupted
         fields: dict[str, object] = {
             "seconds": _since(start),

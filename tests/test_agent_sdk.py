@@ -195,6 +195,7 @@ def test_interrupt_ends_the_answer_and_the_session_goes_on(tmp_path: Path, fake:
     assert all(line["level"] == "INFO" for line in log)
     stops = [i for i, line in enumerate(log) if line["event"] == "model.call.interrupted"]
     assert len(stops) == 1 and log[stops[0]]["seconds"] >= 0
+    assert log[stops[0]]["result"] == "error_during_execution"
     assert (log[stops[0] + 1]["event"], log[stops[0] + 1]["interrupted"]) == (
         "model.call.end",
         True,

@@ -48,7 +48,7 @@ interviewer spike session
 
 `ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
 
-`spike session` measures how fast Claude answers on this computer. It opens one session, asks for 10 short questions in it, interrupts an 11th answer, and prints the start up time, the time of each turn and the time from the interrupt until the session is free again. It makes 11 calls to the `interviewer` role's model.
+`spike session` measures how fast Claude answers on this computer. It opens one session, asks for 10 short questions in it, interrupts an 11th answer, and prints the start up time, the time of each turn and the time from the interrupt until the answer stops arriving. If a turn gives no complete answer, or the interrupt does not take effect, it stops and says that the measurement failed. It makes 11 calls to the `interviewer` role's model.
 
 ## Settings
 
