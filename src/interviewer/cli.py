@@ -12,6 +12,7 @@ from pathlib import Path
 
 from interviewer import __version__
 from interviewer.agent_sdk import AgentSdkClient
+from interviewer.capacity import ContentError, capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, load_config
 from interviewer.logs import log_event, setup_logging
 from interviewer.model import ModelClient, ModelError, Reply
@@ -40,6 +41,12 @@ def build_parser() -> argparse.ArgumentParser:
     spike_commands.add_parser(
         "session", help="time 10 turns in one session and an interrupt (11 Claude calls)"
     )
+    capacity = spike_commands.add_parser(
+        "capacity",
+        help="measure what a topic build, an interview and its grading use of your Claude plan "
+        "(150 to 175 Claude calls)",
+    )
+    capacity.add_argument("repo", type=Path, help="the folder of a git repository to use")
     return parser
 
 
@@ -62,9 +69,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 # Sent to a file, Windows output can't hold every character: print "?" for those.
                 sys.stdout.reconfigure(errors="replace")
             client = CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
-            asyncio.run(
-                _ask(client, args.prompt) if args.command == "ask" else session_spike(client)
-            )
+            if args.command == "ask":
+                asyncio.run(_ask(client, args.prompt))
+            elif args.spike_command == "session":
+                asyncio.run(session_spike(client))
+            else:
+                asyncio.run(capacity_spike(client, models, args.repo))
         elif args.config_command == "models":
             _show_models(models, calls_today(config.settings.calls_file))
         else:
@@ -72,7 +82,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as error:
         print(f"interviewer: configuration error: {error}", file=sys.stderr)
         return 2
-    except (CapReached, ModelError) as error:
+    except (CapReached, ContentError, ModelError) as error:
         print(f"interviewer: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

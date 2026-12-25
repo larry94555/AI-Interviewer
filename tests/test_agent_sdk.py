@@ -138,6 +138,14 @@ def test_streams_text_then_the_reply_and_logs_the_call(tmp_path: Path, fake: Fak
     assert "What?" not in json.dumps(events(tmp_path))
 
 
+def test_reply_holds_the_tokens_used(tmp_path: Path, fake: FakeSdk) -> None:
+    fake.answers = [ANSWER, [result(usage=None)]]
+    (*_, reply), (nothing,) = ask(tmp_path, "What?", "Sure?")
+    assert (reply.usage["input_tokens"], reply.usage["output_tokens"]) == (12, 9)
+    assert reply.usage["cache_read_input_tokens"] == 0
+    assert nothing.usage.total() == 0
+
+
 def test_claude_code_runs_as_a_plain_model(tmp_path: Path, fake: FakeSdk) -> None:
     fake.answers = [ANSWER]
     ask(tmp_path, "What?")

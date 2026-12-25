@@ -2,7 +2,7 @@
 
 This file records the two feasibility gates from [features.md](features.md) section 1: may the app run on Larry's own Claude plan (Gate 1, GATE-1), and does a full interview fit that plan (Gate 2, GATE-2). It also records what happens if a gate fails (GATE-3).
 
-Gate 1 was read for roadmap R1. Gate 2 is measured in roadmap R7 and recorded here then.
+Gate 1 was read for roadmap R1. Gate 2 is measured with the command from roadmap R7, and its result is recorded here.
 
 ## Gate 1: permitted use
 
@@ -65,4 +65,35 @@ From GATE-3 and decision row R1 in [roadmap.md](roadmap.md):
 
 ## Gate 2: plan capacity
 
-Not yet measured. Roadmap R7 records the capacity report here.
+**Result: not yet measured.** The command is ready (roadmap R7). Larry runs it on his plan, and the report goes here.
+
+### How it is measured
+
+`interviewer spike capacity <repo>` makes the Claude calls of one topic build and one full interview, through the model gate and the caps. The prompts have the size and shape planned for the real ones, which are built later.
+
+| Phase | Role | Calls | What is sent |
+|---|---|---|---|
+| Summaries | `chunk_summarizer` | 1 for each part of 40,000 characters, at most 25 parts (about 20,000 lines, the size in T-16) | The part. 3 sessions side by side. |
+| Topic tree | `topic_modeler` | 1 for the tree, then 1 for each main topic (3 to 8) | All summaries, then each topic to write its pools of claims for |
+| Interview | `interviewer` | 35, in one session | The last answer, the claim to test next and 4,000 characters of the content |
+| Final grading | `grader` | 105: 35 answers, k = 3 | The claim, question, answer and 4,000 characters of the content. 3 sessions side by side, one for each run. |
+
+The person's answers are put together from the claims, so no calls are made to play the person.
+
+**Not included**, because they are not built yet: retries, speculative questions (ASK-7) and the voice path. GATE-2 is measured again with the real parts before release.
+
+### When it passes
+
+- The run finishes, so the plan answered every call, **and**
+- the plan's five hour meter rises by less than 100 points from start to end, so that a topic build plus one interview fits in one five hour window.
+
+The rise of the weekly meter shows how many such runs fit in a week. That is recorded too, but it does not decide the gate. The meter covers everything done on the plan, so nothing else should use Claude during the run, and the run should not cross the time at which the five hour meter resets. If the gate fails, the path above applies.
+
+### Report
+
+| | Before | After |
+|---|---|---|
+| Five hour meter | to fill in | to fill in |
+| Weekly meter | to fill in | to fill in |
+
+The command's table goes here.
