@@ -1,5 +1,9 @@
 import asyncio
 import json
+import sqlite3
+import time
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -61,23 +65,48 @@ def test_a_run_cap_starts_again_with_a_new_run_and_a_day_cap_does_not(tmp_path: 
     assert len(fake.prompts) == 1
 
 
-def test_a_day_cap_starts_again_the_next_day(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class Clock(date):
-        now = date(2026, 12, 24)
+class Clock(date):
+    now = date(2026, 12, 24)
 
-        @classmethod
-        def today(cls) -> date:  # type: ignore[override]
-            return cls.now
+    @classmethod
+    def today(cls) -> date:  # type: ignore[override]
+        return cls.now
 
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> type[Clock]:
+    monkeypatch.setattr(Clock, "now", date(2026, 12, 24))
     monkeypatch.setattr(usage, "date", Clock)
+    return Clock
+
+
+def test_a_day_cap_starts_again_the_next_day(tmp_path: Path, clock: type[Clock]) -> None:
     client, _ = capped(tmp_path, "[caps.day]\nall = 1\n")
     asyncio.run(ask(client, "interviewer"))
     with pytest.raises(CapReached):
         asyncio.run(ask(client, "interviewer"))
-    Clock.now = date(2026, 12, 25)
+    clock.now = date(2026, 12, 25)
     asyncio.run(ask(client, "interviewer"))
+
+
+def test_a_call_counts_on_the_day_its_stream_is_first_read(
+    tmp_path: Path, clock: type[Clock]
+) -> None:
+    client, fake = capped(tmp_path, "[caps.day]\nall = 1\n")
+
+    async def run() -> None:
+        async with client.open_session("interviewer", "Ask questions.") as session:
+            session.send("never read")
+            stream = session.send("read tomorrow")
+            assert calls_today(tmp_path / "calls.db") == {}
+            clock.now = date(2026, 12, 25)
+            assert [item async for item in stream] == ["Next?", Reply("Next?")]
+            with pytest.raises(CapReached):
+                await anext(session.send("one too many"))
+
+    asyncio.run(run())
+    assert fake.prompts == [("interviewer", "read tomorrow")]
+    assert calls_today(tmp_path / "calls.db") == {HAIKU: 1}
 
 
 @pytest.mark.parametrize("period", ["run", "day"])
@@ -131,4 +160,63 @@ def test_no_call_is_made_when_the_counts_cannot_be_used(tmp_path: Path) -> None:
     (tmp_path / "calls.db").write_text("not a database, " * 100, encoding="utf-8")
     with pytest.raises(ConfigError, match="cannot use the Claude call counts in .*calls.db"):
         asyncio.run(ask(client, "interviewer"))
+    assert fake.prompts == []
+
+
+@contextmanager
+def another_run_holds(calls_file: Path) -> Iterator[sqlite3.Connection]:
+    with closing(sqlite3.connect(calls_file, isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        yield other
+
+
+def test_waiting_for_another_run_does_not_hold_up_the_event_loop(tmp_path: Path) -> None:
+    client, _ = capped(tmp_path, "")
+
+    async def run() -> None:
+        with another_run_holds(tmp_path / "calls.db") as other:
+            call = asyncio.create_task(ask(client, "interviewer"))
+            longest = 0.0
+            for _ in range(15):
+                start = time.monotonic()
+                await asyncio.sleep(0.02)
+                longest = max(longest, time.monotonic() - start)
+            assert longest < 0.25  # with a blocking wait it is the whole lock wait, 5 s
+            assert not call.done()
+            other.execute("COMMIT")
+            await call
+
+    asyncio.run(run())
+    assert calls_today(tmp_path / "calls.db") == {HAIKU: 1}
+
+
+def test_an_interrupt_while_waiting_for_another_run_stops_the_call(tmp_path: Path) -> None:
+    client, fake = capped(tmp_path, "")
+
+    async def run() -> None:
+        async with client.open_session("interviewer", "Ask questions.") as session:
+
+            async def read() -> list[str | Reply]:
+                return [item async for item in session.send("Begin")]
+
+            with another_run_holds(tmp_path / "calls.db"):
+                call = asyncio.create_task(read())
+                await asyncio.sleep(0.05)
+                await session.interrupt()
+                assert await call == [Reply(interrupted=True)]
+            assert await read() == ["Next?", Reply("Next?")]
+
+    asyncio.run(run())
+    assert len(fake.prompts) == 1
+    assert calls_today(tmp_path / "calls.db") == {HAIKU: 1}
+
+
+def test_no_call_is_made_when_another_run_never_lets_go(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(usage, "LOCK_WAIT_S", 0.05)
+    client, fake = capped(tmp_path, "")
+    with another_run_holds(tmp_path / "calls.db"):
+        with pytest.raises(ConfigError, match="database is locked"):
+            asyncio.run(ask(client, "interviewer"))
     assert fake.prompts == []

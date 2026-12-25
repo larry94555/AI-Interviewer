@@ -1,7 +1,9 @@
 """Usage caps: counts every Claude call and stops before one that would go over a cap."""
 
+import asyncio
 import logging
 import sqlite3
+import time
 from collections import Counter
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, closing, contextmanager
@@ -14,9 +16,16 @@ from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelSession, Reply
 from interviewer.model_config import ALL_MODELS, Cap, ModelConfig
 
+LOCK_WAIT_S = 5.0  # how long to wait for another run that is using the count file
+LOCK_RETRY_S = 0.02
+
 
 class CapReached(Exception):
     """The next Claude call would go over a cap. The message is written for the user."""
+
+
+class CountsBusy(ConfigError):
+    """Another run is using the count file right now."""
 
 
 class CappedModelClient:
@@ -40,10 +49,13 @@ class CappedModelClient:
             yield _CappedSession(self, session, model)
 
     def count_call(self, model: str) -> None:
-        """Count a call that is about to start, or raise ``CapReached`` and count nothing."""
+        """Count a call that is about to start, or raise ``CapReached`` and count nothing.
+
+        Raises ``CountsBusy`` at once, without waiting, so that the event loop is never held up.
+        """
         # Checked and counted in one transaction, so two runs at once can't both take the last call.
         today = date.today()
-        with _calls_on(today, self._calls_file) as (db, day):
+        with _calls_on(today, self._calls_file, wait_s=0) as (db, day):
             for cap in self._config.caps:
                 self._check(cap, model, self._run if cap.period == "run" else day)
             db.execute(
@@ -87,26 +99,55 @@ class _CappedSession:
         self._client = client
         self._session = session
         self._model = model
+        self._waiting = False  # for the count file; the call itself has not started
+        self._interrupted = False  # while waiting
 
-    def send(self, prompt: str) -> AsyncIterator[str | Reply]:
-        self._client.count_call(self._model)
-        return self._session.send(prompt)
+    async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
+        # Runs when the stream is first read, which is also when the real call starts.
+        self._waiting, self._interrupted = True, False
+        try:
+            counted = await self._count()
+        finally:
+            self._waiting = False
+        if not counted:
+            yield Reply(interrupted=True)
+            return
+        async for item in self._session.send(prompt):
+            yield item
+
+    async def _count(self) -> bool:
+        """Count the call, waiting for the file if needed. False if interrupted before that."""
+        give_up = time.monotonic() + LOCK_WAIT_S
+        while not self._interrupted:
+            try:
+                self._client.count_call(self._model)
+                return True
+            except CountsBusy:
+                if time.monotonic() >= give_up:
+                    raise
+            await asyncio.sleep(LOCK_RETRY_S)
+        return False
 
     async def interrupt(self) -> None:
-        await self._session.interrupt()
+        if self._waiting:
+            self._interrupted = True
+        else:
+            await self._session.interrupt()
 
 
 def calls_today(calls_file: Path) -> Counter[str]:
     """Model -> Claude calls made today, by every run."""
-    with _calls_on(date.today(), calls_file) as (_, calls):
+    with _calls_on(date.today(), calls_file, LOCK_WAIT_S) as (_, calls):
         return calls
 
 
 @contextmanager
-def _calls_on(day: date, file: Path) -> Iterator[tuple[sqlite3.Connection, Counter[str]]]:
+def _calls_on(
+    day: date, file: Path, wait_s: float
+) -> Iterator[tuple[sqlite3.Connection, Counter[str]]]:
     """The calls of a day, with the file locked until the block ends. An error undoes changes."""
     try:
-        with closing(sqlite3.connect(file, isolation_level=None)) as db:
+        with closing(sqlite3.connect(file, timeout=wait_s, isolation_level=None)) as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute(
                 "CREATE TABLE IF NOT EXISTS calls "
@@ -116,4 +157,7 @@ def _calls_on(day: date, file: Path) -> Iterator[tuple[sqlite3.Connection, Count
             yield db, Counter(dict(rows.fetchall()))
             db.execute("COMMIT")
     except sqlite3.Error as error:
-        raise ConfigError(f"cannot use the Claude call counts in {file}: {error}") from error
+        busy = getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY
+        raise (CountsBusy if busy else ConfigError)(
+            f"cannot use the Claude call counts in {file}: {error}"
+        ) from error
