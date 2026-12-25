@@ -32,7 +32,7 @@ The app uses your own Claude plan, through the sign-in of Claude Code. If you al
 claude auth login
 ```
 
-`claude auth status --text` shows which account is signed in. The app itself never reads or stores the sign-in. It never uses an API key: if Claude Code would use one, or anything other than a plan, the app stops before it sends anything and says why.
+`claude auth status --text` shows which account is signed in. The app itself never reads or stores the sign-in. It never uses an API key: if Claude Code would use one, or anything other than a plan, the app stops before it sends anything and says why. It also stops when the environment variable `ANTHROPIC_BASE_URL` or `ANTHROPIC_UNIX_SOCKET` is set, because Claude Code would then send your questions to another address.
 
 ## Use
 

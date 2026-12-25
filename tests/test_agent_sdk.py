@@ -17,6 +17,7 @@ from interviewer.model_config import load_model_config
 
 PLAN = {"apiProvider": "firstParty", "subscriptionType": "Claude Max"}
 HAIKU = "claude-haiku-5-5"
+ADDRESS_VARIABLES = ("ANTHROPIC_BASE_URL", "ANTHROPIC_UNIX_SOCKET")
 
 
 def delta(**fields: Any) -> sdk.StreamEvent:
@@ -50,6 +51,7 @@ class FakeSdk:
         self.account: dict[str, Any] = PLAN
         self.answers: list[list[Any]] = []  # an exception in a list is raised
         self.connect_error: Exception | None = None
+        self.info_error: Exception | None = None
         self.options = sdk.ClaudeAgentOptions()
         self.calls: list[str] = []
 
@@ -62,6 +64,8 @@ class FakeSdk:
             raise self.connect_error
 
     async def get_server_info(self) -> dict[str, Any]:
+        if self.info_error:
+            raise self.info_error
         return {"account": self.account}
 
     async def query(self, prompt: str) -> None:
@@ -84,6 +88,8 @@ class FakeSdk:
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSdk:
     fake = FakeSdk()
     monkeypatch.setattr(agent_sdk, "ClaudeSDKClient", fake)
+    for variable in ADDRESS_VARIABLES:
+        monkeypatch.delenv(variable, raising=False)
     return fake
 
 
@@ -141,8 +147,10 @@ def test_claude_code_runs_as_a_plain_model(tmp_path: Path, fake: FakeSdk) -> Non
     assert options.output_format is None
 
 
-def test_structured_output_streams_no_text(tmp_path: Path, fake: FakeSdk) -> None:
-    schema = {"type": "object"}
+@pytest.mark.parametrize("schema", [{"type": "object"}, {}])
+def test_structured_output_streams_no_text(
+    tmp_path: Path, fake: FakeSdk, schema: dict[str, Any]
+) -> None:
     piece = delta(type="input_json_delta", partial_json="{")
     fake.answers = [[text("Here:"), piece, result(structured_output={"grade": "met"})]]
     assert ask(tmp_path, "Grade it", schema=schema) == [[Reply(data={"grade": "met"})]]
@@ -157,7 +165,8 @@ def test_missing_structured_output_is_an_error(tmp_path: Path, fake: FakeSdk) ->
 
 def test_interrupt_ends_the_answer_and_the_session_goes_on(tmp_path: Path, fake: FakeSdk) -> None:
     stopped = result(subtype="error_during_execution", is_error=True)
-    fake.answers = [[text("One"), stopped], [text("Two"), result()]]
+    # " more" had already arrived when the interrupt was sent: it may not come out any more.
+    fake.answers = [[text("One"), text(" more"), stopped], [text("Two"), result()]]
     setup_logging(Settings(tmp_path / "ai-interviewer-data", "ERROR", "INFO"))
 
     async def run() -> list[Any]:
@@ -175,6 +184,25 @@ def test_interrupt_ends_the_answer_and_the_session_goes_on(tmp_path: Path, fake:
     assert asyncio.run(run()) == ["One", Reply("One", interrupted=True), "Two", Reply("Two")]
     assert fake.calls == ["query a", "interrupt", "query b", "disconnect"]
     assert all(line["level"] == "INFO" for line in events(tmp_path))
+
+
+@pytest.mark.parametrize("rest", [[text(" more"), result()], [result()], [], [Exception("gone")]])
+def test_closed_session_gives_nothing_more(tmp_path: Path, fake: FakeSdk, rest: list[Any]) -> None:
+    fake.answers = [[text("One"), *rest]]
+
+    async def run() -> None:
+        client = AgentSdkClient(load_model_config(tmp_path))
+        async with client.open_session("interviewer", "") as session:
+            stream = session.send("a")
+            assert await anext(stream) == "One"
+        with pytest.raises(RuntimeError, match="the session is closed"):
+            await anext(stream)
+        with pytest.raises(RuntimeError, match="the session is closed"):
+            await anext(session.send("b"))
+        await session.interrupt()
+
+    asyncio.run(run())
+    assert fake.calls == ["query a", "disconnect"]
 
 
 def test_second_prompt_during_an_answer_is_refused(tmp_path: Path, fake: FakeSdk) -> None:
@@ -228,6 +256,24 @@ def test_claude_code_that_does_not_start_is_an_error(tmp_path: Path, fake: FakeS
     assert events(tmp_path)[-1]["event"] == "model.connect.failed"
 
 
+def test_failed_sign_in_check_is_an_error(tmp_path: Path, fake: FakeSdk) -> None:
+    fake.info_error = sdk.CLIConnectionError("Not connected")
+    with pytest.raises(ModelError, match="cannot start Claude Code: Not connected"):
+        ask(tmp_path, "What?")
+    assert fake.calls == ["disconnect"]
+
+
+@pytest.mark.parametrize("variable", ADDRESS_VARIABLES)
+def test_gateway_is_refused_before_claude_code_starts(
+    tmp_path: Path, fake: FakeSdk, monkeypatch: pytest.MonkeyPatch, variable: str
+) -> None:
+    monkeypatch.setenv(variable, "https://user:secret@gateway.example")
+    with pytest.raises(ModelError, match=f"{variable} is set"):
+        ask(tmp_path, "What?")
+    assert fake.calls == []
+    assert "gateway.example" not in json.dumps(events(tmp_path))
+
+
 # What Claude Code 2.1.358 reports for each kind of sign-in.
 @pytest.mark.parametrize(
     ("account", "problem"),
@@ -239,6 +285,9 @@ def test_claude_code_that_does_not_start_is_an_error(tmp_path: Path, fake: FakeS
             {"apiProvider": "firstParty", "tokenSource": "ANTHROPIC_AUTH_TOKEN"},
             "would use ANTHROPIC_AUTH_TOKEN",
         ),
+        # Not seen from Claude Code, but a plan may never hide another credential.
+        ({**PLAN, "tokenSource": "ANTHROPIC_AUTH_TOKEN"}, "would use ANTHROPIC_AUTH_TOKEN"),
+        ({**PLAN, "tokenSource": "none"}, "not signed in"),
         ({"apiProvider": "bedrock"}, "set up to use bedrock"),
         ({}, "an unknown provider"),
     ],

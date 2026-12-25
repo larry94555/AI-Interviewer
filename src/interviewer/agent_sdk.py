@@ -5,6 +5,7 @@ app never reads, stores or passes on a credential; it only looks at which kind i
 """
 
 import logging
+import os
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -53,15 +54,22 @@ class AgentSdkClient:
         self, role: str, system_prompt: str, schema: dict[str, Any] | None = None
     ) -> AsyncIterator["_AgentSdkSession"]:
         model = self._config.model_for(role)
+        _check_address()
         client = ClaudeSDKClient(_options(model, system_prompt, schema))
         try:
-            await client.connect()
-        except Exception as error:  # the SDK raises plain ones too, such as for a timeout
-            log_event(logging.ERROR, "model.connect.failed", role=role, error=type(error).__name__)
-            raise ModelError(f"cannot start Claude Code: {error}") from error
-        try:
-            _check_sign_in(await client.get_server_info())
-            yield _AgentSdkSession(client, role, model, structured=schema is not None)
+            try:
+                await client.connect()
+                info = await client.get_server_info()
+            except Exception as error:  # the SDK raises plain ones too, such as for a timeout
+                name = type(error).__name__
+                log_event(logging.ERROR, "model.connect.failed", role=role, error=name)
+                raise ModelError(f"cannot start Claude Code: {error}") from error
+            _check_sign_in(info)
+            session = _AgentSdkSession(client, role, model, structured=schema is not None)
+            try:
+                yield session
+            finally:
+                session.closed = True
         finally:
             await client.disconnect()
 
@@ -71,7 +79,7 @@ def _options(model: str, system_prompt: str, schema: dict[str, Any] | None) -> C
     return ClaudeAgentOptions(
         model=model,
         system_prompt=system_prompt,
-        output_format={"type": "json_schema", "schema": schema} if schema else None,
+        output_format={"type": "json_schema", "schema": schema} if schema is not None else None,
         include_partial_messages=True,
         tools=[],
         strict_mcp_config=True,  # no MCP servers
@@ -80,6 +88,18 @@ def _options(model: str, system_prompt: str, schema: dict[str, Any] | None) -> C
         verbatim_prompts=True,  # "@file" and "/command" in a prompt are only text
         extra_args={"no-session-persistence": None},  # conversations are not saved on disk
     )
+
+
+def _check_address() -> None:
+    """Refuse a gateway: Claude Code can't tell whose account pays for what is behind it."""
+    for variable in ("ANTHROPIC_BASE_URL", "ANTHROPIC_UNIX_SOCKET"):
+        if os.environ.get(variable):
+            log_event(logging.ERROR, "model.sign_in.refused", variable=variable)
+            raise ModelError(
+                f"{variable} is set, so Claude Code would send your questions to another "
+                "address. This app only runs on your own Claude plan. Remove that environment "
+                "variable and try again."
+            )
 
 
 def _check_sign_in(info: dict[str, Any] | None) -> None:
@@ -92,13 +112,14 @@ def _check_sign_in(info: dict[str, Any] | None) -> None:
         problem = f"Claude Code is set up to use {provider or 'an unknown provider'}"
     elif key:
         problem = f"Claude Code would use an API key ({key})"
-    elif token == "CLAUDE_CODE_OAUTH_TOKEN" or account.get("subscriptionType"):
-        # The token is the one that `claude setup-token` makes for a plan.
+    elif token == "CLAUDE_CODE_OAUTH_TOKEN":  # made for a plan by `claude setup-token`
         return
-    elif token in (None, "none"):
-        problem = "Claude Code is not signed in with a Claude plan"
-    else:
+    elif token not in (None, "none", "claude.ai"):  # even when a plan is signed in as well
         problem = f"Claude Code would use {token}"
+    elif token != "none" and account.get("subscriptionType"):
+        return
+    else:
+        problem = "Claude Code is not signed in with a Claude plan"
     log_event(logging.ERROR, "model.sign_in.refused", provider=provider, api_key=key, token=token)
     raise ModelError(
         f"{problem}. This app only runs on your own Claude plan. Remove any ANTHROPIC_* and "
@@ -114,8 +135,11 @@ class _AgentSdkSession:
         self._structured = structured
         self._running = False
         self._interrupted = False
+        self.closed = False
 
     async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
+        if self.closed:
+            raise RuntimeError("the session is closed")
         if self._running:
             raise RuntimeError("the previous answer was not read to its end")
         self._running, self._interrupted = True, False
@@ -128,7 +152,11 @@ class _AgentSdkSession:
         try:
             await self._client.query(prompt)
             async for message in self._client.receive_response():
+                if self.closed:  # what had already arrived may not be read any more
+                    break
                 if isinstance(message, StreamEvent):
+                    if self._interrupted:
+                        continue  # only the result still matters
                     delta = message.event.get("delta", {})
                     if delta.get("type") not in ("text_delta", "input_json_delta"):
                         continue  # thinking, or not a piece of the answer
@@ -143,9 +171,13 @@ class _AgentSdkSession:
                 elif isinstance(message, ResultMessage):
                     result = message
         except Exception as error:  # as in open_session
+            if self.closed:
+                raise RuntimeError("the session is closed") from error
             self._log("end", logging.ERROR, seconds=_since(start), error=type(error).__name__)
             raise ModelError(f"Claude Code stopped working: {error}") from error
-        if result is None:  # the session was closed, or Claude Code ended
+        if self.closed:
+            raise RuntimeError("the session is closed")
+        if result is None:
             self._log("end", logging.ERROR, seconds=_since(start), error="no_result")
             raise ModelError("the Claude session ended before the answer was complete")
         self._running = False
@@ -161,7 +193,7 @@ class _AgentSdkSession:
             yield Reply(text, data=result.structured_output if self._structured else None)
 
     async def interrupt(self) -> None:
-        if self._running:
+        if self._running and not self.closed:
             self._interrupted = True
             await self._client.interrupt()
 
