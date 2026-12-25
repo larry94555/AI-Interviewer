@@ -9,7 +9,7 @@ import logging
 import subprocess
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Coroutine, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -88,13 +88,13 @@ class _Phase:
     name: str
     model: str
     seconds: float = 0.0
-    calls: int = 0  # answered ones
+    calls: int = 0  # completed ones
     usage: Counter[str] = field(default_factory=Counter)
     finished: bool = False
 
     async def ask(self, session: ModelSession, prompt: str) -> Reply:
         async for item in session.send(prompt):
-            if isinstance(item, Reply):
+            if isinstance(item, Reply) and not item.interrupted:
                 self.calls += 1
                 self.usage.update(item.usage)
                 return item
@@ -139,7 +139,7 @@ async def capacity_spike(client: ModelClient, models: ModelConfig, repo: Path) -
                 phase=name,
                 model=current.model,
                 seconds=round(current.seconds, 3),
-                calls=current.calls,
+                completed_calls=current.calls,
                 usage=dict(current.usage),
                 finished=current.finished,
             )
@@ -152,14 +152,14 @@ async def capacity_spike(client: ModelClient, models: ModelConfig, repo: Path) -
         with phase("Interview", "interviewer") as current:
             exchanges = await _interview(client, current, claims, text)
         with phase("Final grading", "grader") as current:
-            runs = [_grade(client, current, exchanges) for _ in range(GRADER_RUNS)]
-            await asyncio.gather(*runs)
+            await _together([_grade(client, current, exchanges) for _ in range(GRADER_RUNS)])
     finally:
         print(_report(phases, len(text.splitlines()), len(chunks)))
 
 
 def read_repo(repo: Path) -> str:
     """The text files that git tracks, one after the other. Ignored files are never read."""
+    root = repo.resolve()
     try:
         listed = subprocess.run(
             ["git", "-C", str(repo), "ls-files", "-z"], capture_output=True, check=True
@@ -173,8 +173,10 @@ def read_repo(repo: Path) -> str:
         ) from error
     parts = []
     for name in listed.stdout.decode("utf-8", "replace").split("\0"):
-        path = repo / name
-        if path.is_symlink() or not path.is_file():  # a link can lead out of the repository
+        path = root / name
+        # A link in any part of the path, or a Windows junction, can lead to a file that git does
+        # not track, also outside the repository. Then the real path is another one.
+        if not path.is_file() or path.resolve() != path:
             continue
         try:
             text = path.read_text("utf-8-sig")
@@ -187,14 +189,28 @@ def read_repo(repo: Path) -> str:
     return "".join(parts)
 
 
+async def _together(jobs: list[Coroutine[Any, Any, None]]) -> None:
+    """Run side by side. When one fails, the others have stopped before its error is raised."""
+    tasks = [asyncio.create_task(job) for job in jobs]
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 async def _summarize(client: ModelClient, phase: _Phase, chunks: list[str]) -> list[str]:
-    limit = asyncio.Semaphore(SIDE_BY_SIDE)
+    summaries = [""] * len(chunks)
+    waiting = iter(enumerate(chunks))
 
-    async def summarize(chunk: str) -> str:
-        async with limit, client.open_session("chunk_summarizer", SUMMARY_PROMPT) as session:
-            return _text(await phase.ask(session, _marked(chunk)))
+    async def worker() -> None:  # one that fails takes no further chunk
+        for number, chunk in waiting:
+            async with client.open_session("chunk_summarizer", SUMMARY_PROMPT) as session:
+                summaries[number] = _text(await phase.ask(session, _marked(chunk)))
 
-    return await asyncio.gather(*(summarize(chunk) for chunk in chunks))
+    await _together([worker() for _ in range(SIDE_BY_SIDE)])
+    return summaries
 
 
 async def _build_tree(client: ModelClient, phase: _Phase, summaries: list[str]) -> list[str]:
@@ -268,7 +284,8 @@ def _report(phases: list[_Phase], lines: int, chunks: int) -> str:
     """Markdown, ready for planning/gates.md."""
     rows = [
         f"\nContent: {lines:,} lines in {chunks} parts.\n",
-        "| Phase | Model | Calls | Minutes | Input tokens | Cache write | Cache read | Output |",
+        "| Phase | Model | Completed calls | Minutes "
+        "| Input tokens | Cache write | Cache read | Output |",
         "|---|---|---|---|---|---|---|---|",
     ]
     total = _Phase("Total", "")
@@ -298,6 +315,11 @@ def _report(phases: list[_Phase], lines: int, chunks: int) -> str:
             "Finished: the plan answered every call.",
         ]
     else:
-        rows += ["", f"NOT FINISHED: stopped during {phases[-1].name}."]
+        rows += [
+            "",
+            f"NOT FINISHED: stopped during {phases[-1].name}.",
+            "The table holds completed calls only. Calls that failed or were stopped, and the "
+            "tokens they used, are missing from it, so the plan's meter can show more.",
+        ]
     rows.append("Now read the plan's usage meter again. The difference is what this run used.")
     return "\n".join(rows)

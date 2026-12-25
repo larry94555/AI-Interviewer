@@ -148,7 +148,7 @@ The proposal puts the two feasibility gates first, because if the app may not ru
 - Results go in `planning/gates.md`.
 - Log lines: `capacity.phase.start`, `capacity.phase.end`.
 - **Can show:** the capacity report in `planning/gates.md` says whether a topic build plus a full interview fits Larry's Max plan (T-19), or what to shrink.
-- **Built:** `interviewer spike capacity <repo>` (`src/interviewer/capacity.py`), which reads the text files git tracks, up to about 20,000 lines, makes the calls and prints calls, minutes and tokens per phase, also when it stops early. `Reply` now carries the tokens of its call. Larry's run on 2026-12-25 passed Gate 2: 173 calls in 8.9 minutes, topic build 6.7 minutes, final grading 1.1 minutes, at most about 6% of the plan's normal limits. As planned, with one gap: the meter was not noted before the run, so its share is an upper limit.
+- **Built:** `interviewer spike capacity <repo>` (`src/interviewer/capacity.py`), which reads the text files git tracks, up to about 20,000 lines, makes the calls and prints completed calls, minutes and tokens per phase, also when it stops early. `Reply` now carries the tokens of its call. Larry's run on 2026-12-25 passed Gate 2: 173 calls in 8.9 minutes, topic build 6.7 minutes, final grading 1.1 minutes, at most about 6% of the plan's normal limits. As planned, with one gap: the meter was not noted before the run, so its share is an upper limit.
 
 ## Milestone 2: Scoring core
 

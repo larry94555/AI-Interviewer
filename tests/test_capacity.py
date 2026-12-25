@@ -69,6 +69,33 @@ def test_a_link_is_not_followed(repo: Path, tmp_path: Path) -> None:
     assert "OUTSIDE" not in read_repo(repo)
 
 
+def test_a_linked_folder_is_not_followed(repo: Path, tmp_path: Path) -> None:
+    """Not to a folder outside, and not to an ignored one inside."""
+    for name in ("outside", "inside"):
+        (repo / name).mkdir()
+        (repo / name / "file.txt").write_text("TRACKED", "utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    for name, target in (("outside", tmp_path / "other"), ("inside", repo / "ignored")):
+        target.mkdir()
+        (target / "file.txt").write_text("PRIVATE", "utf-8")
+        (repo / name / "file.txt").unlink()
+        (repo / name).rmdir()
+        try:
+            (repo / name).symlink_to(target, target_is_directory=True)
+        except OSError:
+            pytest.skip("this Windows account may not make links")
+    text = read_repo(repo)
+    assert "a.py" in text and "PRIVATE" not in text
+
+
+def test_a_repository_reached_through_a_link_can_be_read(repo: Path, tmp_path: Path) -> None:
+    try:
+        (tmp_path / "link").symlink_to(repo, target_is_directory=True)
+    except OSError:
+        pytest.skip("this Windows account may not make links")
+    assert read_repo(tmp_path / "link") == read_repo(repo)
+
+
 def test_unusable_folder_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ContentError, match="is it a git repository"):
         read_repo(tmp_path / "missing")
@@ -165,6 +192,68 @@ def test_answer_without_an_end_is_an_error(repo: Path, monkeypatch: pytest.Monke
         measure(FakeModelClient(SCRIPT), repo)
 
 
+def test_interrupted_answer_is_an_error(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def send(self: FakeModelSession, prompt: str) -> AsyncIterator[str | Reply]:
+        yield Reply("half", interrupted=True)
+
+    monkeypatch.setattr(FakeModelSession, "send", send)
+    with pytest.raises(ModelError, match="no complete answer"):
+        measure(FakeModelClient(SCRIPT), repo)
+    assert "| Summaries | claude-haiku-5-5 | 0 |" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("role", "row"),
+    [
+        ("chunk_summarizer", "| Summaries | claude-haiku-5-5 | 0 |"),
+        ("grader", "| Final grading | claude-sonnet-5-6 | 0 |"),
+    ],
+)
+def test_a_failure_stops_the_calls_beside_it_before_the_report(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    role: str,
+    row: str,
+) -> None:
+    """The second call fails while the others wait for Claude; they take a while to close."""
+    monkeypatch.setattr(capacity, "CHUNK_CHARS", 10)
+    started: list[str] = []
+    stopped: list[int] = []
+    send = FakeModelSession.send
+
+    async def slow_send(self: FakeModelSession, prompt: str) -> AsyncIterator[str | Reply]:
+        if self._role == role:
+            started.append(prompt)
+            number = len(started)
+            if number == 2:
+                await asyncio.sleep(0.01)
+                raise ModelError("plan limit")
+            try:
+                await asyncio.sleep(0.05)
+            except asyncio.CancelledError:
+                await asyncio.sleep(0.01)
+                stopped.append(number)
+                raise
+        async for item in send(self, prompt):
+            yield item
+
+    async def run() -> str:
+        with pytest.raises(ModelError, match="plan limit"):
+            await capacity_spike(FakeModelClient(SCRIPT), load_model_config(repo), repo)
+        assert sorted(stopped) == [1, 3]  # already here, not only once the loop closes
+        report = capsys.readouterr().out
+        await asyncio.sleep(0.1)
+        return report
+
+    monkeypatch.setattr(FakeModelSession, "send", slow_send)
+    report = asyncio.run(run())
+    assert len(started) == 3
+    assert row in report and "NOT FINISHED" in report
+
+
 def test_command_reports_what_was_used_until_a_cap(
     repo: Path,
     tmp_path: Path,
@@ -179,12 +268,13 @@ def test_command_reports_what_was_used_until_a_cap(
     assert len(fake.prompts) == 50
     assert "| Final grading | claude-sonnet-5-6 | 11 |" in output.out
     assert "NOT FINISHED: stopped during Final grading." in output.out
+    assert "The table holds completed calls only." in output.out
     assert "Finished: " not in output.out
     assert "the cap of 50 per run" in output.err
     log = tmp_path / "ai-interviewer-data" / "logs" / "interviewer.log"
     lines = [json.loads(line) for line in log.read_text("utf-8").splitlines()]
     ends = [line for line in lines if line["event"] == "capacity.phase.end"]
-    assert [(end["phase"], end["calls"], end["finished"]) for end in ends] == [
+    assert [(end["phase"], end["completed_calls"], end["finished"]) for end in ends] == [
         ("Summaries", 1, True),
         ("Topic tree", 3, True),
         ("Interview", 35, True),

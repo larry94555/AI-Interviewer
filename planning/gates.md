@@ -65,7 +65,7 @@ From GATE-3 and decision row R1 in [roadmap.md](roadmap.md):
 
 ## Gate 2: plan capacity
 
-**Result (2026-12-25): passed.** A topic build plus a full interview fits Larry's Max plan (T-19). The plan answered all 173 calls in 8.9 minutes. Right after the run both meters stood at 3%, which is about 6% at normal limits (see the report).
+**Result (2026-12-25): passed, as a preliminary measurement.** A topic build plus a full interview fits Larry's Max plan (T-19). The plan answered all 173 calls in 8.9 minutes. Right after the run both meters stood at 3%, which is about 6% at normal limits (see the report).
 
 ### How it is measured
 
@@ -112,6 +112,6 @@ Run by Larry on his Windows laptop, 2026-12-25, on his `ImageSkinForLLM` reposit
 | Final grading | claude-sonnet-5-6 | 105 | 1.1 | 414 | 209,886 | 3,497,255 | 19,918 |
 | Total | | 173 | 8.9 | 630 | 795,057 | 4,995,639 | 174,059 |
 
-- Topic build: 6.7 minutes, within the 10 of T-16.
+- Topic build: 6.7 minutes for 16,531 lines. T-16 asks for 10 or less for 20,000 lines, and is checked with the real topic builder.
 - Final grading: 1.1 minutes, within the 3 of T-17. The scoring gate and the audit files, which T-17 also covers, are not built yet.
 - The interview's 1.1 minutes are Claude's time only: nobody spoke or listened.

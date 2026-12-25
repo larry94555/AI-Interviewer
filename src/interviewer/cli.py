@@ -46,7 +46,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="measure what a topic build, an interview and its grading use of your Claude plan "
         "(150 to 175 Claude calls)",
     )
-    capacity.add_argument("repo", type=Path, help="the folder of a git repository to use")
+    capacity.add_argument(
+        "repo",
+        type=Path,
+        help="the folder of a git repository; the text files git tracks in it are sent to Claude",
+    )
     return parser
 
 
