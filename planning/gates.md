@@ -65,7 +65,7 @@ From GATE-3 and decision row R1 in [roadmap.md](roadmap.md):
 
 ## Gate 2: plan capacity
 
-**Result: not yet measured.** The command is ready (roadmap R7). Larry runs it on his plan, and the report goes here.
+**Result: open.** The run of 2026-12-25 finished: the plan answered all 173 calls in 8.9 minutes. The readings of the plan's usage meter are still missing, so the gate is not decided yet.
 
 ### How it is measured
 
@@ -96,4 +96,16 @@ The rise of the weekly meter shows how many such runs fit in a week. That is rec
 | Five hour meter | to fill in | to fill in |
 | Weekly meter | to fill in | to fill in |
 
-The command's table goes here.
+Run by Larry on his Windows laptop, 2026-12-25, on his `ImageSkinForLLM` repository. It is larger than the measurement needs, so only the first 25 of its 118 parts were used: 16,531 lines.
+
+| Phase | Model | Calls | Minutes | Input tokens | Cache write | Cache read | Output |
+|---|---|---|---|---|---|---|---|
+| Summaries | claude-haiku-5-5 | 25 | 2.5 | 50 | 407,616 | 0 | 94,115 |
+| Topic tree | claude-sonnet-5-6 | 8 | 4.2 | 28 | 106,898 | 314,148 | 49,194 |
+| Interview | claude-haiku-5-5 | 35 | 1.1 | 138 | 70,657 | 1,184,236 | 10,832 |
+| Final grading | claude-sonnet-5-6 | 105 | 1.1 | 414 | 209,886 | 3,497,255 | 19,918 |
+| Total | | 173 | 8.9 | 630 | 795,057 | 4,995,639 | 174,059 |
+
+- Topic build: 6.7 minutes, within the 10 of T-16.
+- Final grading: 1.1 minutes, within the 3 of T-17. The scoring gate and the audit files, which T-17 also covers, are not built yet.
+- The interview's 1.1 minutes are Claude's time only: nobody spoke or listened.
