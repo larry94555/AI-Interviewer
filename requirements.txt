@@ -1,5 +1,6 @@
-# Development tools, pinned. The app itself has no third-party dependencies yet.
+# Pinned versions of the app's dependencies and the development tools.
 # Install with: python -m pip install -r requirements.txt -e .
+claude-agent-sdk==0.2.205
 pytest==9.2.0
 pytest-cov==7.1.0
 ruff==0.17.7

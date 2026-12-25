@@ -6,6 +6,10 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 
+class ModelError(Exception):
+    """Claude could not be reached or did not answer. The message is written for the user."""
+
+
 @dataclass(frozen=True)
 class Reply:
     """What a call ended with; always the last item of its stream."""
@@ -24,6 +28,7 @@ class ModelSession(Protocol):
         A session with a schema streams no text, only the ``Reply``. The ``Reply`` ends the
         call: read up to it, also after an interrupt, before sending the next prompt. Closing
         the session ends a running call without one; reading its stream further is an error.
+        Raises ``ModelError`` when Claude does not answer.
         """
         ...
 
