@@ -156,7 +156,7 @@ The scores are the product, so the plain calculations come next: the topic tree 
 
 **Milestone test:** on a hand written tree with grades, `interviewer tree check`, `interviewer tree weights` and `interviewer score` agree with the worked examples and with Larry's A.1 / A.1.1 example.
 
-### R8. Topic tree model and schema (Medium) · items TOPIC-2 (partial), TOPIC-3 · Done in [PR #NN](https://github.com/larry94555/ai-interviewer/pull/NN)
+### R8. Topic tree model and schema (Medium) · items TOPIC-2 (partial), TOPIC-3 · Done in [PR #15](https://github.com/larry94555/ai-interviewer/pull/15)
 - Pydantic models for topics, claims (text, source pointer, difficulty guess) and the tree; the JSON schema for `topics.json`.
 - Shape checks: 3 to 8 level 1 topics, 2 to 8 children per node, a pool of 5 to 15 claims per node.
 - A synthetic tree generator for tests and the harness.
