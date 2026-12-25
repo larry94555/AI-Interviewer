@@ -46,7 +46,11 @@ class CappedModelClient:
     ) -> AsyncIterator["_CappedSession"]:
         model = self._config.model_for(role)
         async with self._client.open_session(role, system_prompt, schema) as session:
-            yield _CappedSession(self, session, model)
+            capped = _CappedSession(self, session, model)
+            try:
+                yield capped
+            finally:
+                capped.closed = True
 
     def count_call(self, model: str) -> None:
         """Count a call that is about to start, or raise ``CapReached`` and count nothing.
@@ -101,6 +105,7 @@ class _CappedSession:
         self._model = model
         self._waiting = False  # for the count file; the call itself has not started
         self._interrupted = False  # while waiting
+        self.closed = False
 
     async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
         # Runs when the stream is first read, which is also when the real call starts.
@@ -119,6 +124,8 @@ class _CappedSession:
         """Count the call, waiting for the file if needed. False if interrupted before that."""
         give_up = time.monotonic() + LOCK_WAIT_S
         while not self._interrupted:
+            if self.closed:  # also when it closed during the wait: nothing may be counted then
+                raise RuntimeError("the session is closed")
             try:
                 self._client.count_call(self._model)
                 return True

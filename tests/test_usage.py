@@ -13,7 +13,7 @@ from fake_model import FakeModelClient
 from interviewer import usage
 from interviewer.config import ConfigError, load_config
 from interviewer.logs import setup_logging
-from interviewer.model import ModelClient, Reply
+from interviewer.model import ModelClient, ModelSession, Reply
 from interviewer.model_config import load_model_config
 from interviewer.usage import CappedModelClient, CapReached, calls_today
 
@@ -209,6 +209,26 @@ def test_an_interrupt_while_waiting_for_another_run_stops_the_call(tmp_path: Pat
     asyncio.run(run())
     assert len(fake.prompts) == 1
     assert calls_today(tmp_path / "calls.db") == {HAIKU: 1}
+
+
+def test_a_closed_session_counts_nothing(tmp_path: Path) -> None:
+    client, fake = capped(tmp_path, "")
+
+    async def read(session: ModelSession) -> list[str | Reply]:
+        return [item async for item in session.send("Begin")]
+
+    async def run() -> None:
+        with another_run_holds(tmp_path / "calls.db"):
+            async with client.open_session("interviewer", "Ask questions.") as session:
+                waiting = asyncio.create_task(read(session))
+                await asyncio.sleep(0.05)
+        for call in (waiting, read(session)):  # one that was waiting, one that starts too late
+            with pytest.raises(RuntimeError, match="the session is closed"):
+                await call
+
+    asyncio.run(run())
+    assert fake.prompts == []
+    assert calls_today(tmp_path / "calls.db") == {}
 
 
 def test_no_call_is_made_when_another_run_never_lets_go(
