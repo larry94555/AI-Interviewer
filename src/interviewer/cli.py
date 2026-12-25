@@ -3,6 +3,7 @@
 import argparse
 import logging
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -11,6 +12,7 @@ from interviewer import __version__
 from interviewer.config import ConfigError, LoadedConfig, load_config
 from interviewer.logs import log_event, setup_logging
 from interviewer.model_config import ModelConfig, load_model_config
+from interviewer.usage import calls_today
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -23,7 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
     config = commands.add_parser("config", help="look at the settings")
     config_commands = config.add_subparsers(dest="config_command", required=True)
     config_commands.add_parser("show", help="print the settings in effect and their sources")
-    config_commands.add_parser("models", help="print the Claude model each role uses")
+    config_commands.add_parser("models", help="print each role's Claude model and the usage caps")
     return parser
 
 
@@ -35,13 +37,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     try:
         config, models = _start()
+        if args.config_command == "models":
+            _show_models(models, calls_today(config.settings.calls_file))
+        else:
+            _show_config(config)
     except ConfigError as error:
         print(f"interviewer: configuration error: {error}", file=sys.stderr)
         return 2
-    if args.config_command == "models":
-        _show_models(models)
-    else:
-        _show_config(config)
     return 0
 
 
@@ -65,8 +67,14 @@ def _show_config(config: LoadedConfig) -> None:
         print(f"{name} = {value}  ({config.sources[name]})")
 
 
-def _show_models(config: ModelConfig) -> None:
+def _show_models(config: ModelConfig, today: Counter[str]) -> None:
     print(f"Models file: {config.models_file or 'none found'}")
     print(f"Allowed models: {', '.join(config.allowed)}")
     for role in config.models:
         print(f"{role} = {config.model_for(role)}  ({config.sources[role]})")
+    print(f"Usage caps: {len(config.caps) or 'none'}")
+    for cap in config.caps:
+        print(f"  {cap}")
+    print(f"Claude calls today: {today.total()}")
+    for model, count in today.items():
+        print(f"  {model}: {count}")
