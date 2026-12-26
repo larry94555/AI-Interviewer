@@ -39,6 +39,10 @@ class Settings:
     def harness_report_file(self) -> Path:
         return self.data_dir / "harness" / "report.html"
 
+    @property
+    def harness_priors_file(self) -> Path:
+        return self.data_dir / "harness" / "priors.json"
+
 
 @dataclass(frozen=True)
 class LoadedConfig:

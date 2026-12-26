@@ -210,23 +210,23 @@ def test_score_prints_every_topic_and_the_mastery_score(
     assert capsys.readouterr().out.splitlines() == [
         "  Points   Score    Earned         Asked  Accuracy  Topic",
         " 40.0000  100.00   40.0000        5 of 5    100.00  A About A",
-        "  5.0000   75.00    3.7500        2 of 5     42.86    A.1 About A.1",
+        "  5.0000   75.00    3.7500        2 of 5     40.76    A.1 About A.1",
         "  5.0000    0.00    0.0000   not reached         -    A.2 About A.2",
         " 50.0000    0.00    0.0000   not reached         -  B About B",
         "100.0000           43.7500                          Total",
         "Mastery Score: 43.75",
-        "Accuracy Score: 93.65",
+        "Accuracy Score: 93.42",
         "Weight reached: 45.00 of 100 points (2 of 4 topics)",
-        "Accuracy settings: within 10 points, method dirichlet-multinomial, priors uniform, "
+        "Accuracy settings: within 10 points, method dirichlet-multinomial, priors v1, "
         "calibration none",
     ]
     loaded, _, end = _logged(tmp_path)[-3:]
     assert (loaded["event"], loaded["grades"]) == ("grades.loaded", 9)
     assert (end["event"], end["topics"], end["mastery"]) == ("score.end", 4, 43.75)
-    assert (end["reached"], end["weight_reached"], end["accuracy"]) == (2, 45, 93.6508)
+    assert (end["reached"], end["weight_reached"], end["accuracy"]) == (2, 45, 93.4177)
     assert end["snapshot"] == {
         "method": "dirichlet-multinomial",
-        "priors": "uniform",
+        "priors": "v1",
         "calibration": "none",
         "delta": 10,
     }

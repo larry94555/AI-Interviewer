@@ -24,6 +24,7 @@ N: Grade = "Not met"
 P: Grade = "Partially met"
 M: Grade = "Met"
 HALF_POINTS = {N: 0, P: 1, M: 2}
+UNIFORM = ScoringSnapshot(priors="uniform")  # can be worked out by hand
 
 
 def _topic(id_: str, pool_size: int, importance: float = 1) -> dict[str, Any]:
@@ -42,7 +43,7 @@ def _tree(*topics: dict[str, Any]) -> TopicTree:
 def _one_topic(pool_size: int, *grades: Grade, delta: float = 10) -> Accuracy:
     given = {f"A-c{n}": grade for n, grade in enumerate(grades, start=1)}
     scores = topic_scores(_tree(_topic("A", pool_size)), given)
-    return accuracy(scores, ScoringSnapshot(delta=delta))
+    return accuracy(scores, ScoringSnapshot(priors="uniform", delta=delta))
 
 
 def _by_brute_force(pool_size: int, grades: tuple[Grade, ...], delta: int) -> Fraction:
@@ -84,7 +85,7 @@ def test_the_chance_expected_after_the_next_answer(asked: int) -> None:
             for grade in (N, P, M)
         )
         counts = (grades.count(N), grades.count(P), grades.count(M))
-        assert next_sample_chance(counts, 5, 1, ScoringSnapshot()) == pytest.approx(expected)
+        assert next_sample_chance(counts, 5, 1, UNIFORM) == pytest.approx(expected)
 
 
 def test_a_sample_chance_uses_the_prior_of_its_level(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -135,7 +136,7 @@ def test_a_claim_too_small_to_matter_need_not_be_asked() -> None:
 def test_the_score_is_the_average_by_weight_of_the_reached_topics() -> None:
     tree = _tree(_topic("A", 5, importance=3), _topic("B", 5), _topic("C", 5))
     grades: dict[str, Grade] = {f"A-c{n}": M for n in range(1, 6)} | {"B-c1": M, "B-c2": P}
-    result = accuracy(topic_scores(tree, grades))
+    result = accuracy(topic_scores(tree, grades), UNIFORM)
     assert [topic.score.weight.topic.id for topic in result.topics] == ["A", "B"]
     assert result.score == pytest.approx(100 * (3 * 1 + 1 * 15 / 35) / 4)
 
@@ -196,7 +197,7 @@ def test_the_snapshot_is_kept_and_its_priors_are_used(monkeypatch: pytest.Monkey
     ("setting", "message"),
     [
         ({"method": "jackknife"}, "method must be one of dirichlet-multinomial, not 'jackknife'"),
-        ({"priors": "fitted"}, "priors must be one of uniform, not 'fitted'"),
+        ({"priors": "fitted"}, "priors must be one of uniform, v1, not 'fitted'"),
         ({"calibration": "v1"}, "calibration must be one of none, not 'v1'"),
         ({"delta": 0}, "delta must be above 0 and at most 100, not 0"),
         ({"delta": 101}, "not 101"),

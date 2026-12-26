@@ -70,8 +70,12 @@ class RunResult:
     policy: str
     profile: str
     run: int  # from 1
+    # The settings of the whole ``harness run``, the same in every result, to run it again.
+    batch_runs: int
+    batch_seed: int
     split: Split
-    seed: int  # of this run alone: with the same questions, ``harness replay`` shows it again
+    # Of this run alone: with the same questions and priors, ``harness replay`` shows it again.
+    seed: int
     tree_topics: int  # in the whole tree, reached or not
     questions: int  # the length of the interview
     asked: int  # below questions when the policy ended the interview
@@ -95,7 +99,12 @@ def split_of(run: int) -> Split:
 
 
 def run_batch(
-    policy: str, profile: str, runs: int, questions: int, seed: int
+    policy: str,
+    profile: str,
+    runs: int,
+    questions: int,
+    seed: int,
+    snapshot: ScoringSnapshot = DEFAULT_SNAPSHOT,
 ) -> Iterator[RunResult]:
     """The interviews of one policy with one kind of candidate."""
     start = time.perf_counter()
@@ -103,7 +112,7 @@ def run_batch(
     log_event(logging.INFO, "harness.batch.start", **batch, questions=questions, seed=seed)
     for run in range(1, runs + 1):
         with only_warnings():  # else thousands of interviews push all else out of the log
-            result = _interview(policy, profile, run, questions, _run_seed(seed, run))
+            result = _interview(policy, profile, run, runs, questions, seed, snapshot)
         yield result
     seconds = round(time.perf_counter() - start, 3)
     log_event(logging.INFO, "harness.batch.end", **batch, seconds=seconds)
@@ -120,11 +129,20 @@ def _size(tree: TopicTree) -> int:
     return sum(1 for _ in tree.walk())
 
 
-def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -> RunResult:
+def _interview(
+    policy: str,
+    profile: str,
+    run: int,
+    batch_runs: int,
+    questions: int,
+    batch_seed: int,
+    snapshot: ScoringSnapshot,
+) -> RunResult:
+    seed = _run_seed(batch_seed, run)
     tree = synthetic_tree(seed)
     (candidate,) = simulate(tree, profile, 1, seed)
-    policy_run = PolicyRun(POLICIES[policy], tree, seed, questions)
-    progress = _Progress(tree)
+    policy_run = PolicyRun(POLICIES[policy], tree, seed, questions, snapshot)
+    progress = _Progress(tree, snapshot)
     questions_to_target = None
     grades: dict[str, Grade] = {}
     while policy_run.move is not None and len(grades) < questions:
@@ -136,7 +154,7 @@ def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -
             questions_to_target = len(grades)
         policy_run.answer(*answer.values())
     scores = topic_scores(tree, grades)
-    result = accuracy(scores)
+    result = accuracy(scores, snapshot)
     # The claims asked have the same grade in full_grades, except those Not answered, which have
     # none that counts. A topic with only such answers was not reached: it stays at 0.
     pool_grades = {
@@ -151,6 +169,8 @@ def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -
         policy=policy,
         profile=profile,
         run=run,
+        batch_runs=batch_runs,
+        batch_seed=batch_seed,
         split=split_of(run),
         seed=seed,
         tree_topics=len(scores),
@@ -182,7 +202,8 @@ def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -
 class _Progress:
     """The Accuracy Score after each answer. ``accuracy`` gives the same, but far more slowly."""
 
-    def __init__(self, tree: TopicTree) -> None:
+    def __init__(self, tree: TopicTree, snapshot: ScoringSnapshot) -> None:
+        self._snapshot = snapshot
         self._weights = {weight.topic.id: weight for weight in topic_weights(tree)}
         self._grades: dict[str, list[Grade]] = {}
         self._topics: dict[str, tuple[float, float]] = {}  # the points and P_t of those reached
@@ -195,7 +216,7 @@ class _Progress:
         counts = (grades.count("Not met"), grades.count("Partially met"), grades.count("Met"))
         weight = self._weights[topic_id]
         size = len(weight.topic.claims)
-        chance = sample_chance(counts, size, weight.level, DEFAULT_SNAPSHOT)
+        chance = sample_chance(counts, size, weight.level, self._snapshot)
         self._topics[topic_id] = (weight.points, chance)
 
     def accuracy(self) -> float:
@@ -209,6 +230,7 @@ def save_batches(
     runs: int,
     questions: int,
     seed: int,
+    snapshot: ScoringSnapshot = DEFAULT_SNAPSHOT,
 ) -> Iterator[list[RunResult]]:
     """Run every policy with every profile and yield each batch once it is written.
 
@@ -217,7 +239,7 @@ def save_batches(
     for policy in policies:
         for profile in profiles:
             results = []
-            for result in run_batch(policy, profile, runs, questions, seed):
+            for result in run_batch(policy, profile, runs, questions, seed, snapshot):
                 lines.write(json.dumps(asdict(result)) + "\n")
                 results.append(result)
             yield results

@@ -84,8 +84,8 @@ def adaptive(
     tree: TopicTree,
     rng: random.Random,
     expected: int,
-    target: float = TARGET_ACCURACY,
     snapshot: ScoringSnapshot = DEFAULT_SNAPSHOT,
+    target: float = TARGET_ACCURACY,
 ) -> Moves:
     """The recommended policy: the breadth floor, then depth first rounds where they help most.
 
@@ -207,11 +207,16 @@ def _adaptive_round(
             yield from questions.ask(sibling, BREADTH)
 
 
-def goal_default(tree: TopicTree, rng: random.Random, expected: int) -> Moves:
+def goal_default(
+    tree: TopicTree,
+    rng: random.Random,
+    expected: int,
+    snapshot: ScoringSnapshot = DEFAULT_SNAPSHOT,
+) -> Moves:
     """The strategy in Goal.md: a random main topic, depth first, then breadth, and again.
 
     Every main topic gets a round before any gets another. It ends when every claim that it may
-    ask about has been asked.
+    ask about has been asked. It never looks at the accuracy, so the snapshot changes nothing.
     """
     questions = Questions(rng)
     while topics := [topic for topic in tree.topics if questions.reachable(topic)]:
@@ -243,9 +248,10 @@ def _round(topic: Topic, questions: Questions, rng: random.Random) -> Moves:
             yield from questions.ask(sibling, BREADTH)
 
 
-# A policy gets the tree, its random numbers and the expected number of questions. It must take
-# every random choice from those numbers, so that the same grades always give the same moves.
-Policy = Callable[[TopicTree, random.Random, int], Moves]
+# A policy gets the tree, its random numbers, the expected number of questions and the settings of
+# the Accuracy Score. It must take every random choice from those numbers, so that the same grades
+# always give the same moves.
+Policy = Callable[[TopicTree, random.Random, int, ScoringSnapshot], Moves]
 
 POLICIES: dict[str, Policy] = {"adaptive": adaptive, "goal_default": goal_default}
 
@@ -253,11 +259,19 @@ POLICIES: dict[str, Policy] = {"adaptive": adaptive, "goal_default": goal_defaul
 class PolicyRun:
     """One interview's moves. The same seed and grades give the same moves again."""
 
-    def __init__(self, policy: Policy, tree: TopicTree, seed: int, expected: int) -> None:
+    def __init__(
+        self,
+        policy: Policy,
+        tree: TopicTree,
+        seed: int,
+        expected: int,
+        snapshot: ScoringSnapshot = DEFAULT_SNAPSHOT,
+    ) -> None:
         self._policy = policy
         self._tree = tree
         self._seed = seed
         self._expected = expected
+        self._snapshot = snapshot
         self._grades: list[Grade] = []
         self._moves, self.move = self._replay(())  # move: the current one, None at the end
 
@@ -288,7 +302,7 @@ class PolicyRun:
     def _replay(self, grades: Sequence[Grade]) -> tuple[Moves, Move | None]:
         """From the start, because a generator cannot be copied."""
         rng = random.Random(f"policy/{self._seed}")
-        moves = self._policy(self._tree, rng, self._expected)
+        moves = self._policy(self._tree, rng, self._expected, self._snapshot)
         move = next(moves, None)
         for grade in grades:
             move = _send(moves, grade)

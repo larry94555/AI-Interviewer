@@ -5,7 +5,7 @@ import pytest
 from interviewer.accuracy import DEFAULT_SNAPSHOT, _chance
 from interviewer.estimate import GradePrior, pool_chances
 from interviewer.harness import RunResult, TopicResult, run_batch
-from interviewer.metrics import ALL_PROFILES, Band, GroupedMetrics, Metrics
+from interviewer.metrics import ALL_PROFILES, Band, GroupedMetrics, Metrics, average_gap
 
 Counts = tuple[int, int, int]
 
@@ -34,6 +34,8 @@ def _run(mastery: float = 50, topics: tuple[TopicResult, ...] = (), **changes: A
         "policy": "adaptive",
         "profile": "random",
         "run": 8,
+        "batch_runs": 10,
+        "batch_seed": 1,
         "split": "held_out",
         "seed": 1,
         "tree_topics": 10,
@@ -118,6 +120,19 @@ def test_a_band_compares_the_chances_stated_with_how_often_they_were_right() -> 
     assert group.bands[0].stated == pytest.approx((70 + 79.9 + 72) / 3)
     assert group.bands[0].observed == pytest.approx(200 / 3)
     assert (group.bands[1].stated, group.bands[1].observed) == (80, 0)
+
+
+def test_the_uniform_bands_are_about_the_same_topics() -> None:
+    wrong = _topic(75, pool=(2, 0, 3))
+    (group,) = _groups(_run(topics=(wrong, _topic(75, pool=(0, 1, 4)), _topic(100, certain=True))))
+    assert group.bands == (Band(topics=2, stated=75, observed=50),)
+    (uniform,) = group.uniform_bands
+    assert (uniform.topics, uniform.observed) == (2, 50)
+    # After one Met, the 4 other claims may lose at most 1 of their 8 half points: all Met is 5 of
+    # the 35 weighted ways, and one Partially met is 4.
+    assert uniform.stated == pytest.approx(100 * 9 / 35)
+    assert average_gap(group.bands) == 25
+    assert average_gap(()) is None
 
 
 def test_topics_that_were_certain_are_counted_apart() -> None:

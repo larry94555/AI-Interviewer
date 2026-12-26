@@ -11,7 +11,9 @@ from interviewer.metrics import (
     MAX_ERROR,
     MIN_BAND_TOPICS,
     T2_QUESTIONS,
+    Band,
     Metrics,
+    average_gap,
 )
 from interviewer.policy import TARGET_ACCURACY
 
@@ -21,7 +23,7 @@ _STYLE = """
 @media (prefers-color-scheme: dark) { :root { --page: #0b0b0b; --card: #191919; --ink: #efefef;
   --soft: #9c9c9c; --grid: #303030; --data: #338ced; } }
 body { background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, sans-serif;
-  max-width: 1080px; margin: 2rem auto; padding: 0 1rem; }
+  max-width: 1180px; margin: 2rem auto; padding: 0 1rem; }
 section { background: var(--card); border-radius: 8px; padding: 1rem 1.5rem; margin: 1.5rem 0; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -49,6 +51,7 @@ def write_report(
     runs: int,
     questions: int,
     seed: int,
+    priors: str,
     results_sha256: str,
 ) -> None:
     """Write a report about these groups, which are in the order of their policies."""
@@ -65,7 +68,8 @@ def write_report(
         f"<title>Harness report</title>\n<style>{_STYLE}</style>\n</head>\n<body>\n"
         "<h1>Harness report</h1>\n"
         f"<p>{runs} simulated interviews of up to {questions} questions for each policy and "
-        f"kind of candidate, seed {seed}. Only the held out ones are measured here.</p>\n"
+        f"kind of candidate, seed {seed}, scored with priors {priors}. "
+        "Only the held out ones are measured here.</p>\n"
         f'<p class="note">SHA-256 of the results.jsonl it is about: {results_sha256}</p>\n'
         f"{body}</body>\n</html>\n",
         encoding="utf-8",
@@ -91,7 +95,10 @@ is close to its score if all its claims were asked. Topics are put in bands by t
 topics given about 70%, about 70% should turn out close. Target T-3: within {MAX_BAND_GAP} points in
 every band. A band with fewer than {MIN_BAND_TOPICS} topics is not judged, because luck alone could
 make it miss; more <code>--runs</code> fill it. The result is open as long as such a band is left
-and no other one misses. Topics that were certain, because no open claim could move them, are left
+and no other one misses. <b>Average gap</b> is how far the chance stated for a topic is from how
+often its band was right, over all topics. The column before it is about the same topics, with the
+chances the uniform prior would have stated, so the two show what fitting the priors
+changed. Topics that were certain, because no open claim could move them, are left
 out.</li>
 </ul>
 </section>
@@ -153,6 +160,8 @@ def _summary_table(groups: Sequence[Metrics], judge_t2: bool) -> str:
                 _cell(f"{reached:.0f}%"),
                 _verdict(f"{good} of {len(judged)}", group.bands_meet_target),
                 _cell(len(group.bands) - len(judged)),
+                _cell(_gap(group.uniform_bands)),
+                _cell(_gap(group.bands)),
                 _cell(group.certain_topics),
             ]
         )
@@ -165,9 +174,16 @@ def _summary_table(groups: Sequence[Metrics], judge_t2: bool) -> str:
         f"Reached {TARGET_ACCURACY}",
         "Judged bands on target (T-3)",
         "Bands not judged",
+        "Average gap, uniform prior",
+        "Average gap",
         "Certain topics",
     )
     return _table(headings, rows)
+
+
+def _gap(bands: Sequence[Band]) -> str:
+    gap = average_gap(bands)
+    return "–" if gap is None else f"{gap:.1f}"
 
 
 def _band_table(groups: Sequence[Metrics]) -> str:
