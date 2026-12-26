@@ -45,6 +45,7 @@ interviewer config models
 interviewer ask "Explain a hash map in one sentence"
 interviewer spike session
 interviewer spike capacity C:\path\to\a\repository
+interviewer tree check topics.json
 ```
 
 `ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
@@ -52,6 +53,8 @@ interviewer spike capacity C:\path\to\a\repository
 `spike session` measures how fast Claude answers on this computer. It opens one session, asks for 10 short questions in it, interrupts an 11th answer, and prints the start up time, the time of each turn and the time from the interrupt until the answer stops arriving. If a turn gives no complete answer, or the interrupt does not take effect, it stops and says that the measurement failed. It makes 11 calls to the `interviewer` role's model.
 
 `spike capacity` measures how much of your Claude plan a full interview uses. **It uses a real part of your plan:** about 150 to 175 calls, as many as a topic build, a 35 question interview and its final grading (each answer graded 3 times) would make. Give it the folder of a git repository. It sends Claude the text files that git tracks there, up to about 20,000 lines, never the files git ignores, and never through a link. You answer nothing: the answers are made from the statements Claude wrote. Note the plan's usage meter before and after (run `claude`, then type `/usage`). The command ends with a table of completed calls, time and tokens per phase. If it stops early, such as at a plan limit or a cap, the table leaves out the calls that failed or were stopped. What it is for and how to read it: [planning/gates.md](planning/gates.md).
+
+`tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no topic id or claim id used twice. A topic id looks like `A` or `A.1.2`, and a claim id like `A.1.2-c3`. It does not call Claude. The app cannot build a tree from content yet.
 
 ## Settings
 

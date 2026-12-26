@@ -63,8 +63,8 @@ All features start as **Planned** unless marked Conditional.
 | ID | Feature | M | Ref | Status |
 |---|---|---|---|---|
 | TOPIC-1 | Build the **topic tree** with the model configured for the topic modeler role (MODEL-4), offline: level 1 core ideas down to details. Built once per content and cached as `topics.json`. | M1 | 4.1 (#2) | Changed (review alignment, 2026-12-14): configured model, was strongest |
-| TOPIC-2 | **A question pool on every node**, not only leaves: 5 to 15 short, checkable knowledge claims per node (each one the basis of a question), each with a source pointer (file and line range, page, or timestamp) and a difficulty guess (easy, medium, hard). An interview asks only a sample of a node's pool, and different interviews may ask different claims. | M1 | 5.1 | Changed (Larry's scoring rule, 2026-12-14): pool of 5 to 15 claims, was 1 to 5 |
-| TOPIC-3 | **Shape constraints:** 3 to 8 level 1 topics (more are grouped under an extra level), 2 to 8 children per node, 5 to 15 claims per node. | M1 | 5.1 | Changed (Larry's scoring rule, 2026-12-14): 5 to 15 claims, was 1 to 5 |
+| TOPIC-2 | **A question pool on every node**, not only leaves: 5 to 15 short, checkable knowledge claims per node (each one the basis of a question), each with a source pointer (file and line range, page, or timestamp) and a difficulty guess (easy, medium, hard). An interview asks only a sample of a node's pool, and different interviews may ask different claims. | M1 | 5.1 | In progress (R8: the data model and the file format; building the pools from content in R31). Changed (Larry's scoring rule, 2026-12-14): pool of 5 to 15 claims, was 1 to 5 |
+| TOPIC-3 | **Shape constraints:** 3 to 8 level 1 topics (more are grouped under an extra level), 2 to 8 children per node, 5 to 15 claims per node. | M1 | 5.1 | In progress (R8: `interviewer tree check` reports every broken rule; applied to built trees in R31). Changed (Larry's scoring rule, 2026-12-14): 5 to 15 claims, was 1 to 5 |
 | TOPIC-4 | **Per kind topic definitions.** Code: level 1 is main responsibilities or architecture parts; lower levels are modules, data flows and design decisions, then specific behaviors, edge cases and reasons ("why" and "what happens when"). Documents and talks: core arguments, then supporting points, then specifics (definitions, numbers, examples). | M1 | 5.1 | Planned |
 | TOPIC-5 | **Large content, map reduce:** summarize each chunk (file, directory, chapter, transcript segment), merge summaries upward into the hierarchy. No vector database; explicit source pointers instead. | M1 | 3.4 | Planned |
 | TOPIC-6 | During the interview only the source spans for the current topic are put in context. | M1 | 3.4 | Planned |
@@ -277,6 +277,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-25 | R8: TOPIC-2 and TOPIC-3 In progress. The topic tree has its data model and JSON schema, and `interviewer tree check` names each topic that breaks a shape rule. |
 | 2026-12-25 | R7: GATE-2 and SPIKE-4 In progress. `interviewer spike capacity <repo>` measures what a topic build, a 35 turn interview and k = 3 final grading use of the plan. Larry's run passed Gate 2. |
 | 2026-12-25 | R6: MODEL-7 and MODEL-8 In progress; SPIKE-1 updated. `interviewer spike session` times 10 turns in one session and an interrupt. |
 | 2026-12-25 | R5: SPIKE-1, MODEL-1, MODEL-3 and MODEL-5 In progress; MODEL-2, MODEL-4, MODEL-11 and MODEL-12 updated. The app calls Claude through the Agent SDK on Larry's plan, through the model gate and the caps, and streams the reply (`interviewer ask`). |
