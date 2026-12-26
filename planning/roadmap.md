@@ -198,7 +198,7 @@ Each reached topic's estimate and its confidence, from the sample of its pool th
 - **Can show:** `interviewer score` prints, per topic, "4 of 12 asked, score 80" or "not reached, 0", and the weight reached.
 - **Built:** `interviewer score` has a new `Asked` column, such as `4 of 12` or `not reached`, and a last line with the points of the topics reached and how many topics that is. `TopicScore` has `asked` and `reached`, and `reported_reach` in `src/interviewer/score.py` gives the points. As planned, with three notes: a claim graded Not answered is not counted as asked, because it is not in the score's sample (SCORE-4); 100.00 is shown only when every topic was reached; and the log line `score.end` also has the topics and the weight reached. The scores themselves were already right since R10.
 
-### R13. Accuracy Score (Medium) · items ACC-1, ACC-2
+### R13. Accuracy Score (Medium) · items ACC-1, ACC-2 · Done in [PR #20](https://github.com/larry94555/ai-interviewer/pull/20)
 - For each reached topic, P_t = probability that its pool score is within δ = 10 points of its sample score; the Accuracy Score is 100 × the weighted average of P_t over reached topics; 0.00 with no answers.
 - Exact calculation, so the audit can recompute it (AUDIT-2). Uses the priors, calibration version, δ and method named in a scoring snapshot, which is saved with every result.
 - **Can show:** `interviewer score` prints each P_t and the Accuracy Score; tests show it is 0 with no answers, above 0 after one answer, and P_t = 1 for a topic whose claims all have a grade (Met, Partially met or Not met; a Not answered claim has none, so it leaves P_t open).
