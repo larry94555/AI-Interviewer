@@ -6,13 +6,16 @@ This only feeds the Accuracy Score. The Mastery Score stays the average of the c
 import logging
 import math
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import astuple, dataclass
 
 from interviewer.logs import log_event
 from interviewer.score import TopicScore
+from interviewer.tree import CLAIMS, TreeError
 
-MAX_PRIOR = 1_000_000  # far above any useful prior, and the calculation cannot overflow
+# Far above any useful prior. With at most MAX_POOL claims the calculation cannot overflow.
+MAX_PRIOR = 1_000_000
+MAX_POOL = CLAIMS[1]
 
 
 @dataclass(frozen=True)
@@ -44,13 +47,22 @@ class TopicEstimate:
 
 
 def estimate_topics(
-    scores: Iterable[TopicScore], priors: Mapping[int, GradePrior] | None = None
+    scores: Sequence[TopicScore], priors: Mapping[int, GradePrior] | None = None
 ) -> list[TopicEstimate]:
     """The estimate of each reached topic, from its own answers only.
 
     ``priors`` holds the prior of each level of the tree. A level it leaves out has the uniform one.
+    A topic with more than ``MAX_POOL`` claims raises ``TreeError``, reached or not, so that a tree
+    that cannot be used is refused at the first update. Its other shape rules are not checked.
     """
     start = time.perf_counter()
+    for score in scores:
+        topic = score.weight.topic
+        if len(topic.claims) > MAX_POOL:
+            raise TreeError(
+                f"topic {topic.id} has {len(topic.claims)} claims, "
+                f"and the most that can be estimated is {MAX_POOL}"
+            )
     estimates = []
     for score in scores:
         if any(score.counts):
@@ -90,5 +102,5 @@ def _ways(alpha: float, most: int) -> list[float]:
     """
     ways = [1.0]
     for n in range(1, most + 1):
-        ways.append(ways[-1] * (alpha + n - 1) / n)
+        ways.append(ways[-1] * (alpha + (n - 1)) / n)  # in this order, a tiny alpha is kept
     return ways

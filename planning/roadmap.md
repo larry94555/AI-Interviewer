@@ -183,14 +183,14 @@ The scores are the product, so the plain calculations come next: the topic tree 
 
 Each reached topic's estimate and its confidence, from the sample of its pool that was asked (Larry's scoring rule, 2026-12-14, which replaced the joint mastery model planned here before). It is built as product code, so the harness in Milestone 4 can test it and the live interview can reuse it unchanged.
 
-**Milestone test:** on the same tree, `interviewer score` prints each topic's score and P_t and the Accuracy Score, 0 with no answers and 100 with every pool fully asked.
+**Milestone test:** on the same tree, `interviewer score` prints each topic's score and P_t and the Accuracy Score, 0 with no answers and 100 when every claim of every reached topic has a grade (Met, Partially met or Not met).
 
 ### R11. Per topic estimate (Medium) · items SCORE-6, SCORE-7 · Done in [PR #18](https://github.com/larry94555/ai-interviewer/pull/18)
 - Dirichlet posterior over each reached topic's three grades (Not met, Partially met, Met) from its asked grades, with a prior per level (uniform until fitted).
 - The exact distribution of the topic's pool score over its unasked claims by convolution of the Dirichlet multinomial; no random draws. The Mastery Score stays the sample average (Larry's rule); this only feeds Accuracy.
 - Log lines: `estimate.update` (topics, time).
 - **Can show:** tests check the pool score distribution against brute force enumeration on small pools and against simulation with partial grades, and an update of 400 topics takes well under 1 s (T-18).
-- **Built:** `src/interviewer/estimate.py` with `estimate_topics`, which gives each reached topic the chance of every score its whole pool could have, and `GradePrior`, one per level (uniform for a level without one). It takes the result of `topic_scores`, which now also holds each topic's three grade counts, so the grades are read and checked once. A Not answered claim is predicted like one that was not asked. As planned, with one note: no command shows the estimates yet; `interviewer score` prints P_t and the Accuracy Score from them in R13.
+- **Built:** `src/interviewer/estimate.py` with `estimate_topics`, which gives each reached topic the chance of every score its whole pool could have, and `GradePrior`, one per level (uniform for a level without one). It takes the result of `topic_scores`, which now also holds each topic's three grade counts, so the grades are read and checked once. A Not answered claim is predicted like one that was not asked. A pool of more than 15 claims is refused. As planned, with one note: no command shows the estimates yet; `interviewer score` prints P_t and the Accuracy Score from them in R13.
 
 ### R12. Headline report of the scores (Simple) · items SCORE-8, SCORE-9
 - Asked claims keep their grade; unasked claims in reached topics get no value; unreached topics show 0 with "not reached".
@@ -200,7 +200,7 @@ Each reached topic's estimate and its confidence, from the sample of its pool th
 ### R13. Accuracy Score (Medium) · items ACC-1, ACC-2
 - For each reached topic, P_t = probability that its pool score is within δ = 10 points of its sample score; the Accuracy Score is 100 × the weighted average of P_t over reached topics; 0.00 with no answers.
 - Exact calculation, so the audit can recompute it (AUDIT-2). Uses the priors, calibration version, δ and method named in a scoring snapshot, which is saved with every result.
-- **Can show:** `interviewer score` prints each P_t and the Accuracy Score; tests show it is 0 with no answers, above 0 after one answer, and P_t = 1 for a topic whose whole pool was asked.
+- **Can show:** `interviewer score` prints each P_t and the Accuracy Score; tests show it is 0 with no answers, above 0 after one answer, and P_t = 1 for a topic whose claims all have a grade (Met, Partially met or Not met; a Not answered claim has none, so it leaves P_t open).
 
 
 ## Milestone 4: Tier 0 harness

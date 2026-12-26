@@ -11,7 +11,7 @@ import pytest
 
 from interviewer.estimate import GradePrior, TopicEstimate, estimate_topics
 from interviewer.score import Grade, topic_scores
-from interviewer.tree import TopicTree
+from interviewer.tree import TopicTree, TreeError
 
 HALF_POINTS: dict[Grade, int] = {"Not met": 0, "Partially met": 1, "Met": 2}
 N, P, M = HALF_POINTS
@@ -136,6 +136,21 @@ def test_each_level_has_its_own_prior_and_the_uniform_one_until_it_is_fitted() -
 def test_a_prior_that_cannot_be_used_is_refused(value: float) -> None:
     with pytest.raises(ValueError, match="a prior must be above 0 and at most 1000000, not"):
         GradePrior(met=value)
+
+
+def test_the_smallest_prior_is_not_lost_to_rounding() -> None:
+    tiny = GradePrior(not_met=1e-18)
+    expected = [float(chance) for chance in _by_brute_force(5, [M, M, M, M], tiny)]
+    assert expected[8] == pytest.approx(1e-18 / 6)
+    chances = _estimate(5, [M, M, M, M], tiny).pool_chances
+    assert chances == pytest.approx(expected, rel=1e-12, abs=0)
+
+
+def test_a_pool_above_the_shape_rule_is_refused_reached_or_not() -> None:
+    """70 claims with the largest prior would overflow. ``topic_scores`` allows any pool size."""
+    scores = topic_scores(_tree(5, 70), {"A-c1": M})
+    with pytest.raises(TreeError, match="topic B has 70 claims, and the most that can be est"):
+        estimate_topics(scores)
 
 
 def test_the_largest_prior_still_gives_chances_that_add_to_1() -> None:
