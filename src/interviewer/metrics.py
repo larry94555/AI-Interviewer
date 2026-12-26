@@ -6,6 +6,7 @@ Only held out interviews count, so that nothing is measured on the runs it was f
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
+from itertools import groupby
 from statistics import fmean, median_low
 
 from interviewer.accuracy import sample_chance, within_delta
@@ -50,6 +51,23 @@ class Band:
 
 
 @dataclass(frozen=True)
+class EstimateMetrics:
+    """The estimates of the questions needed, made after the same number of questions.
+
+    The numbers are medians, None if the target is never reached in most interviews.
+    """
+
+    asked: int
+    interviews: int  # those that had not reached the target yet
+    needed: int | None
+    estimated: int | None
+    # The median distance between the two, 0 if both are never. None if in most interviews only
+    # one of them is.
+    error: int | None
+    in_range: float  # the percentage that needed a number in the estimated range
+
+
+@dataclass(frozen=True)
 class Metrics:
     """The held out interviews of one policy with one kind of candidate, or with all kinds."""
 
@@ -69,6 +87,7 @@ class Metrics:
     # out with the uniform prior besides: they show what each step of the method changes.
     uncalibrated_bands: tuple[Band, ...]
     uniform_bands: tuple[Band, ...]
+    estimates: tuple[EstimateMetrics, ...]  # empty if they were not checked
 
     @property
     def bias_meets_target(self) -> bool:
@@ -126,11 +145,7 @@ class GroupedMetrics:
 
 def _metrics(policy: str, profile: str, results: Sequence[RunResult]) -> Metrics:
     gaps = [result.mastery - result.sampling_reference for result in results]
-    needed = [
-        math.inf if result.questions_to_target is None else result.questions_to_target
-        for result in results
-    ]
-    median = median_low(needed)
+    needed = [_or_never(result.questions_to_target) for result in results]
     chances: list[tuple[float, bool]] = []  # what was stated, and whether it was right
     uncalibrated: list[tuple[float, bool]] = []
     uniform_chances: list[tuple[float, bool]] = []
@@ -157,12 +172,54 @@ def _metrics(policy: str, profile: str, results: Sequence[RunResult]) -> Metrics
         bias=fmean(gaps),
         error=fmean(map(abs, gaps)),
         reached_target=sum(map(math.isfinite, needed)),
-        questions_to_target=None if math.isinf(median) else int(median),
+        questions_to_target=_median(needed),
         bands=_bands(chances),
         certain_topics=certain,
         uncalibrated_bands=_bands(uncalibrated),
         uniform_bands=_bands(uniform_chances),
+        estimates=_estimates(results),
     )
+
+
+def _or_never(questions: int | None) -> float:
+    return math.inf if questions is None else questions
+
+
+def _median(questions: Iterable[float]) -> int | None:
+    median = median_low(questions)
+    return None if math.isinf(median) else int(median)
+
+
+def _estimates(results: Iterable[RunResult]) -> tuple[EstimateMetrics, ...]:
+    made = [
+        (after.asked, _or_never(result.estimate_check.needed), after.estimate)
+        for result in results
+        if result.estimate_check
+        for after in result.estimate_check.estimates
+    ]
+    made.sort(key=lambda one: one[0])
+    metrics = []
+    for asked, group in groupby(made, key=lambda one: one[0]):
+        pairs = [(needed, estimate) for _, needed, estimate in group]
+        expected = [_or_never(estimate.expected) for _, estimate in pairs]
+        metrics.append(
+            EstimateMetrics(
+                asked=asked,
+                interviews=len(pairs),
+                needed=_median(needed for needed, _ in pairs),
+                estimated=_median(expected),
+                error=_median(
+                    0 if needed == guess else abs(needed - guess)
+                    for (needed, _), guess in zip(pairs, expected, strict=True)
+                ),
+                in_range=100
+                * fmean(
+                    _or_never(estimate.low) <= needed <= _or_never(estimate.high)
+                    for needed, estimate in pairs
+                ),
+            )
+        )
+    return tuple(metrics)
 
 
 def _bands(chances: Iterable[tuple[float, bool]]) -> tuple[Band, ...]:

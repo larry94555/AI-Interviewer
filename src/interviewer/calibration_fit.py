@@ -12,10 +12,11 @@ from pathlib import Path
 from interviewer.accuracy import sample_chance, within_delta
 from interviewer.calibration import Step
 from interviewer.harness_results import FitError, Source, read_training
+from interviewer.policy import INTERVIEW_POLICY
 
 # Only the interviews of the policy that real interviews use count. How often a chance is right
 # depends on when a policy leaves a topic, so one calibration cannot fit them all.
-POLICY = "adaptive"
+POLICY = INTERVIEW_POLICY
 
 # Chances next to each other are taken together until they have this many topics, because the share
 # that was right says little about fewer.

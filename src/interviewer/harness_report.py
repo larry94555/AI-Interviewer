@@ -103,6 +103,10 @@ the calibration, so they show what each of the two changed. Topics that were cer
 open claim could move them, are left out. A calibration is fitted on the interviews of one policy,
 <code>adaptive</code>, which real interviews use, and can make the chances of another policy
 worse.</li>
+<li><b>Estimated questions</b>: after 0, 10 and 20 questions, the app estimates how many the
+interview needs in all until the Accuracy Score is {TARGET_ACCURACY}. It plays the rest many times,
+with answers drawn from what it knows by then. <b>Needed</b> is how many it really took: these
+interviews went on past their usual end to find out. No target is set for it yet.</li>
 </ul>
 </section>
 """
@@ -116,7 +120,7 @@ def _policy_section(policy: str, groups: Sequence[Metrics], judge_t2: bool) -> s
     return f"""<section>
 <h2>Policy: {policy}</h2>
 <div class="scroll">{_summary_table(groups, judge_t2)}</div>
-<h3>Confidence in each topic</h3>
+{_estimate_part(groups)}<h3>Confidence in each topic</h3>
 <p class="note">Across: the chance the app stated. Up: how often it was right. A dot is one band:
 inside the gray strip it meets the target, and a hollow one has too few topics to judge.</p>
 <div class="plots">
@@ -125,6 +129,44 @@ inside the gray strip it meets the target, and a hollow one has too few topics t
 <div class="scroll">{_band_table(groups)}</div></details>
 </section>
 """
+
+
+def _estimate_part(groups: Sequence[Metrics]) -> str:
+    rows = [
+        [
+            _cell(group.profile),
+            _cell(made.asked),
+            _cell(made.interviews),
+            _cell(_questions(made.needed)),
+            _cell(_questions(made.estimated)),
+            _cell("–" if made.error is None else made.error),
+            _cell(f"{made.in_range:.0f}%"),
+        ]
+        for group in groups
+        for made in group.estimates
+    ]
+    if not rows:
+        return ""
+    headings = (
+        "Candidate",
+        "Estimated after",
+        "Interviews",
+        "Needed",
+        "Estimated",
+        "Off by",
+        "Within the range",
+    )
+    return f"""<h3>Estimated questions to {TARGET_ACCURACY}</h3>
+<p class="note">Medians, over the interviews that had not reached {TARGET_ACCURACY} by then, so a
+later row can have fewer. "Never" means not even with every question the policy had. A dash means
+that in most interviews only one of the two was never. Each estimate comes with a range meant to
+hold 8 times in 10.</p>
+<div class="scroll">{_table(headings, rows)}</div>
+"""
+
+
+def _questions(number: int | None) -> str:
+    return "never" if number is None else str(number)
 
 
 def _table(headings: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
