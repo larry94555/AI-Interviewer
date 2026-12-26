@@ -36,14 +36,24 @@ class Questions:
     def __init__(self, rng: random.Random) -> None:
         self._rng = rng
         self._open: dict[str, list[Claim]] = {}  # of the topics asked about so far
+        self._answered_well: set[str] = set()  # the topics with an answer that was Met
 
     def left(self, topic: Topic) -> bool:
         return bool(self._open.get(topic.id, topic.claims))
 
-    def ask(self, topic: Topic, reason: str) -> Move:
+    def reachable(self, topic: Topic) -> bool:
+        """Whether the topic has a claim left, or one below it that good answers have opened up."""
+        return self.left(topic) or (
+            topic.id in self._answered_well and any(map(self.reachable, topic.subtopics))
+        )
+
+    def ask(self, topic: Topic, reason: str) -> Generator[Move, Grade, Grade]:
         claims = self._open.setdefault(topic.id, list(topic.claims))
         claim = claims.pop(self._rng.randrange(len(claims)))
-        return Move(topic.id, claim.id, reason)
+        grade = yield Move(topic.id, claim.id, reason)
+        if grade == "Met":
+            self._answered_well.add(topic.id)
+        return grade
 
 
 def breadth_floor(tree: TopicTree, rng: random.Random, expected: int) -> Moves:
@@ -51,17 +61,17 @@ def breadth_floor(tree: TopicTree, rng: random.Random, expected: int) -> Moves:
     questions = Questions(rng)
     count = min(len(tree.topics), int(expected * FLOOR_SHARE))
     for topic in rng.sample(tree.topics, count):
-        yield questions.ask(topic, "breadth floor")
+        yield from questions.ask(topic, "breadth floor")
 
 
 def goal_default(tree: TopicTree, rng: random.Random, expected: int) -> Moves:
     """The strategy in Goal.md: a random main topic, depth first, then breadth, and again.
 
-    Every main topic gets a round before any gets another. It ends when no main topic has a claim
-    left to start a round with.
+    Every main topic gets a round before any gets another. It ends when every claim that it may
+    ask about has been asked.
     """
     questions = Questions(rng)
-    while topics := [topic for topic in tree.topics if questions.left(topic)]:
+    while topics := [topic for topic in tree.topics if questions.reachable(topic)]:
         for topic in rng.sample(topics, len(topics)):
             yield from _round(topic, questions, rng)
 
@@ -71,20 +81,23 @@ def _round(topic: Topic, questions: Questions, rng: random.Random) -> Moves:
     siblings: tuple[Topic, ...] = ()  # none for a main topic: the next rounds ask about the others
     reason = "new round"
     while True:
-        grade = yield questions.ask(topic, reason)
-        if grade == "Partially met" and questions.left(topic):
-            grade = yield questions.ask(topic, "partly known, so asked again")
-        if grade == "Not answered":  # says nothing about mastery: on to the next round
-            return
-        subtopics = [subtopic for subtopic in topic.subtopics if questions.left(subtopic)]
-        if grade != "Met" or not subtopics:  # mastery broke down, or this is the bottom
+        if questions.left(topic):  # if not, it was answered well before: go on down
+            grade = yield from questions.ask(topic, reason)
+            if grade == "Partially met" and questions.left(topic):
+                grade = yield from questions.ask(topic, "partly known, so asked again")
+            if grade == "Not answered":  # says nothing about mastery: on to the next round
+                return
+            if grade != "Met":  # mastery broke down
+                break
+        subtopics = [subtopic for subtopic in topic.subtopics if questions.reachable(subtopic)]
+        if not subtopics:  # the bottom
             break
         siblings = topic.subtopics
         topic = rng.choice(subtopics)
         reason = "answered well, so one level down"
     for sibling in rng.sample(siblings, len(siblings)):
         if sibling is not topic and questions.left(sibling):
-            yield questions.ask(sibling, "breadth at the level where the depth ended")
+            yield from questions.ask(sibling, "breadth at the level where the depth ended")
 
 
 # A policy gets the tree, its random numbers and the expected number of questions. It must take
@@ -112,6 +125,8 @@ class PolicyRun:
         """Take the grade of the current move's answer and go to the next move."""
         if self.move is None:
             raise ValueError("the policy has no question left to answer")
+        if grade not in get_args(Grade):  # it can come from a model
+            raise ValueError(f"unknown grade {grade!r}")
         self._grades.append(grade)
         # Logged here, so that a move the interview had no time for is not in the log.
         log_event(

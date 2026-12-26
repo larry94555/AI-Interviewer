@@ -17,7 +17,7 @@ from interviewer.policy import (
 )
 from interviewer.score import Grade
 from interviewer.simulate import PROFILES, simulate
-from interviewer.tree import TopicTree, synthetic_tree
+from interviewer.tree import Claim, LineSource, MainTopic, Topic, TopicTree, synthetic_tree
 
 GRADES: tuple[Grade, ...] = get_args(Grade)
 TREE = synthetic_tree(1)  # A to D, 3 levels
@@ -101,7 +101,7 @@ def test_no_claim_is_asked_twice_and_each_is_of_its_topic(policy: Policy) -> Non
 def test_every_claim_of_a_topic_is_as_likely_to_be_asked() -> None:
     topic = TREE.topics[0]
     runs = 200 * len(topic.claims)
-    asked = [Questions(random.Random(n)).ask(topic, "").claim_id for n in range(runs)]
+    asked = [next(Questions(random.Random(n)).ask(topic, "")).claim_id for n in range(runs)]
     for claim in topic.claims:
         assert asked.count(claim.id) == pytest.approx(200, abs=60)
 
@@ -171,7 +171,47 @@ def test_a_topic_is_asked_about_only_after_the_one_above_was_answered_well() -> 
                 met.add(move.topic_id)
 
 
-def test_the_goal_default_ends_when_the_main_topics_have_no_claims_left() -> None:
+def _small_tree() -> TopicTree:
+    """A, B and C with 5 claims each; only A has subtopics, 2 with 15 claims each."""
+
+    def topic(id_: str, claims: int, subtopics: tuple[Topic, ...] = ()) -> MainTopic:
+        source = LineSource(file="a.md", first_line=1, last_line=1)
+        return MainTopic(
+            id=id_,
+            title=id_,
+            claims=tuple(
+                Claim(id=f"{id_}-c{n}", text="x", source=source, difficulty="easy")
+                for n in range(1, claims + 1)
+            ),
+            subtopics=subtopics,
+        )
+
+    below = (topic("A.1", 15), topic("A.2", 15))
+    return TopicTree(topics=(topic("A", 5, below), topic("B", 5), topic("C", 5)))
+
+
+def test_the_goal_default_goes_on_below_a_known_main_topic_with_no_claims_left() -> None:
+    for seed in range(20):
+        moves = _interview(goal_default, ["Met"] * 100, seed, tree=_small_tree())
+        assert len(moves) == len({move.claim_id for move in moves}) == 45  # every claim
+
+
+def test_the_goal_default_does_not_go_below_an_unknown_main_topic() -> None:
+    moves = _interview(goal_default, ["Not met"] * 100, tree=_small_tree())
+    assert sorted(_topics(moves)) == ["A"] * 5 + ["B"] * 5 + ["C"] * 5
+
+
+def test_an_unknown_grade_is_refused_and_changes_nothing() -> None:
+    run = PolicyRun(goal_default, TREE, SEED, 30)
+    before = run.move, run.next_moves()
+    with pytest.raises(ValueError, match="unknown grade 'met'"):
+        run.answer("met")  # type: ignore[arg-type]
+    assert (run.move, run.next_moves()) == before
+    run.answer("Met")
+    assert run.move == before[1]["Met"]
+
+
+def test_the_goal_default_ends_when_nothing_it_may_ask_is_left() -> None:
     run = PolicyRun(goal_default, TREE, 1, 30)
     asked = 0
     while run.move is not None:
