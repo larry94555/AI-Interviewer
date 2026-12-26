@@ -50,6 +50,7 @@ interviewer tree weights topics.json
 interviewer score topics.json grades.json
 interviewer harness simulate --profile core_only --runs 1000
 interviewer harness replay --policy adaptive --profile one_branch_deep
+interviewer harness run
 ```
 
 `ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
@@ -85,6 +86,14 @@ The `Accuracy` column shows how sure it is that the claims asked stand for the w
 
 - `goal_default`, the strategy in [planning/Goal.md](planning/Goal.md): take the main topics in random order, go down a level after each good answer, and when the answers are no longer good, or there is no level below, ask one question on each of the other subtopics there.
 - `adaptive`, the policy the interview will use. It starts with one question on each main topic, using at most a quarter of the questions. Then it goes on in rounds. A round starts at the topic where one more answer is expected to add the most accuracy, counting its points (a topic with no answers counts as 0), and asks about it until its accuracy is 90 or mastery breaks down: one `Not met`, or two `Partially met` in a row. A topic that reaches 90 and never broke down opens its subtopics, and the round goes down to one of them. When mastery breaks down in a subtopic, each subtopic beside it that has had no question yet gets one. The interview ends early only when every topic it may ask about is at 90 or has no claims left. A topic that runs out of claims below 90, because some were `Not answered`, keeps its subtopics closed.
+
+`harness run` runs many such interviews and saves what each one scored. It does not call Claude. By default it runs 500 interviews of up to 30 questions for each policy with each kind of candidate, 7,000 in all, which takes a few minutes. `--policy` and `--profile` pick only one, and `--runs`, `--questions` and `--seed` change the rest. It prints the averages of each group as soon as the group is done:
+
+- `Mastery` and `Accuracy`: the two scores of the interview.
+- `M*`: the Mastery Score if every claim of each topic that was reached had a grade, also the claims that were `Not answered`. This is what the Mastery Score is checked against.
+- `M_true`: the true mastery, over all topics. A short interview usually scores below it, because topics that were not reached count 0.
+
+The results are in `harness\results.jsonl` in the data folder, one JSON object per line for each interview, about 16 MB by default. Besides the numbers above, each holds every topic that was reached: its score, its score if every claim had a grade (`pool_score`), its accuracy and the grades counted as `[Not met, Partially met, Met]`. Each run number has its own made up tree, the same one for every policy and kind of candidate. Of every 10 runs, 7 are marked `training` and 3 `held_out`; later steps adjust the Accuracy Score on the first and test it only on the second. The `seed` of a result shows that interview again: `interviewer harness replay --policy adaptive --profile random --seed 1000001`. A new `harness run` replaces the file, but only once it has finished.
 
 ## Settings
 

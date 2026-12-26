@@ -1,0 +1,167 @@
+"""Many simulated interviews per policy and kind of candidate, one result each (EVAL-3, EVAL-4).
+
+No Claude calls. The results are what the scores are checked against and fitted on.
+"""
+
+import json
+import logging
+import time
+from collections.abc import Iterator, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Literal
+
+from interviewer.accuracy import ScoringSnapshot, accuracy
+from interviewer.logs import log_event, only_warnings
+from interviewer.policy import POLICIES, PolicyRun
+from interviewer.score import Grade, mastery_score, topic_scores
+from interviewer.simulate import simulate
+from interviewer.tree import synthetic_tree
+
+# Of every 10 runs, the last 3 are held out: nothing may be fitted on them (EVAL-4).
+HELD_OUT = (8, 9, 0)
+
+# Far enough apart that the runs of one seed are never those of another.
+MAX_RUNS = 1_000_000
+
+Split = Literal["training", "held_out"]
+
+
+class HarnessError(Exception):
+    """The results cannot be saved. The message is written for the user."""
+
+
+@dataclass(frozen=True)
+class TopicResult:
+    """A topic that was reached. The scores and the accuracy go from 0 to 100."""
+
+    topic: str
+    level: int
+    points: float  # what the topic counts for
+    counts: tuple[int, int, int]  # the answers graded Not met, Partially met and Met
+    pool_counts: tuple[int, int, int]  # the same, if every claim of the topic had a grade
+    score: float
+    pool_score: float
+    accuracy: float  # P_t in percent: how sure it is that pool_score is close to score
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """One simulated interview. Nothing is rounded."""
+
+    policy: str
+    profile: str
+    run: int  # from 1
+    split: Split
+    seed: int  # of this run alone: ``harness replay --seed`` shows the same interview
+    questions: int  # the length of the interview
+    asked: int  # below questions when the policy ended the interview
+    mastery: float
+    # M*: the Mastery Score if every claim of the reached topics had a grade.
+    sampling_reference: float
+    true_mastery: float  # M_true: over every topic, from what the candidate truly knows
+    accuracy: float
+    snapshot: ScoringSnapshot
+    topics: tuple[TopicResult, ...]
+
+
+def split_of(run: int) -> Split:
+    """By the number of the run alone, so that more runs never move one to the other side.
+
+    A run has the same tree for every policy and profile, and so no held out tree is trained on.
+    """
+    return "held_out" if run % 10 in HELD_OUT else "training"
+
+
+def run_batch(
+    policy: str, profile: str, runs: int, questions: int, seed: int
+) -> Iterator[RunResult]:
+    """The interviews of one policy with one kind of candidate."""
+    start = time.perf_counter()
+    batch = {"policy": policy, "profile": profile, "runs": runs}
+    log_event(logging.INFO, "harness.batch.start", **batch, questions=questions, seed=seed)
+    for run in range(1, runs + 1):
+        with only_warnings():  # else thousands of interviews push all else out of the log
+            result = _interview(policy, profile, run, questions, seed * MAX_RUNS + run)
+        yield result
+    seconds = round(time.perf_counter() - start, 3)
+    log_event(logging.INFO, "harness.batch.end", **batch, seconds=seconds)
+
+
+def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -> RunResult:
+    tree = synthetic_tree(seed)
+    (candidate,) = simulate(tree, profile, 1, seed)
+    policy_run = PolicyRun(POLICIES[policy], tree, seed, questions)
+    grades: dict[str, Grade] = {}
+    while policy_run.move is not None and len(grades) < questions:
+        answer = candidate.ask(policy_run.move.claim_id)
+        grades |= answer
+        policy_run.answer(*answer.values())
+    scores = topic_scores(tree, grades)
+    result = accuracy(scores)
+    # The claims asked have the same grade in full_grades, except those Not answered, which have
+    # none that counts. A topic with only such answers was not reached: it stays at 0.
+    pool_grades = {
+        claim.id: candidate.full_grades[claim.id]
+        for score in scores
+        if score.reached
+        for claim in score.weight.topic.claims
+    }
+    pools = topic_scores(tree, pool_grades)
+    reached_pools = [pool for pool in pools if pool.reached]  # the topics of result, in order
+    return RunResult(
+        policy=policy,
+        profile=profile,
+        run=run,
+        split=split_of(run),
+        seed=seed,
+        questions=questions,
+        asked=len(grades),
+        mastery=mastery_score(scores),
+        sampling_reference=mastery_score(pools),
+        true_mastery=mastery_score(topic_scores(tree, candidate.truth)),
+        accuracy=result.score,
+        snapshot=result.snapshot,
+        topics=tuple(
+            TopicResult(
+                topic=topic.score.weight.topic.id,
+                level=topic.score.weight.level,
+                points=topic.score.weight.points,
+                counts=topic.score.counts,
+                pool_counts=pool.counts,
+                score=100 * topic.score.score,
+                pool_score=100 * pool.score,
+                accuracy=100 * topic.chance,
+            )
+            for topic, pool in zip(result.topics, reached_pools, strict=True)
+        ),
+    )
+
+
+def save_batches(
+    file: Path,
+    policies: Sequence[str],
+    profiles: Sequence[str],
+    runs: int,
+    questions: int,
+    seed: int,
+) -> Iterator[list[RunResult]]:
+    """Run every policy with every profile and yield each batch once it is written.
+
+    The file has one JSON object on each line, one for each run. It replaces the earlier one only
+    when all batches are done, so that a file that is there is always complete.
+    """
+    unfinished = file.with_name(file.name + ".part")
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with unfinished.open("w", encoding="utf-8", newline="\n") as lines:
+            for policy in policies:
+                for profile in profiles:
+                    results = []
+                    for result in run_batch(policy, profile, runs, questions, seed):
+                        lines.write(json.dumps(asdict(result)) + "\n")
+                        results.append(result)
+                    yield results
+        unfinished.replace(file)
+    except OSError as error:
+        raise HarnessError(f"cannot write the results to {file}: {error.strerror}") from error

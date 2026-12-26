@@ -2,6 +2,8 @@
 
 import json
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 
@@ -16,6 +18,17 @@ _logger = logging.getLogger("interviewer")
 def log_event(level: int, event: str, **fields: object) -> None:
     """Log a named event such as ``app.start``. Never pass secrets or personal content."""
     _logger.log(level, event, extra={"fields": fields})
+
+
+@contextmanager
+def only_warnings() -> Iterator[None]:
+    """Leave out events below WARNING, for work that repeats thousands of times."""
+    level = _logger.level
+    _logger.setLevel(logging.WARNING)
+    try:
+        yield
+    finally:
+        _logger.setLevel(level)
 
 
 def setup_logging(settings: Settings) -> None:

@@ -1,0 +1,208 @@
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from interviewer.accuracy import accuracy
+from interviewer.cli import main
+from interviewer.harness import MAX_RUNS, RunResult, run_batch, split_of
+from interviewer.policy import POLICIES, PolicyRun
+from interviewer.score import Grade, mastery_score, topic_scores
+from interviewer.simulate import PROFILES, SimulatedCandidate, simulate
+from interviewer.tree import TopicTree, synthetic_tree
+
+QUESTIONS = 30
+
+
+def _results_file(home: Path) -> Path:
+    return home / "ai-interviewer-data" / "harness" / "results.jsonl"
+
+
+def _rows(home: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in _results_file(home).read_text("utf-8").splitlines()]
+
+
+def _log(home: Path) -> list[dict[str, Any]]:
+    text = (home / "ai-interviewer-data" / "logs" / "interviewer.log").read_text("utf-8")
+    return [json.loads(line) for line in text.splitlines()]
+
+
+def _again(result: RunResult) -> tuple[TopicTree, SimulatedCandidate, dict[str, Grade]]:
+    """The same interview, worked out apart from the harness, from the seed in its result."""
+    tree = synthetic_tree(result.seed)
+    (candidate,) = simulate(tree, result.profile, 1, result.seed)
+    run = PolicyRun(POLICIES[result.policy], tree, result.seed, result.questions)
+    grades: dict[str, Grade] = {}
+    for _ in range(result.questions):
+        if run.move is None:
+            break
+        claim = run.move.claim_id
+        grades[claim] = candidate.grades[claim]
+        run.answer(grades[claim])
+    return tree, candidate, grades
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_result_holds_the_scores_and_both_references(policy: str, profile: str) -> None:
+    for result in run_batch(policy, profile, 5, QUESTIONS, 1):
+        tree, candidate, grades = _again(result)
+        scores = topic_scores(tree, grades)
+        assert result.asked == len(grades) <= QUESTIONS
+        assert result.mastery == mastery_score(scores)
+        assert result.accuracy == accuracy(scores).score
+        assert result.true_mastery == mastery_score(topic_scores(tree, candidate.truth))
+
+        values = {"Not met": 0, "Partially met": 50, "Met": 100}
+        reached = {
+            topic.id: topic
+            for _, topic in tree.walk()
+            if any(grades.get(claim.id, "Not answered") != "Not answered" for claim in topic.claims)
+        }
+        assert [topic.topic for topic in result.topics] == list(reached)
+        for topic in result.topics:
+            # Every claim has a grade in the reference, also one that was asked but evaded.
+            pool = [candidate.full_grades[claim.id] for claim in reached[topic.topic].claims]
+            assert topic.pool_score == pytest.approx(sum(values[g] for g in pool) / len(pool))
+            assert sum(topic.pool_counts) == len(pool)
+            assert all(a <= b for a, b in zip(topic.counts, topic.pool_counts, strict=True))
+        # Topics that were not reached count 0 in the sampling reference.
+        expected = sum(topic.points * topic.pool_score / 100 for topic in result.topics)
+        assert result.sampling_reference == pytest.approx(expected)
+
+
+def test_an_interview_that_asks_everything_scores_its_sampling_reference() -> None:
+    for result in run_batch("goal_default", "random", 10, 10_000, 1):
+        assert result.topics
+        for topic in result.topics:
+            if topic.counts == topic.pool_counts:
+                assert (topic.score, topic.accuracy) == (topic.pool_score, 100)
+        if all(topic.counts == topic.pool_counts for topic in result.topics):
+            assert result.mastery == result.sampling_reference
+
+
+def test_an_interview_with_no_usable_answer_reaches_nothing() -> None:
+    results = run_batch("adaptive", "evasive", 20, 1, 1)
+    silent = [result for result in results if not result.topics]
+    assert silent
+    for result in silent:
+        assert result.asked == 1
+        assert (result.mastery, result.sampling_reference, result.accuracy) == (0, 0, 0)
+        assert result.true_mastery > 0
+
+
+def test_the_split_is_70_to_30_and_does_not_move_with_the_number_of_runs() -> None:
+    held_out = [run for run in range(1, 101) if split_of(run) == "held_out"]
+    assert len(held_out) == 30
+    assert held_out[:4] == [8, 9, 10, 18]
+    few = list(run_batch("goal_default", "random", 10, 5, 1))
+    more = list(run_batch("goal_default", "random", 20, 5, 1))
+    assert more[:10] == few
+
+
+def test_training_and_held_out_runs_share_no_tree_or_candidate() -> None:
+    seeds: dict[str, set[int]] = {"training": set(), "held_out": set()}
+    for policy in POLICIES:
+        for profile in ("core_only", "random"):
+            for result in run_batch(policy, profile, 10, 1, 1):
+                seeds[result.split].add(result.seed)
+    assert (len(seeds["training"]), len(seeds["held_out"])) == (7, 3)
+    assert not seeds["training"] & seeds["held_out"]
+
+
+def test_another_seed_shares_no_run() -> None:
+    first = {result.seed for result in run_batch("goal_default", "random", 10, 1, 1)}
+    second = {result.seed for result in run_batch("goal_default", "random", 10, 1, 2)}
+    assert max(first) - min(first) < MAX_RUNS <= min(second) - min(first)
+
+
+def test_run_saves_one_row_for_each_run_and_prints_the_averages(
+    isolated_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["harness", "run", "--runs", "10", "--questions", "8"]) == 0
+    output = capsys.readouterr().out
+    rows = _rows(isolated_home)
+    assert len(rows) == 10 * len(POLICIES) * len(PROFILES)
+    assert {(row["policy"], row["profile"]) for row in rows} == {
+        (policy, profile) for policy in POLICIES for profile in PROFILES
+    }
+    assert sum(row["split"] == "held_out" for row in rows) == 0.3 * len(rows)
+    assert rows[0]["snapshot"]["priors"] == "uniform"
+    for row in rows:
+        points = sum(topic["points"] for topic in row["topics"])
+        certainty = sum(topic["points"] * topic["accuracy"] for topic in row["topics"])
+        assert row["accuracy"] == pytest.approx(certainty / points if points else 0)
+    assert "Training: 7, held out: 3" in output
+    first = [row for row in rows if (row["policy"], row["profile"]) == ("adaptive", "core_only")]
+    names = ("asked", "mastery", "sampling_reference", "true_mastery", "accuracy")
+    (line,) = [line for line in output.splitlines() if line.startswith("adaptive      core_only ")]
+    printed = [float(number) for number in line.split()[2:]]
+    assert printed == pytest.approx(
+        [sum(row[name] for row in first) / 10 for name in names], abs=0.051
+    )
+    assert str(_results_file(isolated_home)) in output
+
+
+def test_the_same_run_saves_the_same_file(isolated_home: Path) -> None:
+    command = ["harness", "run", "--profile", "random", "--runs", "3"]
+    assert main(command) == 0
+    before = _results_file(isolated_home).read_bytes()
+    assert main(command) == 0
+    assert _results_file(isolated_home).read_bytes() == before
+
+
+def test_run_logs_each_batch_and_no_single_interview(isolated_home: Path) -> None:
+    command = ["harness", "run", "--policy", "adaptive", "--runs", "3", "--profile"]
+    assert main([*command, "random"]) == 0
+    events = [entry["event"] for entry in _log(isolated_home)]
+    assert events[-2:] == ["harness.batch.start", "harness.batch.end"]
+    assert not {"policy.move", "estimate.update"} & set(events)
+    end = _log(isolated_home)[-1]
+    assert (end["policy"], end["profile"], end["runs"]) == ("adaptive", "random", 3)
+    assert end["seconds"] > 0
+
+
+def test_a_run_can_be_replayed_with_its_seed(
+    isolated_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    choice = ["--policy", "adaptive", "--profile", "evasive"]
+    assert main(["harness", "run", *choice, "--runs", "2"]) == 0
+    row = _rows(isolated_home)[1]
+    capsys.readouterr()
+    assert main(["harness", "replay", *choice, "--seed", str(row["seed"])]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == f"Asked: {row['asked']} of 30 questions"
+    asked = [line.split()[1].split("-")[0] for line in lines[3:-1] if "Not answered" not in line]
+    assert {topic["topic"]: sum(topic["counts"]) for topic in row["topics"]} == {
+        topic: asked.count(topic) for topic in asked
+    }
+
+
+def test_an_unfinished_run_keeps_the_earlier_results(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert main(["harness", "run", "--runs", "1", "--questions", "1"]) == 0
+    before = _results_file(isolated_home).read_bytes()
+
+    def stop(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("interviewer.harness.simulate", stop)
+    assert main(["harness", "run", "--runs", "2", "--questions", "1"]) == 130
+    assert _results_file(isolated_home).read_bytes() == before
+
+
+def test_results_that_cannot_be_written_are_reported(
+    isolated_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = _results_file(isolated_home)
+    file.mkdir(parents=True)
+    assert main(["harness", "run", "--runs", "1", "--questions", "1"]) == 1
+    assert f"cannot write the results to {file}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("runs", ["0", "-1", "1.5", "1000001"])
+def test_a_wrong_number_of_runs_is_refused(runs: str) -> None:
+    with pytest.raises(SystemExit):
+        main(["harness", "run", "--runs", runs])
