@@ -88,7 +88,11 @@ class SimulatedCandidate:
     """
 
     truth: Mapping[str, Grade]  # by claim id; never Not answered
-    grades: Mapping[str, Grade]  # what the grader would say if every claim were asked
+    # What the grader would say if every claim were answered; never Not answered. This is what the
+    # Accuracy Score predicts, so it is what that score is checked against (EVAL-3).
+    full_grades: Mapping[str, Grade]
+    # What asking gives: the same, but Not answered for the claims the candidate evades.
+    grades: Mapping[str, Grade]
 
     def ask(self, *claim_ids: str) -> dict[str, Grade]:
         """The grades of these claims. A question policy must see no others."""
@@ -111,6 +115,7 @@ def _candidate(
     tree: TopicTree, profile: Profile, rng: random.Random, noise: Mapping[Grade, Mix]
 ) -> SimulatedCandidate:
     truth: dict[str, Grade] = {}
+    full_grades: dict[str, Grade] = {}
     grades: dict[str, Grade] = {}
     strong_topic = rng.choice(tree.topics)
     strong = False
@@ -122,8 +127,8 @@ def _candidate(
             topic.claims, rng.choices(OUTCOMES, mix, k=len(topic.claims)), strict=True
         ):
             truth[claim.id] = outcome
-            if outcome != "Met" and rng.random() < profile.evasion:
-                grades[claim.id] = "Not answered"
-            else:
-                grades[claim.id] = rng.choices(OUTCOMES, noise[outcome])[0]
-    return SimulatedCandidate(truth, grades)
+            evaded = outcome != "Met" and rng.random() < profile.evasion
+            grade = rng.choices(OUTCOMES, noise[outcome])[0]
+            full_grades[claim.id] = grade
+            grades[claim.id] = "Not answered" if evaded else grade
+    return SimulatedCandidate(truth, full_grades, grades)

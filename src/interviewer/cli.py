@@ -255,11 +255,12 @@ def _show_simulation(profile: str, runs: int, seed: int) -> None:
     start = time.perf_counter()
     log_event(logging.INFO, "sim.run.start", profile=profile, runs=runs, seed=seed)
     tree = synthetic_tree(seed)
-    true, graded = [], []
+    true, answered_all, asked_all = [], [], []
     pairs: Counter[tuple[Grade, Grade]] = Counter()  # the truth about a claim and its grade
     for candidate in simulate(tree, profile, runs, seed):
         true.append(mastery_score(topic_scores(tree, candidate.truth)))
-        graded.append(mastery_score(topic_scores(tree, candidate.grades)))
+        answered_all.append(mastery_score(topic_scores(tree, candidate.full_grades)))
+        asked_all.append(mastery_score(topic_scores(tree, candidate.grades)))
         pairs.update(zip(candidate.truth.values(), candidate.grades.values(), strict=True))
     unanswered = sum(count for (_, grade), count in pairs.items() if grade == "Not answered")
     answered = pairs.total() - unanswered
@@ -269,7 +270,11 @@ def _show_simulation(profile: str, runs: int, seed: int) -> None:
     print(f"Made up tree: {topics} topics, {tree.depth()} levels, {pairs.total() // runs} claims")
     print(f"Runs: {runs}")
     print("                          Average  Lowest  Highest")
-    for name, values in (("True mastery", true), ("Score if all is asked", graded)):
+    for name, values in (
+        ("True mastery", true),
+        ("Score, all answered", answered_all),
+        ("Score, all asked", asked_all),
+    ):
         average = math.fsum(values) / runs
         print(f"{name:<24}{average:9.2f}{min(values):8.2f}{max(values):9.2f}")
     print(f"Not answered: {100 * unanswered / pairs.total():.1f}% of the claims")

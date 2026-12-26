@@ -45,7 +45,9 @@ def _outcomes(profile: str, runs: int = 200) -> dict[Grade, float]:
 def test_every_claim_has_a_true_outcome_and_a_grade(profile: str) -> None:
     for candidate in simulate(TREE, profile, 5, 1):
         assert list(candidate.truth) == list(candidate.grades) == _claims(TREE)
+        assert list(candidate.full_grades) == _claims(TREE)
         assert set(candidate.truth.values()) <= set(OUTCOMES)
+        assert set(candidate.full_grades.values()) <= set(OUTCOMES)
 
 
 def test_core_only_knows_level_1_and_details_without_core_knows_the_rest() -> None:
@@ -104,7 +106,7 @@ def test_the_grader_errs_as_often_as_the_noise_says(truth: Grade) -> None:
     given = Counter(
         grade
         for candidate in simulate(TREE, "uniform_partial", 300, 1)
-        for claim, grade in candidate.grades.items()
+        for claim, grade in candidate.full_grades.items()
         if candidate.truth[claim] == truth
     )
     shares = [given[grade] / given.total() for grade in OUTCOMES]
@@ -113,7 +115,20 @@ def test_the_grader_errs_as_often_as_the_noise_says(truth: Grade) -> None:
 
 def test_without_noise_the_grades_are_the_truth() -> None:
     for candidate in simulate(TREE, "random", 20, 1, NO_NOISE):
-        assert candidate.grades == candidate.truth
+        assert candidate.grades == candidate.full_grades == candidate.truth
+
+
+@pytest.mark.parametrize("noise", [GRADER_NOISE, NO_NOISE])
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_skipped_claim_keeps_the_grade_an_answer_would_get(
+    profile: str, noise: dict[Grade, Mix]
+) -> None:
+    for candidate in simulate(TREE, profile, 50, 1, noise):
+        for claim, grade in candidate.grades.items():
+            if grade != "Not answered":
+                assert grade == candidate.full_grades[claim]
+            if noise is NO_NOISE:
+                assert candidate.full_grades[claim] == candidate.truth[claim]
 
 
 def test_only_the_evasive_leave_claims_unanswered_and_never_a_known_one() -> None:
