@@ -1,6 +1,7 @@
 import json
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from threading import Thread
 from typing import Any
@@ -123,7 +124,7 @@ def test_the_split_is_70_to_30_and_does_not_move_with_the_number_of_runs() -> No
     assert held_out[:4] == [8, 9, 10, 18]
     few = list(run_batch("goal_default", "random", 10, 5, 1))
     more = list(run_batch("goal_default", "random", 20, 5, 1))
-    assert more[:10] == few
+    assert [replace(result, batch_runs=10) for result in more[:10]] == few
 
 
 def test_training_and_held_out_runs_share_no_tree_or_candidate() -> None:

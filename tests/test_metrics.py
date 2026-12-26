@@ -34,6 +34,8 @@ def _run(mastery: float = 50, topics: tuple[TopicResult, ...] = (), **changes: A
         "policy": "adaptive",
         "profile": "random",
         "run": 8,
+        "batch_runs": 10,
+        "batch_seed": 1,
         "split": "held_out",
         "seed": 1,
         "tree_topics": 10,

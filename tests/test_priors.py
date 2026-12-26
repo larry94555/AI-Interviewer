@@ -2,6 +2,7 @@ import hashlib
 import json
 import math
 import random
+from dataclasses import asdict
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from interviewer.cli import main
 from interviewer.estimate import GradePrior
 from interviewer.harness import run_batch
 from interviewer.metrics import GroupedMetrics, average_gap
-from interviewer.priors import MIN_PRIOR, Counts, fit_prior
+from interviewer.priors import MIN_PRIOR, CannotFit, Counts, fit_prior
 from interviewer.simulate import PROFILES
 
 
@@ -60,6 +61,29 @@ def test_a_grade_no_topic_got_stays_possible() -> None:
     assert min(fitted.not_met, fitted.met) > MIN_PRIOR
 
 
+def test_single_answers_cannot_settle_how_sure_a_prior_is() -> None:
+    """They only show how common each grade is, not whether a topic's grades are alike."""
+    single: list[Counts] = [(1, 0, 0)] * 400 + [(0, 1, 0)] * 300 + [(0, 0, 1)] * 300
+    several = _made_up((1, 1, 1), 200)
+    enough = [counts for counts in several if sum(counts) >= 2][:100]
+    for topics in (single, single + enough[:99]):
+        with pytest.raises(CannotFit, match="fewer than 100 topics with 2 answers or more"):
+            fit_prior(topics)
+    fit_prior(single + enough)
+
+
+@pytest.mark.parametrize(
+    ("topics", "reason"),
+    [
+        ([(1, 0, 2)] * 100, "did not settle"),  # all alike
+        ([(3, 0, 0), (0, 3, 0), (0, 0, 3)] * 50, "went to 0"),  # never two grades in one topic
+    ],
+)
+def test_a_fit_without_a_best_prior_is_refused(topics: list[Counts], reason: str) -> None:
+    with pytest.raises(CannotFit, match=reason):
+        fit_prior(topics)
+
+
 def test_the_latest_version_is_the_default_and_uniform_stays() -> None:
     assert list(PRIORS)[:2] == ["uniform", "v1"]
     assert ScoringSnapshot().priors == LATEST_PRIORS == list(PRIORS)[-1]
@@ -85,10 +109,23 @@ def test_on_held_out_runs_the_fitted_priors_are_closer_than_the_uniform_one() ->
     assert fitted < uniform
 
 
-def _row(split: str = "training", level: int = 1, topics: int = 100, **changes: Any) -> str:
-    topic = {"level": level, "counts": [1, 0, 2]}
-    row = {"split": split, "policy": "adaptive", "profile": "random", "topics": [topic] * topics}
+def _row(split: str = "training", level: int = 1, count: int = 100, **changes: Any) -> str:
+    grades = [counts for counts in _made_up((1, 1, 1), 600) if sum(counts) >= 2]
+    row = {
+        "split": split,
+        "policy": "adaptive",
+        "profile": "random",
+        "batch_runs": 10,
+        "batch_seed": 7,
+        "questions": 20,
+        "snapshot": {"priors": "uniform", "delta": 10},
+        "topics": [{"level": level, "counts": counts} for counts in grades[:count]],
+    }
     return json.dumps(row | changes) + "\n"
+
+
+def _one_topic(**changes: Any) -> str:
+    return _row(topics=[{"level": 1, "counts": [1, 0, 2]} | changes])
 
 
 def _results(home: Path, text: str) -> Path:
@@ -101,15 +138,23 @@ def _results(home: Path, text: str) -> Path:
 def test_fit_uses_the_training_runs_and_saves_what_a_version_needs(
     isolated_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    text = _row() + _row(level=2, topics=99, policy="goal_default") + _row("held_out", topics=500)
+    text = _row() + _row(level=2, count=99, policy="goal_default") + _row("held_out", count=500)
     results = _results(isolated_home, text)
     assert main(["harness", "fit"]) == 0
     output = capsys.readouterr().out
     assert "Fitted on 2 training interviews\nPolicies: adaptive, goal_default\n" in output
-    assert "    2       99  uniform, fewer than 100 topics" in output
+    assert "    2       99  uniform: fewer than 100 topics with 2 answers or more" in output
+    assert "From harness run --runs 10 --questions 20 --seed 7 --priors uniform\n" in output
     assert f"The app still uses priors {LATEST_PRIORS}" in output
     saved = json.loads(results.with_name("priors.json").read_text("utf-8"))
     assert list(saved["levels"]) == ["1"]
+    assert saved["not_fitted"] == {"2": "fewer than 100 topics with 2 answers or more"}
+    assert saved["source"] == {
+        "runs": 10,
+        "questions": 20,
+        "seed": 7,
+        "snapshot": {"priors": "uniform", "delta": 10},
+    }
     assert saved["topics"] == {"1": 100, "2": 99}
     assert saved["results_sha256"] == hashlib.sha256(results.read_bytes()).hexdigest()
     version = files("interviewer") / "accuracy_priors" / "accuracy_priors_v1.json"
@@ -122,26 +167,49 @@ def test_fit_uses_the_training_runs_and_saves_what_a_version_needs(
 
 
 def test_fit_takes_the_results_of_a_real_run(isolated_home: Path) -> None:
-    command = ["harness", "run", "--policy", "goal_default", "--runs", "5", "--questions", "15"]
-    assert main([*command, "--priors", "uniform"]) == 0
+    command = ["harness", "run", "--policy", "goal_default", "--runs", "7", "--questions", "30"]
+    assert main([*command, "--seed", "3", "--priors", "uniform"]) == 0
     assert main(["harness", "fit"]) == 0
     folder = isolated_home / "ai-interviewer-data" / "harness"
     saved = json.loads((folder / "priors.json").read_text("utf-8"))
     rows = [json.loads(line) for line in (folder / "results.jsonl").read_text("utf-8").splitlines()]
-    assert saved["interviews"] == len(rows) == 5 * len(PROFILES)
+    assert saved["interviews"] == len(rows) == 7 * len(PROFILES)
     assert sum(saved["topics"].values()) == sum(len(row["topics"]) for row in rows)
     assert saved["profiles"] == sorted(PROFILES)
+    assert saved["source"] == {
+        "runs": 7,
+        "questions": 30,
+        "seed": 3,
+        "snapshot": asdict(ScoringSnapshot(priors="uniform")),
+    }
 
 
 @pytest.mark.parametrize(
     ("text", "message"),
     [
         (None, "run interviewer harness run first"),
-        ("", "too few training interviews"),
-        (_row(topics=99), "no level has 100 topics"),
-        ("{", "does not hold results of harness run"),
-        ("[]\n", "does not hold results of harness run"),
-        ("{}\n", "does not hold results of harness run"),
+        ("", "no level of"),
+        (_row(count=99), "level 1: fewer than 100 topics"),
+        ("{", "does not hold the results of one harness run"),
+        ("[]\n", "does not hold the results of one harness run"),
+        ("{}\n", "does not hold the results of one harness run"),
+        (_row() + _row(batch_seed=8), "does not hold the results of one harness run"),
+        (_row(split="other"), "does not hold the results of one harness run"),
+        *(
+            (_row() + _one_topic(**wrong), "does not hold the results of one harness run")
+            for wrong in (
+                {"counts": [0, 0, 0]},
+                {"counts": [0, 0, -1]},
+                {"counts": [2, 0, -1]},
+                {"counts": [1.5, 0, 2]},
+                {"counts": [True, 0, 2]},
+                {"counts": [1, 2]},
+                {"counts": [16, 0, 0]},
+                {"level": 0},
+                {"level": -1},
+                {"level": "1"},
+            )
+        ),
     ],
 )
 def test_results_that_cannot_be_fitted_are_refused(

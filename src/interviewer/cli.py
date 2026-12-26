@@ -25,7 +25,7 @@ from interviewer.metrics import GroupedMetrics
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.policy import POLICIES, PolicyRun
-from interviewer.priors import MIN_TOPICS, PriorsError, fit_results, save_fit, shown
+from interviewer.priors import PriorsError, fit_results, save_fit, shown
 from interviewer.score import (
     Grade,
     GradesError,
@@ -445,10 +445,15 @@ def _fit_priors(results_file: Path, priors_file: Path) -> None:
     print(f"Fitted on {fit.interviews} training interviews")
     print(f"Policies: {', '.join(fit.policies)}")
     print(f"Profiles: {', '.join(fit.profiles)}")
+    source = fit.source
+    print(
+        f"From harness run --runs {source.runs} --questions {source.questions} "
+        f"--seed {source.seed} --priors {source.snapshot['priors']}"
+    )
     print("Level   Topics  Prior: Not met / Partially met / Met")
     for level, topics in fit.topics.items():
         prior = fit.levels.get(level)
-        text = f"uniform, fewer than {MIN_TOPICS} topics" if prior is None else shown(prior)
+        text = f"uniform: {fit.not_fitted[level]}" if prior is None else shown(prior)
         print(f"{level:5}{topics:9}  {text}")
     print(f"Saved: {priors_file}")
     print(f"The app still uses priors {LATEST_PRIORS}")

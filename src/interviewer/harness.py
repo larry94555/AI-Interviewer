@@ -70,6 +70,9 @@ class RunResult:
     policy: str
     profile: str
     run: int  # from 1
+    # The settings of the whole ``harness run``, the same in every result, to run it again.
+    batch_runs: int
+    batch_seed: int
     split: Split
     # Of this run alone: with the same questions and priors, ``harness replay`` shows it again.
     seed: int
@@ -109,7 +112,7 @@ def run_batch(
     log_event(logging.INFO, "harness.batch.start", **batch, questions=questions, seed=seed)
     for run in range(1, runs + 1):
         with only_warnings():  # else thousands of interviews push all else out of the log
-            result = _interview(policy, profile, run, questions, _run_seed(seed, run), snapshot)
+            result = _interview(policy, profile, run, runs, questions, seed, snapshot)
         yield result
     seconds = round(time.perf_counter() - start, 3)
     log_event(logging.INFO, "harness.batch.end", **batch, seconds=seconds)
@@ -127,8 +130,15 @@ def _size(tree: TopicTree) -> int:
 
 
 def _interview(
-    policy: str, profile: str, run: int, questions: int, seed: int, snapshot: ScoringSnapshot
+    policy: str,
+    profile: str,
+    run: int,
+    batch_runs: int,
+    questions: int,
+    batch_seed: int,
+    snapshot: ScoringSnapshot,
 ) -> RunResult:
+    seed = _run_seed(batch_seed, run)
     tree = synthetic_tree(seed)
     (candidate,) = simulate(tree, profile, 1, seed)
     policy_run = PolicyRun(POLICIES[policy], tree, seed, questions, snapshot)
@@ -159,6 +169,8 @@ def _interview(
         policy=policy,
         profile=profile,
         run=run,
+        batch_runs=batch_runs,
+        batch_seed=batch_seed,
         split=split_of(run),
         seed=seed,
         tree_topics=len(scores),
