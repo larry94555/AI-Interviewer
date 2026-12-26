@@ -43,6 +43,10 @@ class Settings:
     def harness_priors_file(self) -> Path:
         return self.data_dir / "harness" / "priors.json"
 
+    @property
+    def harness_calibration_file(self) -> Path:
+        return self.data_dir / "harness" / "calibration.json"
+
 
 @dataclass(frozen=True)
 class LoadedConfig:

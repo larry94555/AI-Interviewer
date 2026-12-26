@@ -1,0 +1,274 @@
+import hashlib
+import json
+import random
+from dataclasses import asdict
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from interviewer.accuracy import (
+    CALIBRATIONS,
+    DEFAULT_SNAPSHOT,
+    ScoringSnapshot,
+    accuracy,
+    calibrated_sample_chance,
+    latest_calibration,
+    sample_chance,
+)
+from interviewer.calibration import Calibration, Step, corrected
+from interviewer.calibration_fit import fit_steps
+from interviewer.cli import main
+from interviewer.harness import run_batch
+from interviewer.metrics import GroupedMetrics, average_gap
+from interviewer.score import Grade, topic_scores
+from interviewer.simulate import PROFILES
+from interviewer.tree import TopicTree
+
+NOT_CALIBRATED = ScoringSnapshot()
+
+
+def _topics(chance: float, right: int, wrong: int) -> list[tuple[float, bool]]:
+    return [(chance, True)] * right + [(chance, False)] * wrong
+
+
+def _shares(*counts: tuple[int, int]) -> list[float]:
+    """What the steps should hold, for the topics right and all topics of each."""
+    return [round((right + 1) / (topics + 2), 4) for right, topics in counts]
+
+
+def test_each_chance_becomes_how_often_it_was_right() -> None:
+    steps = fit_steps(_topics(0.2, 40, 60) + _topics(0.5, 90, 60) + _topics(0.9, 190, 10))
+    assert [step.start for step in steps] == [0, 0.35, 0.7]
+    assert [step.chance for step in steps] == _shares((40, 100), (90, 150), (190, 200))
+
+
+def test_a_higher_chance_is_never_corrected_to_a_lower_one() -> None:
+    """0.5 was right less often than 0.4, and together they were less often than 0.3."""
+    chances = _topics(0.3, 60, 40) + _topics(0.4, 65, 35) + _topics(0.5, 40, 60)
+    steps = fit_steps(chances + _topics(0.8, 90, 10))
+    assert [step.start for step in steps] == [0, 0.65]
+    assert [step.chance for step in steps] == _shares((60 + 65 + 40, 300), (90, 100))
+
+
+def test_the_steps_rise_and_follow_how_often_the_chances_were_right() -> None:
+    rng = random.Random(1)
+    chances = [(chance, rng.random() < chance**2) for chance in (rng.random() for _ in range(9999))]
+    steps = fit_steps(chances)
+    assert len(steps) > 10
+    assert steps == sorted(steps, key=lambda step: step.start)
+    assert all(a.chance < b.chance for a, b in zip(steps, steps[1:], strict=False))
+    for chance in (0.1, 0.5, 0.9):
+        assert corrected(chance, steps) == pytest.approx(chance**2, abs=0.05)
+
+
+def test_chances_with_few_topics_are_taken_together() -> None:
+    steps = fit_steps(_topics(0.1, 0, 60) + _topics(0.2, 30, 30) + _topics(0.6, 150, 50))
+    assert [step.chance for step in steps] == _shares((30, 120), (150, 200))
+    # Those left at the end go with the ones before them.
+    steps = fit_steps(_topics(0.2, 30, 70) + _topics(0.6, 99, 0))
+    assert steps == [Step(0, _shares((129, 199))[0])]
+
+
+def test_no_number_of_topics_gives_certainty() -> None:
+    steps = fit_steps(_topics(0.1, 0, 5000) + _topics(0.9, 5000, 0))
+    assert 0 < steps[0].chance < steps[1].chance < 1
+
+
+def test_a_step_reaches_up_to_the_start_of_the_next() -> None:
+    steps = (Step(0, 0.2), Step(0.5, 0.6), Step(0.9, 0.8))
+    chances = (0, 0.4999, 0.5, 0.8999, 0.9, 1)
+    assert [corrected(chance, steps) for chance in chances] == [0.2, 0.2, 0.6, 0.6, 0.8, 0.8]
+
+
+def _tree(*ids: str) -> TopicTree:
+    """Topics of 5 claims that count the same."""
+    claim = {"text": "It is so.", "source": {"file": "a.md", "page": 1}, "difficulty": "easy"}
+    topics = [
+        {
+            "id": id_,
+            "title": id_,
+            "importance": 1,
+            "claims": [claim | {"id": f"{id_}-c{n}"} for n in range(1, 6)],
+        }
+        for id_ in ids
+    ]
+    return TopicTree.model_validate_json(json.dumps({"topics": topics}))
+
+
+def test_the_accuracy_score_uses_the_corrected_chances(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = (NOT_CALIBRATED.method, NOT_CALIBRATED.priors, NOT_CALIBRATED.delta)
+    calibration = Calibration(*settings, steps=(Step(0, 0.25), Step(0.9999, 0.5)))
+    monkeypatch.setitem(CALIBRATIONS, "test", calibration)
+    snapshot = ScoringSnapshot(calibration="test")
+    grades: dict[str, Grade] = {f"A-c{n}": "Met" for n in range(1, 6)}
+    grades["B-c1"] = "Met"
+    result = accuracy(topic_scores(_tree("A", "B", "C"), grades), snapshot)
+    # A is certain, which no calibration changes. C was not reached.
+    assert [topic.chance for topic in result.topics] == [1, 0.25]
+    assert result.score == pytest.approx(62.5)
+    assert calibrated_sample_chance((0, 0, 5), 5, 1, snapshot) == 1
+    assert calibrated_sample_chance((0, 0, 1), 5, 1, snapshot) == 0.25
+    assert calibrated_sample_chance((0, 0, 0), 5, 1, snapshot) == 0
+    assert sample_chance((0, 0, 1), 5, 1, snapshot) == sample_chance(
+        (0, 0, 1), 5, 1, NOT_CALIBRATED
+    )
+
+
+def test_a_calibration_is_only_used_with_the_settings_it_was_fitted_for() -> None:
+    assert DEFAULT_SNAPSHOT.calibration == latest_calibration("v1") == list(CALIBRATIONS)[-1]
+    assert latest_calibration("uniform") == "none"
+    for other in ({"priors": "uniform"}, {"delta": 5}):
+        settings: dict[str, Any] = {"calibration": "v1"} | other
+        with pytest.raises(ValueError, match="calibration v1 is only for method .*, priors v1"):
+            ScoringSnapshot(**settings)
+
+
+def test_v1_never_changes() -> None:
+    """Scores that name it must be the same when they are worked out again."""
+    v1 = CALIBRATIONS["v1"]
+    assert (v1.method, v1.priors, v1.delta) == ("dirichlet-multinomial", "v1", 10)
+    assert [(step.start, step.chance) for step in v1.steps] == STEPS_V1
+
+
+STEPS_V1 = [
+    (0.0, 0.436),
+    (0.3368, 0.5951),
+    (0.5977, 0.6094),
+    (0.6641, 0.6154),
+    (0.7267, 0.6931),
+    (0.7624, 0.7718),
+    (0.7974, 0.7736),
+    (0.8089, 0.7941),
+    (0.8276, 0.8111),
+    (0.8638, 0.8905),
+    (0.9014, 0.8987),
+    (0.9064, 0.9435),
+    (0.91, 0.9439),
+    (0.9652, 0.9709),
+]
+
+
+def test_on_held_out_runs_the_corrected_chances_are_closer() -> None:
+    """With other trees and candidates than those of the fit, which had seed 1."""
+    metrics = GroupedMetrics()
+    for profile in PROFILES:
+        metrics.add(run_batch("adaptive", profile, 20, 30, 3))
+    together = metrics.groups()[-1]
+    calibrated, before = average_gap(together.bands), average_gap(together.uncalibrated_bands)
+    assert calibrated is not None and before is not None
+    assert calibrated < before
+
+
+def test_the_calibration_changes_no_question() -> None:
+    for policy in ("adaptive", "goal_default"):
+        before = list(run_batch(policy, "core_only", 5, 30, 1, NOT_CALIBRATED))
+        after = list(run_batch(policy, "core_only", 5, 30, 1))
+        assert all(a.accuracy != b.accuracy for a, b in zip(before, after, strict=True))
+        counts = [[[t.counts for t in run.topics] for run in runs] for runs in (before, after)]
+        assert counts[0] == counts[1]
+
+
+def _topic(**changes: Any) -> dict[str, Any]:
+    return {"level": 1, "counts": [0, 0, 1], "pool_counts": [0, 0, 5], "certain": False} | changes
+
+
+def _row(topics: list[dict[str, Any]], **changes: Any) -> str:
+    row = {
+        "split": "training",
+        "policy": "adaptive",
+        "profile": "random",
+        "batch_runs": 10,
+        "batch_seed": 7,
+        "questions": 20,
+        "snapshot": asdict(DEFAULT_SNAPSHOT),
+        "topics": topics,
+    }
+    return json.dumps(row | changes) + "\n"
+
+
+def _results(home: Path, text: str) -> Path:
+    file = home / "ai-interviewer-data" / "harness" / "results.jsonl"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text, encoding="utf-8", newline="\n")
+    return file
+
+
+def test_calibrate_uses_the_training_runs_of_adaptive_and_saves_what_a_version_needs(
+    isolated_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wrong = _topic(pool_counts=[4, 0, 1])
+    certain = _topic(counts=[1, 0, 4], pool_counts=[1, 0, 4], certain=True)
+    text = _row([_topic()] * 600 + [wrong] * 400 + [certain] * 50)
+    text += _row([wrong] * 500, policy="goal_default") + _row([wrong] * 500, split="held_out")
+    results = _results(isolated_home, text)
+    assert main(["harness", "calibrate"]) == 0
+    output = capsys.readouterr().out
+    assert "Fitted on 1000 topics of 1 training interviews\nPolicy: adaptive\n" in output
+    source = "--runs 10 --questions 20 --seed 7 --priors v1 --calibration v1"
+    assert f"From harness run {source}\n" in output
+    assert "from  0.00      59.98\n" in output
+    assert f"The app still uses calibration {DEFAULT_SNAPSHOT.calibration}" in output
+    saved = json.loads(results.with_name("calibration.json").read_text("utf-8"))
+    # The chance is worked out from the grades, so results that were calibrated can be used.
+    assert saved["steps"] == [{"start": 0, "chance": 0.5998}]
+    assert saved["results_sha256"] == hashlib.sha256(results.read_bytes()).hexdigest()
+    version = files("interviewer") / "accuracy_calibration" / "accuracy_calibration_v1.json"
+    assert saved.keys() == json.loads(version.read_text("utf-8")).keys()
+    log = isolated_home / "ai-interviewer-data" / "logs" / "interviewer.log"
+    events = [json.loads(line) for line in log.read_text("utf-8").splitlines()]
+    loaded = next(event for event in events if event["event"] == "calibration.loaded")
+    assert loaded["latest"] == DEFAULT_SNAPSHOT.calibration
+    last = events[-1]
+    assert (last["event"], last["topics"], last["steps"]) == ("calibration.fit.end", 1000, 1)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (None, "run interviewer harness run first"),
+        ("", "is empty"),
+        (_row([_topic()] * 999), "only 999 topics"),
+        (_row([_topic()] * 1000, policy="goal_default"), "only 0 topics"),
+        (_row([_topic(certain=True)] * 1000), "only 0 topics"),
+        *(
+            (_row([_topic()] * 1000 + [_topic(**wrong)]), "does not hold the results")
+            for wrong in (
+                {"certain": 0},
+                {"certain": None},
+                {"pool_counts": [0, 0, 0]},
+                {"pool_counts": [5, 0, 0]},  # without the grade that was asked
+                {"pool_counts": [0, 0, 16]},
+                {"pool_counts": None},
+            )
+        ),
+    ],
+)
+def test_results_that_cannot_be_fitted_keep_the_earlier_fit(
+    text: str | None, message: str, isolated_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = _results(isolated_home, text or "").with_name("calibration.json")
+    if text is None:
+        file.with_name("results.jsonl").unlink()
+    file.write_text("earlier")
+    assert main(["harness", "calibrate"]) == 1
+    assert message in capsys.readouterr().err
+    assert file.read_text() == "earlier"
+
+
+def test_run_takes_a_calibration_that_fits_the_priors(
+    isolated_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = ["harness", "run", "--policy", "adaptive", "--profile", "random", "--runs", "1"]
+    file = isolated_home / "ai-interviewer-data" / "harness" / "results.jsonl"
+    for options, used in (
+        ([], "v1"),
+        (["--calibration", "none"], "none"),
+        (["--priors", "uniform"], "none"),
+    ):
+        assert main([*command, *options]) == 0
+        assert json.loads(file.read_text("utf-8"))["snapshot"]["calibration"] == used
+    capsys.readouterr()
+    assert main([*command, "--priors", "uniform", "--calibration", "v1"]) == 1
+    assert "calibration v1 is only for method" in capsys.readouterr().err

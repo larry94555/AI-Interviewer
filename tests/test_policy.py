@@ -6,7 +6,7 @@ from typing import get_args
 
 import pytest
 
-from interviewer.accuracy import accuracy
+from interviewer.accuracy import ScoringSnapshot, accuracy
 from interviewer.cli import main
 from interviewer.policy import (
     BREADTH,
@@ -204,7 +204,7 @@ def _broke_down(grades: list[Grade]) -> bool:
 def _chance(topic_id: str, moves: list[Move], grades: list[Grade]) -> float:
     """P_t in percent, from the score code itself; 0 for a topic without answers."""
     asked = {move.claim_id: grade for move, grade in zip(moves, grades, strict=False)}
-    topics = accuracy(topic_scores(TREE, asked)).topics
+    topics = accuracy(topic_scores(TREE, asked), ScoringSnapshot()).topics
     return next((100 * t.chance for t in topics if t.score.weight.topic.id == topic_id), 0)
 
 

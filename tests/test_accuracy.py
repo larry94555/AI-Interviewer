@@ -198,7 +198,7 @@ def test_the_snapshot_is_kept_and_its_priors_are_used(monkeypatch: pytest.Monkey
     [
         ({"method": "jackknife"}, "method must be one of dirichlet-multinomial, not 'jackknife'"),
         ({"priors": "fitted"}, "priors must be one of uniform, v1, not 'fitted'"),
-        ({"calibration": "v1"}, "calibration must be one of none, not 'v1'"),
+        ({"calibration": "v9"}, "calibration must be one of none, v1, not 'v9'"),
         ({"delta": 0}, "delta must be above 0 and at most 100, not 0"),
         ({"delta": 101}, "not 101"),
         ({"delta": math.nan}, "not nan"),

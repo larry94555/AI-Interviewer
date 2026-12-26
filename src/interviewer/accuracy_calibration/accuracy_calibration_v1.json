@@ -1,0 +1,84 @@
+{
+  "steps": [
+    {
+      "start": 0.0,
+      "chance": 0.436
+    },
+    {
+      "start": 0.3368,
+      "chance": 0.5951
+    },
+    {
+      "start": 0.5977,
+      "chance": 0.6094
+    },
+    {
+      "start": 0.6641,
+      "chance": 0.6154
+    },
+    {
+      "start": 0.7267,
+      "chance": 0.6931
+    },
+    {
+      "start": 0.7624,
+      "chance": 0.7718
+    },
+    {
+      "start": 0.7974,
+      "chance": 0.7736
+    },
+    {
+      "start": 0.8089,
+      "chance": 0.7941
+    },
+    {
+      "start": 0.8276,
+      "chance": 0.8111
+    },
+    {
+      "start": 0.8638,
+      "chance": 0.8905
+    },
+    {
+      "start": 0.9014,
+      "chance": 0.8987
+    },
+    {
+      "start": 0.9064,
+      "chance": 0.9435
+    },
+    {
+      "start": 0.91,
+      "chance": 0.9439
+    },
+    {
+      "start": 0.9652,
+      "chance": 0.9709
+    }
+  ],
+  "topics": 10072,
+  "interviews": 2450,
+  "policy": "adaptive",
+  "profiles": [
+    "core_only",
+    "details_without_core",
+    "evasive",
+    "misconception_prone",
+    "one_branch_deep",
+    "random",
+    "uniform_partial"
+  ],
+  "source": {
+    "runs": 500,
+    "questions": 30,
+    "seed": 1,
+    "snapshot": {
+      "method": "dirichlet-multinomial",
+      "priors": "v1",
+      "calibration": "none",
+      "delta": 10.0
+    }
+  },
+  "results_sha256": "d7b8cc706fe64963ebbb667eb7f186385d1cd93445ee1a628e908c8ea1d527e9"
+}

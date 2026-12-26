@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from interviewer.accuracy import DEFAULT_SNAPSHOT
 from interviewer.cli import main
 from interviewer.harness_report import write_report
 from interviewer.metrics import ALL_PROFILES, Band, Metrics
@@ -24,7 +25,7 @@ def _group(
     median: int | None = 21,
     profile: str = "random",
 ) -> Metrics:
-    return Metrics("adaptive", profile, 40, bias, error, 30, median, bands, 7, (BAD,))
+    return Metrics("adaptive", profile, 40, bias, error, 30, median, bands, 7, (GOOD, GOOD), (BAD,))
 
 
 class _Tables(HTMLParser):
@@ -57,7 +58,13 @@ class _Tables(HTMLParser):
 def _page(tmp_path: Path, *groups: Metrics, questions: int = 30) -> str:
     file = tmp_path / "report.html"
     write_report(
-        file, groups, runs=500, questions=questions, seed=1, priors="v1", results_sha256="abc"
+        file,
+        groups,
+        runs=500,
+        questions=questions,
+        seed=1,
+        snapshot=DEFAULT_SNAPSHOT,
+        results_sha256="abc",
     )
     return file.read_text("utf-8")
 
@@ -65,10 +72,11 @@ def _page(tmp_path: Path, *groups: Metrics, questions: int = 30) -> str:
 def test_the_report_shows_each_value_against_its_target(tmp_path: Path) -> None:
     page = _page(tmp_path, _group((FEW, BAD, GOOD), bias=-6, error=7.5))
     cells = _Tables(page).cells
-    summary = ["random", "40", "-6.00 ✗ misses", "7.50 ✓", "21", "75%", "1 of 2 ✗ misses", "1"]
-    summary += ["35.0", "20.8", "7"]  # 5 topics 85 points off, 200 off by 35 and 200 by 5
-    assert cells[:11] == summary
-    assert cells[11:] == [
+    summary = ["random", "40", "-6.00 ✗ misses", "7.50 ✓", "21", "75%", "2 of 2"]
+    summary += ["1 of 2 ✗ misses", "1"]
+    summary += ["35.0", "5.0", "20.8", "7"]  # 5 topics 85 points off, 200 off by 35 and 200 by 5
+    assert cells[:13] == summary
+    assert cells[13:] == [
         *("random", "15.0%", "100.0%", "5", "too few topics"),
         *("random", "45.0%", "80.0%", "200", "+35.0 ✗ misses"),
         *("random", "75.0%", "70.0%", "200", "-5.0 ✓"),
@@ -78,7 +86,7 @@ def test_the_report_shows_each_value_against_its_target(tmp_path: Path) -> None:
 def test_the_report_does_not_judge_what_it_cannot(tmp_path: Path) -> None:
     cells = _Tables(_page(tmp_path, _group((FEW,), median=None))).cells
     assert cells[4] == "–"
-    assert cells[6:10] == ["0 of 0, open", "1", "35.0", "85.0"]
+    assert cells[6:12] == ["2 of 2", "0 of 0, open", "1", "35.0", "5.0", "85.0"]
 
 
 @pytest.mark.parametrize(
@@ -112,6 +120,7 @@ def test_run_writes_a_report_that_needs_no_other_file(
     assert f"Report: {file}" in capsys.readouterr().out
     page = file.read_text("utf-8")
     assert "10 simulated interviews of up to 8 questions" in page
+    assert "scored with priors v1 and calibration v1." in page
     assert page.count("<svg") == len(POLICIES) * (len(PROFILES) + 1)
     assert all(f"Policy: {policy}" in page for policy in POLICIES)
     assert not re.search(r"https?:|<script|<link|src=", page)

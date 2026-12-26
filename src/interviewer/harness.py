@@ -21,7 +21,7 @@ from interviewer.accuracy import (
     ScoringSnapshot,
     accuracy,
     average_chance,
-    sample_chance,
+    calibrated_sample_chance,
 )
 from interviewer.logs import log_event, only_warnings
 from interviewer.policy import POLICIES, TARGET_ACCURACY, PolicyRun
@@ -216,7 +216,7 @@ class _Progress:
         counts = (grades.count("Not met"), grades.count("Partially met"), grades.count("Met"))
         weight = self._weights[topic_id]
         size = len(weight.topic.claims)
-        chance = sample_chance(counts, size, weight.level, self._snapshot)
+        chance = calibrated_sample_chance(counts, size, weight.level, self._snapshot)
         self._topics[topic_id] = (weight.points, chance)
 
     def accuracy(self) -> float:

@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from itertools import groupby
 from pathlib import Path
 
+from interviewer.accuracy import ScoringSnapshot
 from interviewer.metrics import (
     ALL_PROFILES,
     MAX_BAND_GAP,
@@ -23,7 +24,7 @@ _STYLE = """
 @media (prefers-color-scheme: dark) { :root { --page: #0b0b0b; --card: #191919; --ink: #efefef;
   --soft: #9c9c9c; --grid: #303030; --data: #338ced; } }
 body { background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, sans-serif;
-  max-width: 1180px; margin: 2rem auto; padding: 0 1rem; }
+  max-width: 1400px; margin: 2rem auto; padding: 0 1rem; }
 section { background: var(--card); border-radius: 8px; padding: 1rem 1.5rem; margin: 1.5rem 0; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -51,7 +52,7 @@ def write_report(
     runs: int,
     questions: int,
     seed: int,
-    priors: str,
+    snapshot: ScoringSnapshot,
     results_sha256: str,
 ) -> None:
     """Write a report about these groups, which are in the order of their policies."""
@@ -68,8 +69,8 @@ def write_report(
         f"<title>Harness report</title>\n<style>{_STYLE}</style>\n</head>\n<body>\n"
         "<h1>Harness report</h1>\n"
         f"<p>{runs} simulated interviews of up to {questions} questions for each policy and "
-        f"kind of candidate, seed {seed}, scored with priors {priors}. "
-        "Only the held out ones are measured here.</p>\n"
+        f"kind of candidate, seed {seed}, scored with priors {snapshot.priors} "
+        f"and calibration {snapshot.calibration}. Only the held out ones are measured here.</p>\n"
         f'<p class="note">SHA-256 of the results.jsonl it is about: {results_sha256}</p>\n'
         f"{body}</body>\n</html>\n",
         encoding="utf-8",
@@ -96,10 +97,12 @@ topics given about 70%, about 70% should turn out close. Target T-3: within {MAX
 every band. A band with fewer than {MIN_BAND_TOPICS} topics is not judged, because luck alone could
 make it miss; more <code>--runs</code> fill it. The result is open as long as such a band is left
 and no other one misses. <b>Average gap</b> is how far the chance stated for a topic is from how
-often its band was right, over all topics. The column before it is about the same topics, with the
-chances the uniform prior would have stated, so the two show what fitting the priors
-changed. Topics that were certain, because no open claim could move them, are left
-out.</li>
+often its band was right, over all topics. The <b>uniform prior</b> and <b>not calibrated</b>
+columns are about the same topics, with the chances stated before the priors were fitted and before
+the calibration, so they show what each of the two changed. Topics that were certain, because no
+open claim could move them, are left out. A calibration is fitted on the interviews of one policy,
+<code>adaptive</code>, which real interviews use, and can make the chances of another policy
+worse.</li>
 </ul>
 </section>
 """
@@ -143,8 +146,6 @@ def _verdict(text: str, meets_target: bool | None) -> str:
 def _summary_table(groups: Sequence[Metrics], judge_t2: bool) -> str:
     rows = []
     for group in groups:
-        judged = group.judged_bands
-        good = sum(band.meets_target for band in judged)
         reached = 100 * group.reached_target / group.interviews
         median = group.questions_to_target
         bias, error = f"{group.bias:+.2f}", f"{group.error:.2f}"
@@ -158,9 +159,11 @@ def _summary_table(groups: Sequence[Metrics], judge_t2: bool) -> str:
                 _verdict(error, group.error_meets_target) if judged_alone else _cell(error),
                 _cell("–" if median is None else median),
                 _cell(f"{reached:.0f}%"),
-                _verdict(f"{good} of {len(judged)}", group.bands_meet_target),
-                _cell(len(group.bands) - len(judged)),
+                _cell(_on_target(group.uncalibrated_bands)),
+                _verdict(_on_target(group.bands), group.bands_meet_target),
+                _cell(len(group.bands) - len(group.judged_bands)),
                 _cell(_gap(group.uniform_bands)),
+                _cell(_gap(group.uncalibrated_bands)),
                 _cell(_gap(group.bands)),
                 _cell(group.certain_topics),
             ]
@@ -172,13 +175,20 @@ def _summary_table(groups: Sequence[Metrics], judge_t2: bool) -> str:
         "Error (T-2)",
         f"Questions to {TARGET_ACCURACY}",
         f"Reached {TARGET_ACCURACY}",
+        "Judged bands on target, not calibrated",
         "Judged bands on target (T-3)",
         "Bands not judged",
         "Average gap, uniform prior",
+        "Average gap, not calibrated",
         "Average gap",
         "Certain topics",
     )
     return _table(headings, rows)
+
+
+def _on_target(bands: Sequence[Band]) -> str:
+    judged = [band for band in bands if band.judged]
+    return f"{sum(band.meets_target for band in judged)} of {len(judged)}"
 
 
 def _gap(bands: Sequence[Band]) -> str:

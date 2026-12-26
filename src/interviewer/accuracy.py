@@ -5,6 +5,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import astuple, dataclass
 from functools import cache
 
+from interviewer.calibration import NOT_CALIBRATED, Calibration, corrected, load_calibrations
 from interviewer.estimate import (
     UNIFORM_PRIOR,
     TopicEstimate,
@@ -20,7 +21,7 @@ METHOD = "dirichlet-multinomial"
 PRIORS: dict[str, LevelPriors] = load_versions()
 LATEST_PRIORS = list(PRIORS)[-1]
 
-CALIBRATIONS = ("none",)
+CALIBRATIONS: dict[str, Calibration] = load_calibrations()
 
 
 @dataclass(frozen=True)
@@ -29,23 +30,47 @@ class ScoringSnapshot:
 
     method: str = METHOD
     priors: str = LATEST_PRIORS
-    calibration: str = "none"
+    calibration: str = NOT_CALIBRATED
     delta: float = 10  # points, on a topic's scale of 0 to 100
 
     def __post_init__(self) -> None:
-        known = {"method": (METHOD,), "priors": tuple(PRIORS), "calibration": CALIBRATIONS}
+        known = {
+            "method": (METHOD,),
+            "priors": tuple(PRIORS),
+            "calibration": (NOT_CALIBRATED, *CALIBRATIONS),
+        }
         for name, values in known.items():
             value = getattr(self, name)
             if value not in values:
                 raise ValueError(f"{name} must be one of {', '.join(values)}, not {value!r}")
         if not 0 < self.delta <= 100:  # also refuses nan
             raise ValueError(f"delta must be above 0 and at most 100, not {self.delta}")
+        if self.calibration != NOT_CALIBRATED:
+            fitted = CALIBRATIONS[self.calibration]
+            if (self.method, self.priors, self.delta) != (
+                fitted.method,
+                fitted.priors,
+                fitted.delta,
+            ):
+                raise ValueError(
+                    f"calibration {self.calibration} is only for method {fitted.method}, "
+                    f"priors {fitted.priors} and delta {fitted.delta:g}"
+                )
+
+
+def latest_calibration(priors: str) -> str:
+    """The latest one for these priors, with the default of all else, or none if there is none."""
+    default = ScoringSnapshot(priors=priors)
+    settings = (default.method, default.priors, default.delta)
+    fitting = [n for n, c in CALIBRATIONS.items() if (c.method, c.priors, c.delta) == settings]
+    return fitting[-1] if fitting else NOT_CALIBRATED
 
 
 @dataclass(frozen=True)
 class TopicAccuracy:
     score: TopicScore
-    # P_t: the chance that the whole pool scores within delta points of the claims asked.
+    # P_t: the chance that the whole pool scores within delta points of the claims asked,
+    # corrected by the calibration if there is one.
     chance: float
     # Whether no grades of the open claims could move it further. The chance alone can't tell:
     # one just below 1 can be stored as 1.
@@ -87,7 +112,7 @@ def _reported(percent: float, certain: bool, decimals: int) -> float:
     return 10**-decimals if rounded == 0 and percent > 0 else rounded
 
 
-DEFAULT_SNAPSHOT = ScoringSnapshot()
+DEFAULT_SNAPSHOT = ScoringSnapshot(calibration=latest_calibration(LATEST_PRIORS))
 
 
 def accuracy(
@@ -98,31 +123,57 @@ def accuracy(
     A topic with too many claims to estimate raises ``TreeError``.
     """
     estimates = estimate_topics(scores, PRIORS[snapshot.priors])
-    topics = tuple(_topic_accuracy(e, snapshot.delta) for e in estimates)
+    topics = tuple(_topic_accuracy(e, snapshot) for e in estimates)
     return Accuracy(snapshot, topics)
 
 
-def _topic_accuracy(estimate: TopicEstimate, delta: float) -> TopicAccuracy:
-    chance, certain = _chance(estimate.score.counts, estimate.pool_chances, delta)
-    return TopicAccuracy(estimate.score, chance, certain)
+def _topic_accuracy(estimate: TopicEstimate, snapshot: ScoringSnapshot) -> TopicAccuracy:
+    chance, certain = _chance(estimate.score.counts, estimate.pool_chances, snapshot.delta)
+    return TopicAccuracy(estimate.score, _calibrated(chance, certain, snapshot), certain)
+
+
+def _calibrated(chance: float, certain: bool, snapshot: ScoringSnapshot) -> float:
+    """Certainty needs no correction: it does not depend on what the priors expect."""
+    if certain or snapshot.calibration == NOT_CALIBRATED:
+        return chance
+    return corrected(chance, CALIBRATIONS[snapshot.calibration].steps)
 
 
 @cache
 def sample_chance(
     counts: tuple[int, int, int], pool_size: int, level: int, snapshot: ScoringSnapshot
 ) -> float:
-    """P_t of a topic with these grade counts, 0 with none. For a policy: fast and not logged."""
+    """P_t of a topic with these grade counts, 0 with none. For a policy: fast and not logged.
+
+    Without the calibration. A policy needs it so: corrected chances stay the same over a whole
+    step, which hides what another answer adds, and a calibration is fitted on the interviews
+    that these chances lead to.
+    """
+    return _sample_chance(counts, pool_size, level, snapshot)[0]
+
+
+@cache
+def calibrated_sample_chance(
+    counts: tuple[int, int, int], pool_size: int, level: int, snapshot: ScoringSnapshot
+) -> float:
+    """The same with the calibration, as the Accuracy Score has it."""
+    return _calibrated(*_sample_chance(counts, pool_size, level, snapshot), snapshot)
+
+
+def _sample_chance(
+    counts: tuple[int, int, int], pool_size: int, level: int, snapshot: ScoringSnapshot
+) -> tuple[float, bool]:
     if sum(counts) == 0:
-        return 0
+        return 0, True
     prior = PRIORS[snapshot.priors].get(level, UNIFORM_PRIOR)
-    return _chance(counts, pool_chances(counts, prior, pool_size), snapshot.delta)[0]
+    return _chance(counts, pool_chances(counts, prior, pool_size), snapshot.delta)
 
 
 @cache
 def next_sample_chance(
     counts: tuple[int, int, int], pool_size: int, level: int, snapshot: ScoringSnapshot
 ) -> float:
-    """What P_t is expected to be after one more answer, over the grades it could get."""
+    """What ``sample_chance`` is expected to be after one more answer, over the possible grades."""
     not_met, partially_met, met = counts
     after = (
         (not_met + 1, partially_met, met),
