@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from statistics import fmean, median_low
 
 from interviewer.accuracy import sample_chance, within_delta
+from interviewer.calibration import NOT_CALIBRATED
 from interviewer.harness import RunResult
 from interviewer.priors import UNIFORM
 
@@ -64,8 +65,9 @@ class Metrics:
     # Topics that no open claim could move, so they are right by definition: they are in no band,
     # where they would hide the mistakes of the others.
     certain_topics: int
-    # The bands of the same topics if their chances were stated with the uniform prior, to show
-    # what the fitted priors change.
+    # The bands of the same topics if their chances were not calibrated, and if they were worked
+    # out with the uniform prior besides: they show what each step of the method changes.
+    uncalibrated_bands: tuple[Band, ...]
     uniform_bands: tuple[Band, ...]
 
     @property
@@ -130,10 +132,11 @@ def _metrics(policy: str, profile: str, results: Sequence[RunResult]) -> Metrics
     ]
     median = median_low(needed)
     chances: list[tuple[float, bool]] = []  # what was stated, and whether it was right
+    uncalibrated: list[tuple[float, bool]] = []
     uniform_chances: list[tuple[float, bool]] = []
     certain = 0
     for result in results:
-        uniform = replace(result.snapshot, priors=UNIFORM)
+        uniform = replace(result.snapshot, priors=UNIFORM, calibration=NOT_CALIBRATED)
         for topic in result.topics:
             if topic.certain:
                 certain += 1
@@ -144,8 +147,9 @@ def _metrics(policy: str, profile: str, results: Sequence[RunResult]) -> Metrics
                 topic.counts, partially_met + 2 * met, pool_size, result.snapshot.delta
             )
             chances.append((topic.accuracy, right))
-            uniform_chance = sample_chance(topic.counts, pool_size, topic.level, uniform)
-            uniform_chances.append((100 * uniform_chance, right))
+            sample = (topic.counts, pool_size, topic.level)
+            uncalibrated.append((100 * sample_chance(*sample, result.snapshot), right))
+            uniform_chances.append((100 * sample_chance(*sample, uniform), right))
     return Metrics(
         policy=policy,
         profile=profile,
@@ -156,6 +160,7 @@ def _metrics(policy: str, profile: str, results: Sequence[RunResult]) -> Metrics
         questions_to_target=None if math.isinf(median) else int(median),
         bands=_bands(chances),
         certain_topics=certain,
+        uncalibrated_bands=_bands(uncalibrated),
         uniform_bands=_bands(uniform_chances),
     )
 

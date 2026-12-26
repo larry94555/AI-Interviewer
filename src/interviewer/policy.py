@@ -12,6 +12,7 @@ from typing import get_args
 from interviewer.accuracy import (
     DEFAULT_SNAPSHOT,
     ScoringSnapshot,
+    calibrated_sample_chance,
     next_sample_chance,
     sample_chance,
 )
@@ -132,8 +133,11 @@ class _Coverage:
         return self._siblings.get(topic.id, ())
 
     def covered(self, topic: Topic) -> bool:
-        """Whether the answers reach the target. Having no claims left is not enough."""
-        return 100 * sample_chance(*self._sample(topic), self._snapshot) >= self._target
+        """Whether the answers reach the target, by the chance as it is shown.
+
+        Having no claims left is not enough.
+        """
+        return 100 * calibrated_sample_chance(*self._sample(topic), self._snapshot) >= self._target
 
     def unsure(self, topic: Topic) -> bool:
         """Whether the topic is not covered and has a claim left to ask about."""

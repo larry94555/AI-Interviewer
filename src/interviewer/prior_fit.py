@@ -4,22 +4,15 @@ A prior is fitted by empirical Bayes: it is the one that makes the grades of man
 interviews most likely. Only the grades asked are used, because a real interview has no others.
 """
 
-import hashlib
-import json
 import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, astuple, dataclass
+from dataclasses import astuple, dataclass
 from pathlib import Path
-from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, NonNegativeInt, PositiveInt
-
-from interviewer.accuracy import ScoringSnapshot
-from interviewer.estimate import MAX_POOL, GradePrior
+from interviewer.estimate import GradePrior
+from interviewer.harness_results import Counts, FitError, Source, read_training
 from interviewer.priors import LevelPriors
-
-Counts = tuple[int, int, int]
 
 # A level with fewer topics than this keeps the uniform prior: too few to fit three numbers on.
 # Only topics with 2 answers or more count, because one answer says nothing about how alike the
@@ -33,22 +26,8 @@ DECIMALS = 4
 MAX_STEPS = 20_000
 
 
-class PriorsError(Exception):
-    """The priors cannot be fitted or saved. The message is written for the user."""
-
-
 class CannotFit(Exception):
     """These topics do not settle a prior. The message is the reason, for the user."""
-
-
-@dataclass(frozen=True)
-class Source:
-    """The settings of the ``harness run`` a fit is based on, to run it again."""
-
-    runs: int
-    questions: int
-    seed: int
-    snapshot: ScoringSnapshot
 
 
 @dataclass(frozen=True)
@@ -101,81 +80,13 @@ def _pull(more: Sequence[int], value: float) -> float:
     return math.fsum(count / (value + n) for n, count in enumerate(more))
 
 
-def _count_per_grade(counts: Counts) -> Counts:
-    if not 1 <= sum(counts) <= MAX_POOL:
-        raise ValueError(f"a reached topic has 1 to {MAX_POOL} grades")
-    return counts
-
-
-class _Topic(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    level: PositiveInt
-    counts: Annotated[
-        tuple[NonNegativeInt, NonNegativeInt, NonNegativeInt], AfterValidator(_count_per_grade)
-    ]
-
-
-class _Snapshot(BaseModel):
-    """All of them are required, because ``ScoringSnapshot`` fills in what is missing."""
-
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    method: str
-    priors: str
-    calibration: str
-    delta: float
-
-
-class _Row(BaseModel):
-    """What the fit needs of a line of the results. The rest of the line is not looked at."""
-
-    model_config = ConfigDict(strict=True)
-
-    policy: str
-    profile: str
-    split: Literal["training", "held_out"]
-    batch_runs: PositiveInt
-    batch_seed: int
-    questions: PositiveInt
-    snapshot: _Snapshot
-    topics: list[_Topic]
-
-
 def fit_results(results_file: Path) -> Fit:
     """Fit each level on the training interviews in the results of ``harness run``."""
+    training = read_training(results_file)
     topics: dict[int, list[Counts]] = defaultdict(list)
-    policies, profiles = set(), set()
-    interviews = 0
-    source: Source | None = None
-    digest = hashlib.sha256()
-    try:
-        with results_file.open("rb") as lines:
-            for line in lines:
-                digest.update(line)
-                row = _Row.model_validate_json(line)
-                snapshot = ScoringSnapshot(**row.snapshot.model_dump())  # refuses unknown values
-                row_source = Source(row.batch_runs, row.questions, row.batch_seed, snapshot)
-                if source not in (None, row_source):
-                    raise ValueError("the lines come from different runs")
-                source = row_source
-                policies.add(row.policy)
-                profiles.add(row.profile)
-                if row.split == "training":
-                    interviews += 1
-                    for topic in row.topics:
-                        topics[topic.level].append(topic.counts)
-    except FileNotFoundError as error:
-        raise PriorsError(
-            f"there is no {results_file}: run interviewer harness run first"
-        ) from error
-    except OSError as error:
-        raise PriorsError(f"cannot read {results_file}: {error.strerror}") from error
-    except ValueError as error:
-        raise PriorsError(
-            f"{results_file} does not hold the results of one harness run of this version: "
-            "run interviewer harness run again"
-        ) from error
+    for row in training.interviews:
+        for topic in row.topics:
+            topics[topic.level].append(topic.counts)
     levels: dict[int, GradePrior] = {}
     not_fitted: dict[int, str] = {}
     for level, counts in sorted(topics.items()):
@@ -183,26 +94,19 @@ def fit_results(results_file: Path) -> Fit:
             levels[level] = fit_prior(counts)
         except CannotFit as reason:
             not_fitted[level] = str(reason)
-    if source is None or not levels:
+    if not levels:
         reasons = "".join(f"; level {level}: {reason}" for level, reason in not_fitted.items())
-        raise PriorsError(f"no level of {results_file} can be fitted{reasons}")
+        raise FitError(f"no level of {results_file} can be fitted{reasons}")
     return Fit(
         levels=levels,
         not_fitted=not_fitted,
         topics={level: len(counts) for level, counts in sorted(topics.items())},
-        interviews=interviews,
-        policies=sorted(policies),
-        profiles=sorted(profiles),
-        source=source,
-        results_sha256=digest.hexdigest(),
+        interviews=len(training.interviews),
+        policies=training.policies,
+        profiles=training.profiles,
+        source=training.source,
+        results_sha256=training.results_sha256,
     )
-
-
-def save_fit(fit: Fit, file: Path) -> None:
-    try:
-        file.write_text(json.dumps(asdict(fit), indent=2) + "\n", encoding="utf-8", newline="\n")
-    except OSError as error:
-        raise PriorsError(f"cannot write {file}: {error.strerror}") from error
 
 
 def shown(prior: GradePrior) -> str:

@@ -1,0 +1,84 @@
+{
+  "steps": [
+    {
+      "start": 0.0,
+      "chance": 0.43601895734597157
+    },
+    {
+      "start": 0.336827004,
+      "chance": 0.5951118963486455
+    },
+    {
+      "start": 0.5977268235,
+      "chance": 0.6094117647058823
+    },
+    {
+      "start": 0.664087609,
+      "chance": 0.6153846153846154
+    },
+    {
+      "start": 0.7267414624999999,
+      "chance": 0.693069306930693
+    },
+    {
+      "start": 0.7624248840000001,
+      "chance": 0.7718446601941747
+    },
+    {
+      "start": 0.7974017314999999,
+      "chance": 0.7735849056603774
+    },
+    {
+      "start": 0.808858526,
+      "chance": 0.7941176470588235
+    },
+    {
+      "start": 0.8275822405,
+      "chance": 0.8110749185667753
+    },
+    {
+      "start": 0.8638329595,
+      "chance": 0.8904899135446686
+    },
+    {
+      "start": 0.9013772265,
+      "chance": 0.8987341772151899
+    },
+    {
+      "start": 0.9063912869999999,
+      "chance": 0.9435483870967742
+    },
+    {
+      "start": 0.9100244854999999,
+      "chance": 0.9439426969791342
+    },
+    {
+      "start": 0.965241503,
+      "chance": 0.970873786407767
+    }
+  ],
+  "topics": 10072,
+  "interviews": 2450,
+  "policy": "adaptive",
+  "profiles": [
+    "core_only",
+    "details_without_core",
+    "evasive",
+    "misconception_prone",
+    "one_branch_deep",
+    "random",
+    "uniform_partial"
+  ],
+  "source": {
+    "runs": 500,
+    "questions": 30,
+    "seed": 1,
+    "snapshot": {
+      "method": "dirichlet-multinomial",
+      "priors": "v1",
+      "calibration": "none",
+      "delta": 10.0
+    }
+  },
+  "results_sha256": "d7b8cc706fe64963ebbb667eb7f186385d1cd93445ee1a628e908c8ea1d527e9"
+}

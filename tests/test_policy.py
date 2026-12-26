@@ -6,7 +6,7 @@ from typing import get_args
 
 import pytest
 
-from interviewer.accuracy import accuracy
+from interviewer.accuracy import DEFAULT_SNAPSHOT, accuracy, sample_chance
 from interviewer.cli import main
 from interviewer.policy import (
     BREADTH,
@@ -474,3 +474,27 @@ def test_replay_stops_when_the_policy_does(
     last = capsys.readouterr().out.splitlines()[-1]
     asked = int(last.removeprefix("Asked: ").removesuffix(" of 5000 questions"))
     assert 4 < asked < sum(len(topic.claims) for topic in TOPICS.values())
+
+
+def test_adaptive_does_not_end_while_the_accuracy_shown_is_below_the_target() -> None:
+    """5 of 6 claims Met are 90.3 before the calibration, but 89.9 with it, as it is shown."""
+    assert sample_chance((0, 0, 5), 6, 1, DEFAULT_SNAPSHOT) > 0.9
+    claim = {"text": "It is so.", "source": {"file": "a.md", "page": 1}, "difficulty": "easy"}
+    topics = [
+        {
+            "id": id_,
+            "title": id_,
+            "importance": 1,
+            "claims": [claim | {"id": f"{id_}-c{n}"} for n in range(1, 7)],
+        }
+        for id_ in "ABC"
+    ]
+    tree = TopicTree.model_validate_json(json.dumps({"topics": topics}))
+    run = PolicyRun(POLICIES["adaptive"], tree, seed=1, expected=30)
+    asked: dict[str, Grade] = {}
+    while run.move is not None:
+        asked[run.move.claim_id] = "Met"
+        run.answer("Met")
+    result = accuracy(topic_scores(tree, asked))
+    assert all(topic.reported() >= 90 for topic in result.topics)
+    assert len(asked) == 18

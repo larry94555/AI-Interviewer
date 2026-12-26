@@ -13,8 +13,9 @@ from interviewer.accuracy import LATEST_PRIORS, PRIORS, ScoringSnapshot
 from interviewer.cli import main
 from interviewer.estimate import GradePrior
 from interviewer.harness import run_batch
+from interviewer.harness_results import Counts
 from interviewer.metrics import GroupedMetrics, average_gap
-from interviewer.prior_fit import MIN_PRIOR, CannotFit, Counts, fit_prior
+from interviewer.prior_fit import MIN_PRIOR, CannotFit, fit_prior
 from interviewer.simulate import PROFILES
 
 UNIFORM = asdict(ScoringSnapshot(priors="uniform"))
@@ -106,7 +107,7 @@ def test_on_held_out_runs_the_fitted_priors_are_closer_than_the_uniform_one() ->
     for profile in PROFILES:
         metrics.add(run_batch("adaptive", profile, 20, 30, 3))
     together = metrics.groups()[-1]
-    fitted, uniform = average_gap(together.bands), average_gap(together.uniform_bands)
+    fitted, uniform = average_gap(together.uncalibrated_bands), average_gap(together.uniform_bands)
     assert fitted is not None and uniform is not None
     assert fitted < uniform
 
@@ -121,13 +122,17 @@ def _row(split: str = "training", level: int = 1, count: int = 100, **changes: A
         "batch_seed": 7,
         "questions": 20,
         "snapshot": UNIFORM,
-        "topics": [{"level": level, "counts": counts} for counts in grades[:count]],
+        "topics": [
+            {"level": level, "counts": counts, "pool_counts": counts, "certain": True}
+            for counts in grades[:count]
+        ],
     }
     return json.dumps(row | changes) + "\n"
 
 
 def _one_topic(**changes: Any) -> str:
-    return _row(topics=[{"level": 1, "counts": [1, 0, 2]} | changes])
+    topic = {"level": 1, "counts": [1, 0, 2], "pool_counts": [1, 1, 3], "certain": False}
+    return _row(topics=[topic | changes])
 
 
 def _results(home: Path, text: str) -> Path:
@@ -146,7 +151,10 @@ def test_fit_uses_the_training_runs_and_saves_what_a_version_needs(
     output = capsys.readouterr().out
     assert "Fitted on 2 training interviews\nPolicies: adaptive, goal_default\n" in output
     assert "    2       99  uniform: fewer than 100 topics with 2 answers or more" in output
-    assert "From harness run --runs 10 --questions 20 --seed 7 --priors uniform\n" in output
+    assert (
+        "From harness run --runs 10 --questions 20 --seed 7 --priors uniform --calibration none\n"
+        in output
+    )
     assert f"The app still uses priors {LATEST_PRIORS}" in output
     saved = json.loads(results.with_name("priors.json").read_text("utf-8"))
     assert list(saved["levels"]) == ["1"]
@@ -190,7 +198,8 @@ def test_fit_takes_the_results_of_a_real_run(isolated_home: Path) -> None:
     ("text", "message"),
     [
         (None, "run interviewer harness run first"),
-        ("", "no level of"),
+        ("", "is empty"),
+        (_row(split="held_out"), "no level of"),
         (_row(count=99), "level 1: fewer than 100 topics"),
         ("{", "does not hold the results of one harness run"),
         ("[]\n", "does not hold the results of one harness run"),

@@ -199,12 +199,19 @@ def test_run_logs_each_batch_and_no_single_interview(isolated_home: Path) -> Non
     assert end["seconds"] > 0
 
 
-@pytest.mark.parametrize(("questions", "priors"), [("8", "v1"), ("30", "v1"), ("30", "uniform")])
-def test_a_run_can_be_replayed_with_its_seed_questions_and_priors(
-    questions: str, priors: str, isolated_home: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("questions", "priors", "calibration"),
+    [("8", "v1", "v1"), ("30", "v1", "v1"), ("30", "v1", "none"), ("30", "uniform", "none")],
+)
+def test_a_run_can_be_replayed_with_its_settings(
+    questions: str,
+    priors: str,
+    calibration: str,
+    isolated_home: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     choice = ["--policy", "adaptive", "--profile", "evasive", "--questions", questions]
-    choice += ["--priors", priors]
+    choice += ["--priors", priors, "--calibration", calibration]
     assert main(["harness", "run", *choice, "--runs", "2"]) == 0
     row = _rows(isolated_home)[1]
     assert row["snapshot"]["priors"] == priors

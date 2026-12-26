@@ -21,7 +21,7 @@ from interviewer.accuracy import (
     ScoringSnapshot,
     accuracy,
     average_chance,
-    sample_chance,
+    calibrated_sample_chance,
 )
 from interviewer.logs import log_event, only_warnings
 from interviewer.policy import POLICIES, TARGET_ACCURACY, PolicyRun
@@ -74,7 +74,8 @@ class RunResult:
     batch_runs: int
     batch_seed: int
     split: Split
-    # Of this run alone: with the same questions and priors, ``harness replay`` shows it again.
+    # Of this run alone: with the same questions, priors and calibration, ``harness
+    # replay`` shows it again.
     seed: int
     tree_topics: int  # in the whole tree, reached or not
     questions: int  # the length of the interview
@@ -216,7 +217,7 @@ class _Progress:
         counts = (grades.count("Not met"), grades.count("Partially met"), grades.count("Met"))
         weight = self._weights[topic_id]
         size = len(weight.topic.claims)
-        chance = sample_chance(counts, size, weight.level, self._snapshot)
+        chance = calibrated_sample_chance(counts, size, weight.level, self._snapshot)
         self._topics[topic_id] = (weight.points, chance)
 
     def accuracy(self) -> float:

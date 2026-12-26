@@ -14,18 +14,29 @@ from dataclasses import asdict
 from pathlib import Path
 
 from interviewer import __version__
-from interviewer.accuracy import LATEST_PRIORS, PRIORS, ScoringSnapshot, accuracy
+from interviewer.accuracy import (
+    CALIBRATIONS,
+    DEFAULT_SNAPSHOT,
+    LATEST_PRIORS,
+    PRIORS,
+    ScoringSnapshot,
+    accuracy,
+    latest_calibration,
+)
 from interviewer.agent_sdk import AgentSdkClient
+from interviewer.calibration import NOT_CALIBRATED
+from interviewer.calibration_fit import fit_calibration
 from interviewer.capacity import ContentError, capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, load_config
 from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
 from interviewer.harness_report import write_report
+from interviewer.harness_results import FitError, Source, save_fit
 from interviewer.logs import log_event, setup_logging
 from interviewer.metrics import GroupedMetrics
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.policy import POLICIES, PolicyRun
-from interviewer.prior_fit import PriorsError, fit_results, save_fit, shown
+from interviewer.prior_fit import fit_results, shown
 from interviewer.score import (
     Grade,
     GradesError,
@@ -142,8 +153,17 @@ def build_parser() -> argparse.ArgumentParser:
             default=LATEST_PRIORS,
             help="the version of the Accuracy Score's priors (default: the latest)",
         )
+        command.add_argument(
+            "--calibration",
+            choices=[NOT_CALIBRATED, *CALIBRATIONS],
+            help="the version of its calibration (default: the latest for the priors)",
+        )
     harness_commands.add_parser(
         "fit", help="fit new priors for the Accuracy Score on the training runs of the last run"
+    )
+    harness_commands.add_parser(
+        "calibrate",
+        help="fit a new calibration for the Accuracy Score on the training runs of the last run",
     )
     return parser
 
@@ -195,15 +215,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             _show_score(args.tree, args.grades)
         elif args.command == "harness":
             if args.harness_command == "replay":
-                snapshot = ScoringSnapshot(priors=args.priors)
+                snapshot = _snapshot(args.priors, args.calibration)
                 _show_replay(args.policy, args.profile, args.questions, args.seed, snapshot)
             elif args.harness_command == "fit":
                 _fit_priors(config.settings.harness_file, config.settings.harness_priors_file)
+            elif args.harness_command == "calibrate":
+                _fit_calibration(
+                    config.settings.harness_file, config.settings.harness_calibration_file
+                )
             elif args.harness_command == "run":
                 policies = [args.policy] if args.policy else list(POLICIES)
                 profiles = [args.profile] if args.profile else list(PROFILES)
                 files = (config.settings.harness_file, config.settings.harness_report_file)
-                snapshot = ScoringSnapshot(priors=args.priors)
+                snapshot = _snapshot(args.priors, args.calibration)
                 size = (args.runs, args.questions, args.seed)
                 _run_harness(*files, policies, profiles, *size, snapshot)
             else:
@@ -218,10 +242,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (
         CapReached,
         ContentError,
+        FitError,
         GradesError,
         HarnessError,
         ModelError,
-        PriorsError,
         TreeError,
     ) as error:
         print(f"interviewer: {error}", file=sys.stderr)
@@ -229,6 +253,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     return 0
+
+
+def _snapshot(priors: str, calibration: str | None) -> ScoringSnapshot:
+    try:
+        return ScoringSnapshot(priors=priors, calibration=calibration or latest_calibration(priors))
+    except ValueError as error:  # a calibration for other priors
+        raise HarnessError(str(error)) from error
 
 
 async def _ask(client: ModelClient, prompt: str) -> None:
@@ -396,7 +427,7 @@ def _run_harness(
     held_out = sum(split_of(run) == "held_out" for run in range(1, runs + 1))
     print(f"Interviews for each policy and profile: {runs}, of up to {questions} questions")
     print(f"Training: {runs - held_out}, held out: {held_out}")
-    print(f"Priors: {snapshot.priors}")
+    print(f"Priors: {snapshot.priors}, calibration: {snapshot.calibration}")
     print("Averages over all of them:")
     print(
         "Policy        Profile               Asked  Mastery      M*  M_true  Accuracy", flush=True
@@ -423,7 +454,7 @@ def _run_harness(
         with new_results.open("rb") as written:
             digest = hashlib.file_digest(written, "sha256").hexdigest()
         groups = metrics.groups()
-        write_report(new_report, groups, runs, questions, seed, snapshot.priors, digest)
+        write_report(new_report, groups, runs, questions, seed, snapshot, digest)
     log_event(logging.INFO, "harness.report.written", file=report_file, groups=len(groups))
     print(f"Results: {file}")
     print(f"Report: {report_file}")
@@ -432,7 +463,7 @@ def _run_harness(
 def _fit_priors(results_file: Path, priors_file: Path) -> None:
     start = time.perf_counter()
     fit = fit_results(results_file)
-    save_fit(fit, priors_file)
+    save_fit(asdict(fit), priors_file)
     seconds = round(time.perf_counter() - start, 3)
     log_event(
         logging.INFO,
@@ -445,11 +476,7 @@ def _fit_priors(results_file: Path, priors_file: Path) -> None:
     print(f"Fitted on {fit.interviews} training interviews")
     print(f"Policies: {', '.join(fit.policies)}")
     print(f"Profiles: {', '.join(fit.profiles)}")
-    source = fit.source
-    print(
-        f"From harness run --runs {source.runs} --questions {source.questions} "
-        f"--seed {source.seed} --priors {source.snapshot.priors}"
-    )
+    _show_source(fit.source)
     print("Level   Topics  Prior: Not met / Partially met / Met")
     for level, topics in fit.topics.items():
         prior = fit.levels.get(level)
@@ -457,6 +484,38 @@ def _fit_priors(results_file: Path, priors_file: Path) -> None:
         print(f"{level:5}{topics:9}  {text}")
     print(f"Saved: {priors_file}")
     print(f"The app still uses priors {LATEST_PRIORS}")
+
+
+def _fit_calibration(results_file: Path, calibration_file: Path) -> None:
+    start = time.perf_counter()
+    fit = fit_calibration(results_file)
+    save_fit(asdict(fit), calibration_file)
+    log_event(
+        logging.INFO,
+        "calibration.fit.end",
+        file=calibration_file,
+        interviews=fit.interviews,
+        topics=fit.topics,
+        steps=len(fit.steps),
+        seconds=round(time.perf_counter() - start, 3),
+    )
+    print(f"Fitted on {fit.topics} topics of {fit.interviews} training interviews")
+    print(f"Policy: {fit.policy}")
+    print(f"Profiles: {', '.join(fit.profiles)}")
+    _show_source(fit.source)
+    print("Worked out  Corrected")
+    for step in fit.steps:
+        print(f"from {100 * step.start:5.2f}{100 * step.chance:11.2f}")
+    print(f"Saved: {calibration_file}")
+    print(f"The app still uses calibration {DEFAULT_SNAPSHOT.calibration}")
+
+
+def _show_source(source: Source) -> None:
+    print(
+        f"From harness run --runs {source.runs} --questions {source.questions} "
+        f"--seed {source.seed} --priors {source.snapshot.priors} "
+        f"--calibration {source.snapshot.calibration}"
+    )
 
 
 def _start() -> tuple[LoadedConfig, ModelConfig]:
@@ -468,6 +527,12 @@ def _start() -> tuple[LoadedConfig, ModelConfig]:
         logging.INFO, "config.loaded", config_file=config.config_file, **asdict(config.settings)
     )
     log_event(logging.INFO, "priors.loaded", latest=LATEST_PRIORS, versions=len(PRIORS))
+    log_event(
+        logging.INFO,
+        "calibration.loaded",
+        latest=DEFAULT_SNAPSHOT.calibration,
+        versions=len(CALIBRATIONS),
+    )
     # models.toml sits beside the settings file, so INTERVIEWER_CONFIG moves both.
     folder = config.config_file.parent if config.config_file else Path.cwd()
     return config, load_model_config(folder)
