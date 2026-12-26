@@ -18,16 +18,16 @@ from typing import Literal, TextIO
 
 from interviewer.accuracy import (
     DEFAULT_SNAPSHOT,
+    RunningAccuracy,
     ScoringSnapshot,
     accuracy,
-    average_chance,
-    calibrated_sample_chance,
 )
+from interviewer.estimate_check import EstimateCheck, check_estimates
 from interviewer.logs import log_event, only_warnings
-from interviewer.policy import POLICIES, TARGET_ACCURACY, PolicyRun
+from interviewer.policy import INTERVIEW_POLICY, POLICIES, TARGET_ACCURACY, PolicyRun
 from interviewer.score import Grade, mastery_score, topic_scores
 from interviewer.simulate import simulate
-from interviewer.tree import TopicTree, synthetic_tree, topic_weights
+from interviewer.tree import TopicTree, synthetic_tree
 
 # Of every 10 runs, the last 3 are held out: nothing may be fitted on them (EVAL-4).
 HELD_OUT = (8, 9, 0)
@@ -37,6 +37,10 @@ MAX_RUNS = 1_000_000
 
 # The most topics in a tree: the size that the target for the Mastery Score's error is about (T-2).
 MAX_TOPICS = 60
+
+# The estimated number of questions is checked in the held out ones of the first runs only, because
+# that takes far longer than the interview itself.
+ESTIMATE_RUNS = 200
 
 # How long to wait for another run that is publishing its files. That takes it far less.
 LOCK_SECONDS = 10.0
@@ -89,6 +93,8 @@ class RunResult:
     accuracy: float
     snapshot: ScoringSnapshot
     topics: tuple[TopicResult, ...]
+    # Only for the policy of real interviews, and the held out ones of the first ESTIMATE_RUNS.
+    estimate_check: EstimateCheck | None
 
 
 def split_of(run: int) -> Split:
@@ -143,7 +149,7 @@ def _interview(
     tree = synthetic_tree(seed)
     (candidate,) = simulate(tree, profile, 1, seed)
     policy_run = PolicyRun(POLICIES[policy], tree, seed, questions, snapshot)
-    progress = _Progress(tree, snapshot)
+    progress = RunningAccuracy(tree, snapshot)
     questions_to_target = None
     grades: dict[str, Grade] = {}
     while policy_run.move is not None and len(grades) < questions:
@@ -151,7 +157,7 @@ def _interview(
         answer = candidate.ask(move.claim_id)
         grades |= answer
         progress.add(move.topic_id, answer[move.claim_id])
-        if questions_to_target is None and progress.accuracy() >= TARGET_ACCURACY:
+        if questions_to_target is None and progress.score >= TARGET_ACCURACY:
             questions_to_target = len(grades)
         policy_run.answer(*answer.values())
     scores = topic_scores(tree, grades)
@@ -165,6 +171,9 @@ def _interview(
         for claim in score.weight.topic.claims
     }
     pools = topic_scores(tree, pool_grades)
+    check_estimate = (
+        policy == INTERVIEW_POLICY and split_of(run) == "held_out" and run <= ESTIMATE_RUNS
+    )
     reached_pools = [pool for pool in pools if pool.reached]  # the topics of result, in order
     return RunResult(
         policy=policy,
@@ -197,31 +206,10 @@ def _interview(
             )
             for topic, pool in zip(result.topics, reached_pools, strict=True)
         ),
+        estimate_check=check_estimates(policy, tree, candidate, seed, questions, snapshot)
+        if check_estimate
+        else None,
     )
-
-
-class _Progress:
-    """The Accuracy Score after each answer. ``accuracy`` gives the same, but far more slowly."""
-
-    def __init__(self, tree: TopicTree, snapshot: ScoringSnapshot) -> None:
-        self._snapshot = snapshot
-        self._weights = {weight.topic.id: weight for weight in topic_weights(tree)}
-        self._grades: dict[str, list[Grade]] = {}
-        self._topics: dict[str, tuple[float, float]] = {}  # the points and P_t of those reached
-
-    def add(self, topic_id: str, grade: Grade) -> None:
-        if grade == "Not answered":
-            return
-        grades = self._grades.setdefault(topic_id, [])
-        grades.append(grade)
-        counts = (grades.count("Not met"), grades.count("Partially met"), grades.count("Met"))
-        weight = self._weights[topic_id]
-        size = len(weight.topic.claims)
-        chance = calibrated_sample_chance(counts, size, weight.level, self._snapshot)
-        self._topics[topic_id] = (weight.points, chance)
-
-    def accuracy(self) -> float:
-        return average_chance(self._topics.values())
 
 
 def save_batches(

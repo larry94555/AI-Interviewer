@@ -1,11 +1,21 @@
+from statistics import fmean
 from typing import Any
 
 import pytest
 
 from interviewer.accuracy import DEFAULT_SNAPSHOT, _chance
 from interviewer.estimate import GradePrior, pool_chances
+from interviewer.estimate_check import EstimateAfter, EstimateCheck
 from interviewer.harness import RunResult, TopicResult, run_batch
-from interviewer.metrics import ALL_PROFILES, Band, GroupedMetrics, Metrics, average_gap
+from interviewer.metrics import (
+    ALL_PROFILES,
+    Band,
+    EstimateMetrics,
+    GroupedMetrics,
+    Metrics,
+    average_gap,
+)
+from interviewer.time_estimate import QuestionsEstimate
 
 Counts = tuple[int, int, int]
 
@@ -48,6 +58,7 @@ def _run(mastery: float = 50, topics: tuple[TopicResult, ...] = (), **changes: A
         "accuracy": 50,
         "snapshot": DEFAULT_SNAPSHOT,
         "topics": topics,
+        "estimate_check": None,
     }
     return RunResult(**(values | changes))
 
@@ -186,3 +197,37 @@ def test_the_metrics_of_real_runs_match_their_results() -> None:
     right = [abs(topic.score - topic.pool_score) <= 10 + 1e-9 for topic in topics]
     observed = sum(band.topics * band.observed / 100 for band in group.bands)
     assert observed + group.certain_topics == pytest.approx(sum(right))
+
+
+def _checked(needed: int | None, *estimates: tuple[int, int | None, int, int | None]) -> RunResult:
+    after = tuple(EstimateAfter(asked, QuestionsEstimate(*rest)) for asked, *rest in estimates)
+    return _run(estimate_check=EstimateCheck(needed, after))
+
+
+def test_estimates_are_compared_with_what_was_needed_after_the_same_questions() -> None:
+    (group,) = _groups(
+        _checked(20, (0, 26, 20, 30), (10, 21, 18, 25)),
+        _checked(31, (0, 26, 20, 30), (10, 29, 25, 35)),
+        _checked(8, (0, 26, 20, 30)),  # there before the second estimate
+        _run(),  # not checked
+    )
+    assert group.estimates == (
+        EstimateMetrics(0, 3, needed=20, estimated=26, error=6, in_range=100 * fmean([1, 0, 0])),
+        EstimateMetrics(10, 2, needed=20, estimated=21, error=1, in_range=100),
+    )
+
+
+def test_never_can_be_estimated_right_or_wrong() -> None:
+    right = _checked(None, (0, None, 40, None))
+    wrong = _checked(None, (0, 26, 20, 30))
+    (group,) = _groups(right, right, wrong)
+    assert group.estimates == (
+        EstimateMetrics(0, 3, None, None, error=0, in_range=100 * fmean([1, 1, 0])),
+    )
+    (group,) = _groups(right, wrong, wrong)
+    assert (group.estimates[0].estimated, group.estimates[0].error) == (26, None)
+
+
+def test_without_checked_estimates_there_is_nothing_to_compare() -> None:
+    (group,) = _groups(_run())
+    assert group.estimates == ()
