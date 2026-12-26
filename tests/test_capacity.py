@@ -35,7 +35,7 @@ def repo(tmp_path: Path) -> Path:
     folder.mkdir()
     (folder / "a.py").write_text("x = 1\ny = 'é'\n", "utf-8")
     (folder / "b.bin").write_bytes(b"\xff\x00\x01")
-    (folder / "nul.txt").write_bytes(b"a\x00b")
+    (folder / "zeros.txt").write_bytes(b"a\x00b")
     (folder / "empty.txt").touch()
     (folder / "gone.txt").write_text("gone", "utf-8")
     (folder / ".gitignore").write_text(".env\n", "utf-8")

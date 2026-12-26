@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import io
 import logging
+import math
 import sys
 from collections import Counter
 from collections.abc import Sequence
@@ -18,7 +19,7 @@ from interviewer.logs import log_event, setup_logging
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.spike import session_spike
-from interviewer.tree import TreeError, load_tree, shape_problems
+from interviewer.tree import TreeError, level_shares, load_tree, shape_problems, topic_weights
 from interviewer.usage import CappedModelClient, CapReached, calls_today
 
 ASK_SYSTEM_PROMPT = "Answer the user's question in plain text."
@@ -56,6 +57,8 @@ def build_parser() -> argparse.ArgumentParser:
     tree_commands = tree.add_subparsers(dest="tree_command", required=True)
     check = tree_commands.add_parser("check", help="report what is wrong with the tree's shape")
     check.add_argument("file", type=Path, help="the topics.json file")
+    weights = tree_commands.add_parser("weights", help="print how much each topic counts")
+    weights.add_argument("file", type=Path, help="the topics.json file")
     return parser
 
 
@@ -85,7 +88,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 asyncio.run(capacity_spike(client, models, args.repo))
         elif args.command == "tree":
-            _check_tree(args.file)
+            if args.tree_command == "weights":
+                _show_weights(args.file)
+            else:
+                _check_tree(args.file)
         elif args.config_command == "models":
             _show_models(models, calls_today(config.settings.calls_file))
         else:
@@ -124,6 +130,27 @@ def _check_tree(file: Path) -> None:
     topics = [topic for _, topic in tree.walk()]
     claims = sum(len(topic.claims) for topic in topics)
     print(f"OK: {len(topics)} topics, {claims} claims, no shape problems")
+
+
+def _show_weights(file: Path) -> None:
+    """Print them for any tree with usable level shares, also when its shape breaks other rules."""
+    tree = load_tree(file)
+    try:
+        shares = level_shares(tree)
+    except TreeError as error:
+        log_event(logging.ERROR, "tree.shape_error", file=file, problems=1)
+        raise TreeError(f"{file}: level shares: {error}") from error
+    weights = topic_weights(tree)
+    points = " / ".join(f"{share:.10g}" for share in shares)
+    print(f"Level shares: {points}  ({'default' if tree.level_shares is None else file})")
+    print("  Points  Topic")
+    for weight in weights:
+        note = ""
+        if not weight.topic.subtopics and weight.level < len(shares):
+            note = f"  (no subtopics: has the shares of levels {weight.level} to {len(shares)})"
+        indent = "  " * weight.level
+        print(f"{weight.points:8.4f}{indent}{weight.topic.id} {weight.topic.title}{note}")
+    print(f"{math.fsum(weight.points for weight in weights):8.4f}  Total")
 
 
 def _start() -> tuple[LoadedConfig, ModelConfig]:
