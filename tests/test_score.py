@@ -11,6 +11,7 @@ from interviewer.score import (
     load_grades,
     mastery_score,
     reported_mastery,
+    reported_reach,
     topic_scores,
 )
 from interviewer.tree import TopicTree
@@ -127,7 +128,10 @@ def test_a_topic_score_is_the_average_of_its_answered_claims(
     grades: list[Grade], score: float
 ) -> None:
     given = {f"A-c{n}": grade for n, grade in enumerate(grades, start=1)}
-    assert [topic.score for topic in topic_scores(_tree(_topic("A")), given)] == [score]
+    [topic] = topic_scores(_tree(_topic("A")), given)
+    assert topic.score == score
+    assert topic.asked == len(grades) - grades.count("Not answered")
+    assert topic.reached == (topic.asked > 0)
 
 
 @pytest.mark.parametrize(
@@ -164,7 +168,7 @@ def test_grades_that_come_from_no_file_are_checked_too(grades: Any, message: str
         topic_scores(_tree(_topic("A"), _topic("B"), _topic("B")), grades)
 
 
-def test_100_is_only_reported_for_full_mastery() -> None:
+def test_100_is_only_reported_for_full_mastery_and_full_reach() -> None:
     """A tree that keeps the shape rules, where the smallest topic is worth 0.002 points."""
 
     def branch(id_: str, level: int) -> dict[str, Any]:
@@ -175,12 +179,14 @@ def test_100_is_only_reported_for_full_mastery() -> None:
     tree = _tree(branch("A", 1), _topic("B"), _topic("C"))
     grades = _all("Met", *[topic.id for _, topic in tree.walk()])
     assert reported_mastery(topic_scores(tree, grades)) == 100
+    assert reported_reach(topic_scores(tree, grades)) == 100
     for n in range(1, 6):
         del grades[f"A.1.1.1-c{n}"]
     scores = topic_scores(tree, grades)
     assert mastery_score(scores) == pytest.approx(99.998046875)
     assert reported_mastery(scores) == 99.99
     assert reported_mastery(scores, decimals=4) == 99.998
+    assert reported_reach(scores) == 99.99  # the topic without grades was not reached
 
 
 def test_grades_files_that_cannot_be_read_are_refused(tmp_path: Path) -> None:
@@ -197,21 +203,24 @@ def test_score_prints_every_topic_and_the_mastery_score(
 ) -> None:
     tree = _tree(_topic("A", _topic("A.1"), _topic("A.2")), _topic("B"))
     grades = _all("Met", "A") | {"A.1-c1": "Met", "A.1-c2": "Partially met"}
+    grades |= {"A.1-c3": "Not answered", "A.2-c1": "Not answered"}
     tree_file = _save(tmp_path, "topics.json", tree.model_dump_json())
     grades_file = _save(tmp_path, "grades.json", json.dumps(grades))
     assert main(["score", str(tree_file), str(grades_file)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "  Points   Score    Earned  Topic",
-        " 40.0000  100.00   40.0000  A About A",
-        "  5.0000   75.00    3.7500    A.1 About A.1",
-        "  5.0000    0.00    0.0000    A.2 About A.2",
-        " 50.0000    0.00    0.0000  B About B",
-        "100.0000           43.7500  Total",
+        "  Points   Score    Earned         Asked  Topic",
+        " 40.0000  100.00   40.0000        5 of 5  A About A",
+        "  5.0000   75.00    3.7500        2 of 5    A.1 About A.1",
+        "  5.0000    0.00    0.0000   not reached    A.2 About A.2",
+        " 50.0000    0.00    0.0000   not reached  B About B",
+        "100.0000           43.7500                Total",
         "Mastery Score: 43.75",
+        "Weight reached: 45.00 of 100 points (2 of 4 topics)",
     ]
     loaded, end = _logged(tmp_path)[-2:]
-    assert (loaded["event"], loaded["grades"]) == ("grades.loaded", 7)
+    assert (loaded["event"], loaded["grades"]) == ("grades.loaded", 9)
     assert (end["event"], end["topics"], end["mastery"]) == ("score.end", 4, 43.75)
+    assert (end["reached"], end["weight_reached"]) == (2, 45)
 
 
 def test_the_mastery_score_is_rounded_half_up(
@@ -221,7 +230,8 @@ def test_the_mastery_score_is_rounded_half_up(
     tree_file = _save(tmp_path, "topics.json", _example_tree().model_dump_json())
     grades_file = _save(tmp_path, "grades.json", json.dumps(grades))
     assert main(["score", str(tree_file), str(grades_file)]) == 0
-    assert capsys.readouterr().out.endswith("0.6250  Total\nMastery Score: 0.63\n")
+    output = capsys.readouterr().out
+    assert " 0.6250                Total\nMastery Score: 0.63\n" in output
 
 
 def test_score_stops_at_grades_that_do_not_fit(
