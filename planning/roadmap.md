@@ -172,7 +172,7 @@ The scores are the product, so the plain calculations come next: the topic tree 
 - **Can show:** the printed weights add to 100 points, and a shallow branch visibly takes the shares below it.
 - **Built:** `level_shares`, `topic_weights` and `DEFAULT_SHARES` in `src/interviewer/tree.py`, and `interviewer tree weights`. The content's own settings are optional fields in `topics.json`: `level_shares` on the tree and `importance` on a main topic (the schema refuses it on a subtopic). As planned, with two additions: a tree with more than 4 levels has no default, so it needs its own `level_shares`; and `interviewer tree check` also reports shares that do not fit the tree (one for each level, adding to 100), logged as `tree.shape_error`.
 
-### R10. Topic score and Mastery, with worked examples (Medium) · items SCORE-1, SCORE-4, SCORE-5, SCORE-12 · Done in PR_LINK
+### R10. Topic score and Mastery, with worked examples (Medium) · items SCORE-1, SCORE-4, SCORE-5, SCORE-12 · Done in [PR #17](https://github.com/larry94555/ai-interviewer/pull/17)
 - Larry's scoring rule: a topic's score is the average grade of the claims asked from its pool; a topic never reached scores 0; Not answered claims are left out of the sample.
 - Mastery as the weighted sum of topic scores, so 100 needs every level reached.
 - Larry's seven worked examples as automated tests (25.00, 25.00, not possible, 37.50, 6.25, 81.25, 99.375), plus a test of his A.1 / A.1.1 example.
