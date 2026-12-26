@@ -241,9 +241,7 @@ def test_adaptive_goes_below_a_topic_only_when_it_is_covered_and_never_broke_dow
                 given = _grades_by_topic(moves[:n], grades)[above]
                 assert "Met" in given
                 assert not _broke_down(given)
-                claims = {claim.id for claim in TOPICS[above].claims}
-                used_up = claims <= {earlier.claim_id for earlier in moves[:n]}
-                assert used_up or _chance(above, moves[:n], grades) >= 90
+                assert _chance(above, moves[:n], grades) >= 90
             asked.add(move.topic_id)
     assert went_down > 100
 
@@ -325,7 +323,7 @@ def test_adaptive_rounds_start_where_the_accuracy_gains_most() -> None:
 
 
 @pytest.mark.parametrize("profile", PROFILES)
-def test_adaptive_ends_only_when_every_topic_it_may_reach_is_covered(profile: str) -> None:
+def test_adaptive_ends_only_when_topics_it_may_reach_are_covered_or_used_up(profile: str) -> None:
     (candidate,) = simulate(TREE, profile, 1, 3)
     run = PolicyRun(adaptive, TREE, 3, 30)
     moves: list[Move] = []
@@ -338,7 +336,8 @@ def test_adaptive_ends_only_when_every_topic_it_may_reach_is_covered(profile: st
     used = {move.claim_id for move in moves}
     for topic_id, topic in TOPICS.items():
         above = given.get(_parent(topic_id), [])
-        if LEVELS[topic_id] == 1 or ("Met" in above and not _broke_down(above)):
+        well = "Met" in above and not _broke_down(above)
+        if LEVELS[topic_id] == 1 or (well and _chance(_parent(topic_id), moves, grades) >= 90):
             used_up = used.issuperset(claim.id for claim in topic.claims)
             assert used_up or _chance(topic_id, moves, grades) >= 90
         else:
@@ -389,6 +388,20 @@ def _small_tree() -> TopicTree:
 
     below = (topic("A.1", 15), topic("A.2", 15))
     return TopicTree(topics=(topic("A", 5, below), topic("B", 5), topic("C", 5)))
+
+
+def test_adaptive_does_not_go_below_a_topic_with_no_claims_left_that_is_not_covered() -> None:
+    """One Met and 4 Not answered: nothing is left to ask of A, but it is only 26% sure."""
+    for seed in range(20):
+        run = PolicyRun(adaptive, _small_tree(), seed, 30)
+        asked: list[str] = []
+        while run.move is not None:
+            topic_id = run.move.topic_id
+            first_of_a = topic_id == "A" and "A" not in asked
+            asked.append(topic_id)
+            run.answer("Met" if first_of_a else "Not answered" if topic_id == "A" else "Not met")
+        assert asked.count("A") == 5
+        assert set(asked) == {"A", "B", "C"}
 
 
 def test_the_goal_default_goes_on_below_a_known_main_topic_with_no_claims_left() -> None:

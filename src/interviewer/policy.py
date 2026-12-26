@@ -89,7 +89,7 @@ def adaptive(
 ) -> Moves:
     """The recommended policy: the breadth floor, then depth first rounds where they help most.
 
-    It ends when every topic that it may ask about is covered to the target or has no claims left.
+    It ends when each topic that it may ask about is covered to the target or has no claims left.
     """
     questions = Questions(rng)
     coverage = _Coverage(tree, questions, target, snapshot)
@@ -131,19 +131,22 @@ class _Coverage:
         """The subtopics beside this one, itself included. None for a main topic."""
         return self._siblings.get(topic.id, ())
 
+    def covered(self, topic: Topic) -> bool:
+        """Whether the answers reach the target. Having no claims left is not enough."""
+        return 100 * sample_chance(*self._sample(topic), self._snapshot) >= self._target
+
     def unsure(self, topic: Topic) -> bool:
-        """Whether the topic is below the target and has a claim left to ask about."""
-        chance = sample_chance(*self._sample(topic), self._snapshot)
-        return self._questions.left(topic) and 100 * chance < self._target
+        """Whether the topic is not covered and has a claim left to ask about."""
+        return self._questions.left(topic) and not self.covered(topic)
 
     def answered_well(self, topic: Topic) -> bool:
         """Covered, and mastery never broke down: only then its subtopics may be asked about."""
         grades = self._questions.grades(topic)
         broke_down = any(_breaks_down(grades[: n + 1]) for n in range(len(grades)))
-        return "Met" in grades and not broke_down and not self.unsure(topic)
+        return "Met" in grades and not broke_down and self.covered(topic)
 
     def open_topics(self) -> list[Topic]:
-        """Every topic that may be asked about and is not covered yet."""
+        """Every topic that may be asked about, is not covered and has a claim left."""
         topics: list[Topic] = []
         waiting: list[Topic] = list(self._tree.topics)
         while waiting:
