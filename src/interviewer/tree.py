@@ -1,8 +1,10 @@
 """The topic tree (``topics.json``): what a person who masters the content knows."""
 
 import logging
+import math
 import random
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -23,6 +25,14 @@ from interviewer.logs import log_event
 MAIN_TOPICS = (3, 8)
 SUBTOPICS = (2, 8)  # of a topic that has any
 CLAIMS = (5, 15)
+
+# Points for each level, by the number of levels in the tree (SCORE-2).
+DEFAULT_SHARES: dict[int, tuple[float, ...]] = {
+    1: (100,),
+    2: (80, 20),
+    3: (62, 31, 7),
+    4: (56, 28, 13, 3),
+}
 
 ERRORS_SHOWN = 5
 
@@ -101,14 +111,27 @@ class Topic(_Model):
     subtopics: tuple["Topic", ...] = ()
 
 
+class MainTopic(Topic):
+    """A level 1 topic: the only kind that can count for more than its siblings."""
+
+    # Relative: 2 counts twice as much as 1.
+    importance: float = Field(default=1, gt=0, le=100)
+
+
 class TopicTree(_Model):
     """``TopicTree.model_json_schema()`` is the JSON schema of ``topics.json``."""
 
-    topics: tuple[Topic, ...]
+    topics: tuple[MainTopic, ...]
+    # This content's own points for each level, from level 1 down. None: the default shares.
+    level_shares: tuple[Annotated[float, Field(gt=0, le=100)], ...] | None = None
+
+    def depth(self) -> int:
+        """The number of levels."""
+        return max((level for level, _ in self.walk()), default=0)
 
     def walk(self) -> Iterator[tuple[int, Topic]]:
         """Every topic with its level (1 for a main topic), each one before its subtopics."""
-        waiting = [(1, topic) for topic in reversed(self.topics)]
+        waiting: list[tuple[int, Topic]] = [(1, topic) for topic in reversed(self.topics)]
         while waiting:
             level, topic = waiting.pop()
             yield level, topic
@@ -126,14 +149,14 @@ def load_tree(path: Path) -> TopicTree:
         raise _load_error(path, f"{path} is not saved as UTF-8 text") from error
     except ValidationError as error:
         raise _load_error(path, f"{path} is not a topic tree:{_explain(error)}") from error
-    nodes = list(tree.walk())
+    topics = [topic for _, topic in tree.walk()]
     log_event(
         logging.INFO,
         "tree.loaded",
         file=path,
-        topics=len(nodes),
-        levels=max((level for level, _ in nodes), default=0),
-        claims=sum(len(topic.claims) for _, topic in nodes),
+        topics=len(topics),
+        levels=tree.depth(),
+        claims=sum(len(topic.claims) for topic in topics),
     )
     return tree
 
@@ -179,7 +202,62 @@ def shape_problems(tree: TopicTree) -> list[tuple[str, str]]:
         check_count(node, len(topic.claims), "claims", CLAIMS)
         for claim in topic.claims:
             check_id(node, claim.id, claim_ids)
+    if tree.topics:  # an empty tree is reported above
+        try:
+            level_shares(tree)
+        except TreeError as error:
+            problems.append(("level shares", str(error)))
     return problems
+
+
+def level_shares(tree: TopicTree) -> tuple[float, ...]:
+    """The points of each level, from level 1 down: the tree's own, or the default."""
+    depth = tree.depth()
+    shares = tree.level_shares
+    if shares is None:
+        if depth not in DEFAULT_SHARES:
+            raise TreeError(
+                f"there is no default for {depth} levels, only for 1 to {max(DEFAULT_SHARES)}; "
+                "set level_shares in the tree"
+            )
+        return DEFAULT_SHARES[depth]
+    if len(shares) != depth:
+        raise TreeError(f"level_shares has {len(shares)} shares, but the tree has {depth} levels")
+    total = math.fsum(shares)
+    if not math.isclose(total, 100, abs_tol=1e-9):
+        raise TreeError(f"level_shares adds to {total:.10g}, must be 100")
+    return shares
+
+
+@dataclass(frozen=True)
+class TopicWeight:
+    level: int
+    topic: Topic
+    points: float  # those of all topics add to 100
+
+
+def topic_weights(tree: TopicTree) -> list[TopicWeight]:
+    """What each topic counts for, in the order of ``walk``.
+
+    Main topics split a level's points by importance, subtopics split their parent's part equally.
+    A topic with no subtopics also takes the points of the levels below it (SCORE-3).
+    """
+    shares = level_shares(tree)
+    importance = math.fsum(topic.importance for topic in tree.topics)
+    weights = []
+    # part: the fraction of every level's points that goes to the topic's branch.
+    waiting: list[tuple[int, Topic, float]] = [
+        (1, topic, topic.importance / importance) for topic in reversed(tree.topics)
+    ]
+    while waiting:
+        level, topic, part = waiting.pop()
+        own = shares[level - 1 : level] if topic.subtopics else shares[level - 1 :]
+        weights.append(TopicWeight(level, topic, part * math.fsum(own)))
+        waiting += [
+            (level + 1, subtopic, part / len(topic.subtopics))
+            for subtopic in reversed(topic.subtopics)
+        ]
+    return weights
 
 
 def synthetic_tree(seed: int, levels: int = 3) -> TopicTree:
@@ -213,4 +291,6 @@ def synthetic_tree(seed: int, levels: int = 3) -> TopicTree:
         )
 
     letters = "ABCDEFGH"[: rng.randint(*MAIN_TOPICS)]
-    return TopicTree(topics=tuple(topic(letter, 1, letter == "A") for letter in letters))
+    return TopicTree(
+        topics=tuple(MainTopic(**dict(topic(letter, 1, letter == "A"))) for letter in letters)
+    )

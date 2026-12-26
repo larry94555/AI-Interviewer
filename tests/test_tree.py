@@ -6,7 +6,14 @@ import pytest
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 
 from interviewer.cli import main
-from interviewer.tree import TopicTree, TreeError, load_tree, shape_problems, synthetic_tree
+from interviewer.tree import (
+    TopicTree,
+    TreeError,
+    load_tree,
+    shape_problems,
+    synthetic_tree,
+    topic_weights,
+)
 
 
 def _claims(topic: str, count: int = 5) -> list[dict[str, Any]]:
@@ -32,6 +39,11 @@ def _tree(*topics: dict[str, Any]) -> dict[str, Any]:
 
 def _problems(tree: dict[str, Any]) -> list[tuple[str, str]]:
     return shape_problems(TopicTree.model_validate_json(json.dumps(tree)))
+
+
+def _weights(tree: dict[str, Any]) -> dict[str, float]:
+    weights = topic_weights(TopicTree.model_validate_json(json.dumps(tree)))
+    return {weight.topic.id: weight.points for weight in weights}
 
 
 def _save(folder: Path, tree: object) -> Path:
@@ -66,6 +78,7 @@ def test_every_node_that_breaks_a_rule_is_named() -> None:
     assert _problems(_tree(*[_topic(letter) for letter in "ABCDEFGHI"])) == [
         ("level 1", "9 topics, must be 3 to 8")
     ]
+    assert _problems(_tree()) == [("level 1", "0 topics, must be 3 to 8")]
 
 
 def test_ids_used_twice_are_named() -> None:
@@ -236,3 +249,119 @@ def test_tree_check_stops_at_a_file_that_is_no_tree(
     assert main(["tree", "check", str(_save(tmp_path, {}))]) == 1
     assert "topics: Field required" in capsys.readouterr().err
     assert _logged(tmp_path)[-1]["event"] == "tree.load_error"
+
+
+def _chain(levels: int, id_: str = "A") -> dict[str, Any]:
+    return _topic(id_, *([_chain(levels - 1, f"{id_}.1")] if levels > 1 else []))
+
+
+@pytest.mark.parametrize(
+    ("levels", "shares"),
+    [(1, [100]), (2, [80, 20]), (3, [62, 31, 7]), (4, [56, 28, 13, 3])],
+)
+def test_the_default_shares_depend_on_the_number_of_levels(levels: int, shares: list[int]) -> None:
+    assert list(_weights(_tree(_chain(levels))).values()) == shares
+
+
+def test_own_shares_are_split_equally_among_subtopics() -> None:
+    # The content of Larry's worked examples in Goal.md: 4 topics with 4 subtopics, 75 / 25.
+    topics = [_topic(a, *[_topic(f"{a}.{n}") for n in range(1, 5)]) for a in "ABCD"]
+    weights = _weights({**_tree(*topics), "level_shares": [75, 25]})
+    assert len(weights) == 20
+    for id_, points in weights.items():
+        assert points == (1.5625 if "." in id_ else 18.75)
+
+
+def test_importance_splits_every_level_between_the_main_topics() -> None:
+    tree = _tree(_topic("A", _topic("A.1"), _topic("A.2")), _topic("B", _topic("B.1")))
+    tree["topics"][0]["importance"] = 3
+    assert _weights(tree) == pytest.approx({"A": 60, "A.1": 7.5, "A.2": 7.5, "B": 20, "B.1": 5})
+
+
+def test_a_topic_without_subtopics_takes_the_shares_below_it() -> None:
+    deep = _topic("A", _topic("A.1", _topic("A.1.1"), _topic("A.1.2")), _topic("A.2"))
+    assert _weights(_tree(deep, _topic("B"))) == pytest.approx(
+        {"A": 31, "A.1": 7.75, "A.1.1": 0.875, "A.1.2": 0.875, "A.2": 9.5, "B": 50}
+    )
+
+
+@pytest.mark.parametrize("levels", [1, 2, 3, 4])
+def test_weights_add_to_100_and_branches_to_their_part(levels: int) -> None:
+    for seed in range(5):
+        tree = synthetic_tree(seed, levels)
+        weights = topic_weights(tree)
+        assert [(weight.level, weight.topic) for weight in weights] == list(tree.walk())
+        assert sum(weight.points for weight in weights) == pytest.approx(100)
+        for main_topic in tree.topics:
+            branch = [w.points for w in weights if w.topic.id[0] == main_topic.id]
+            assert sum(branch) == pytest.approx(100 / len(tree.topics))
+
+
+@pytest.mark.parametrize(
+    ("levels", "shares", "problem"),
+    [
+        (5, None, "there is no default for 5 levels, only for 1 to 4; set level_shares"),
+        (2, [100], "level_shares has 1 shares, but the tree has 2 levels"),
+        (2, [80, 19.99], "level_shares adds to 99.99, must be 100"),
+    ],
+)
+def test_shares_that_do_not_fit_the_tree_are_a_problem(
+    levels: int, shares: list[float] | None, problem: str
+) -> None:
+    tree = {**_tree(_chain(levels)), "level_shares": shares}
+    node, message = _problems(tree)[-1]
+    assert node == "level shares"
+    assert message.startswith(problem)
+    with pytest.raises(TreeError, match=problem):
+        _weights(tree)
+
+
+def test_shares_with_decimals_and_for_deeper_trees_are_allowed() -> None:
+    decimals = _weights({**_tree(_chain(3)), "level_shares": [70.1, 19.8, 10.1]})
+    assert list(decimals.values()) == [70.1, 19.8, 10.1]
+    weights = _weights({**_tree(_chain(5)), "level_shares": [50, 25, 13, 9, 3]})
+    assert list(weights.values()) == [50, 25, 13, 9, 3]
+
+
+def test_shares_and_importance_outside_the_schema_are_refused(tmp_path: Path) -> None:
+    for shares in ([100, 0], [120, -20], ["100"]):
+        with pytest.raises(TreeError, match=r"level_shares\[\d\]: Input should be"):
+            load_tree(_save(tmp_path, {**_tree(_chain(2)), "level_shares": shares}))
+    for importance in (0, -1, 101, "2"):
+        tree = _tree({**_topic("A"), "importance": importance})
+        with pytest.raises(TreeError, match=r"topics\[0\].importance: Input should be"):
+            load_tree(_save(tmp_path, tree))
+    below = _tree(_topic("A", {**_topic("A.1"), "importance": 2}))
+    with pytest.raises(TreeError, match=r"subtopics\[0\].importance: Extra inputs"):
+        load_tree(_save(tmp_path, below))
+
+
+def test_tree_weights_prints_every_topic(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    deep = _topic("A", _topic("A.1"), _topic("A.2"))
+    tree = _tree(deep, _topic("B"))
+    assert main(["tree", "weights", str(_save(tmp_path, tree))]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "Level shares: 80 / 20  (default)",
+        "  Points  Topic",
+        " 40.0000  A About A",
+        "  5.0000    A.1 About A.1",
+        "  5.0000    A.2 About A.2",
+        " 50.0000  B About B  (no subtopics: has the shares of levels 1 to 2)",
+        "100.0000  Total",
+    ]
+    file = _save(tmp_path, {**tree, "level_shares": [75, 25]})
+    assert main(["tree", "weights", str(file)]) == 0
+    assert capsys.readouterr().out.startswith(f"Level shares: 75 / 25  ({file})\n")
+
+
+def test_tree_weights_stops_at_shares_that_do_not_fit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = _save(tmp_path, {**_tree(_chain(2)), "level_shares": [75, 20]})
+    assert main(["tree", "weights", str(file)]) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert f"{file}: level shares: level_shares adds to 95, must be 100" in output.err
+    assert _logged(tmp_path)[-1]["event"] == "tree.shape_error"
