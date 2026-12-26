@@ -2,14 +2,20 @@ from typing import Any
 
 import pytest
 
-from interviewer.accuracy import DEFAULT_SNAPSHOT
+from interviewer.accuracy import DEFAULT_SNAPSHOT, _chance
+from interviewer.estimate import GradePrior, pool_chances
 from interviewer.harness import RunResult, TopicResult, run_batch
 from interviewer.metrics import ALL_PROFILES, Band, GroupedMetrics, Metrics
 
 Counts = tuple[int, int, int]
 
 
-def _topic(accuracy: float, counts: Counts = (0, 0, 1), pool: Counts = (0, 0, 10)) -> TopicResult:
+def _topic(
+    accuracy: float,
+    counts: Counts = (0, 0, 1),
+    pool: Counts = (0, 0, 10),
+    certain: bool = False,
+) -> TopicResult:
     return TopicResult(
         topic="A",
         level=1,
@@ -19,6 +25,7 @@ def _topic(accuracy: float, counts: Counts = (0, 0, 1), pool: Counts = (0, 0, 10
         score=0,
         pool_score=0,
         accuracy=accuracy,
+        certain=certain,
     )
 
 
@@ -114,9 +121,31 @@ def test_a_band_compares_the_chances_stated_with_how_often_they_were_right() -> 
 
 
 def test_topics_that_were_certain_are_counted_apart() -> None:
-    (group,) = _groups(_run(topics=(_topic(100), _topic(99.9))))
+    (group,) = _groups(_run(topics=(_topic(100, certain=True), _topic(99.9))))
     assert group.certain_topics == 1
     assert [band.topics for band in group.bands] == [1]
+
+
+def test_a_chance_stored_as_100_can_still_be_wrong() -> None:
+    asked = (0, 0, 13)
+    prior = GradePrior(0.000001, 0.000001, 1_000_000)
+    chance, certain = _chance(asked, pool_chances(asked, prior, 15), delta=10)
+    assert (chance, certain) == (1, False)
+    topic = _topic(100 * chance, asked, pool=(2, 0, 13), certain=certain)
+    (group,) = _groups(_run(topics=(topic, _topic(95))))
+    assert group.certain_topics == 0
+    assert [(band.topics, band.observed) for band in group.bands] == [(2, 50)]
+
+
+def test_bands_not_judged_leave_the_target_open_unless_another_misses() -> None:
+    good = (_topic(95),) * 100
+    missed = (_topic(15),) * 100  # all of them right
+    (all_good,) = _groups(_run(topics=good))
+    (one_left,) = _groups(_run(topics=good + missed[:99]))
+    (one_missed,) = _groups(_run(topics=good[:99] + missed))
+    (none,) = _groups(_run())
+    outcomes = [group.bands_meet_target for group in (all_good, one_left, one_missed, none)]
+    assert outcomes == [True, None, False, None]
 
 
 def test_a_band_is_judged_only_with_enough_topics() -> None:

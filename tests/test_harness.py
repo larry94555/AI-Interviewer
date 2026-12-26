@@ -6,7 +6,7 @@ import pytest
 
 from interviewer.accuracy import accuracy
 from interviewer.cli import main
-from interviewer.harness import RunResult, run_batch, save_batches, split_of
+from interviewer.harness import HarnessError, RunResult, publishing, run_batch, split_of
 from interviewer.policy import POLICIES, PolicyRun
 from interviewer.score import Grade, mastery_score, topic_scores
 from interviewer.simulate import PROFILES, SimulatedCandidate, simulate
@@ -61,6 +61,8 @@ def test_a_result_holds_the_scores_and_both_references(policy: str, profile: str
             if any(grades.get(claim.id, "Not answered") != "Not answered" for claim in topic.claims)
         }
         assert [topic.topic for topic in result.topics] == list(reached)
+        certain = [topic.certain for topic in accuracy(scores).topics]
+        assert [topic.certain for topic in result.topics] == certain
         for topic in result.topics:
             # Every claim has a grade in the reference, also one that was asked but evaded.
             pool = [candidate.full_grades[claim.id] for claim in reached[topic.topic].claims]
@@ -225,21 +227,40 @@ def test_an_unfinished_run_keeps_the_earlier_results(
     assert left == {"results.jsonl", "report.html"}
 
 
-def test_two_overlapping_runs_each_save_complete_results(tmp_path: Path) -> None:
-    file = tmp_path / "results.jsonl"
-    profiles = ["core_only", "random"]
-    first = save_batches(file, ["goal_default"], profiles, 2, 1, 1)
-    second = save_batches(file, ["goal_default"], profiles, 3, 1, 2)
-    next(first)
-    next(second)
-    assert len(list(first)) == 1  # the first one finishes while the second is still writing
-    saved = file.read_bytes()
-    assert len(saved.splitlines()) == 4
-    next(second)
-    assert file.read_bytes() == saved
-    assert list(second) == []
-    assert len(file.read_bytes().splitlines()) == 6
-    assert list(tmp_path.iterdir()) == [file]
+def test_overlapping_runs_publish_complete_pairs(tmp_path: Path) -> None:
+    files = (tmp_path / "results.jsonl", tmp_path / "report.html")
+    first, second = publishing(*files), publishing(*files)
+    for run, name in ((first, "first"), (second, "second")):
+        for file in run.__enter__():
+            file.write_text(name)
+    assert not any(file.exists() for file in files)
+    first.__exit__(None, None, None)
+    assert [file.read_text() for file in files] == ["first", "first"]
+    second.__exit__(None, None, None)
+    assert [file.read_text() for file in files] == ["second", "second"]
+    assert set(tmp_path.iterdir()) == set(files)
+
+
+def test_a_report_that_cannot_be_published_leaves_no_earlier_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results_file, report_file = tmp_path / "results.jsonl", tmp_path / "report.html"
+    results_file.write_text("earlier")
+    report_file.write_text("earlier")
+    replace = Path.replace
+
+    def fail_on_report(self: Path, target: Path) -> Path:
+        if target == report_file:
+            raise PermissionError(13, "Permission denied", str(self), None, str(target))
+        return replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", fail_on_report)
+    with pytest.raises(HarnessError, match="report.html: Permission denied"):
+        with publishing(results_file, report_file) as files:
+            for file in files:
+                file.write_text("new")
+    assert results_file.read_text() == "new"
+    assert list(tmp_path.iterdir()) == [results_file]
 
 
 def test_results_that_cannot_be_written_are_reported(
@@ -248,7 +269,7 @@ def test_results_that_cannot_be_written_are_reported(
     file = _results_file(isolated_home)
     file.mkdir(parents=True)
     assert main(["harness", "run", "--runs", "1", "--questions", "1"]) == 1
-    assert f"cannot write the results to {file}" in capsys.readouterr().err
+    assert f"cannot write {file}" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("runs", ["0", "-1", "1.5", "1000001"])

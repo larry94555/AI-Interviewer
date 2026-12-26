@@ -15,6 +15,9 @@ from interviewer.harness import RunResult
 MAX_BIAS = 5
 MAX_ERROR = 8
 
+# The target is about interviews of 30 minutes: this many questions (T-15).
+T2_QUESTIONS = range(25, 41)
+
 # The target for the confidence in a topic: how far, in points, the share of topics that were
 # right may be from the chance that was stated (T-3).
 MAX_BAND_GAP = 10
@@ -57,8 +60,8 @@ class Metrics:
     # The median number of questions that took, over all interviews. None if fewer than half did.
     questions_to_target: int | None
     bands: tuple[Band, ...]  # from low to high, without the empty ones
-    # Topics with a P_t of 100. No open claim could move those, so they are right by definition:
-    # they are in no band, where they would hide the mistakes of the others.
+    # Topics that no open claim could move, so they are right by definition: they are in no band,
+    # where they would hide the mistakes of the others.
     certain_topics: int
 
     @property
@@ -72,6 +75,13 @@ class Metrics:
     @property
     def judged_bands(self) -> tuple[Band, ...]:
         return tuple(band for band in self.bands if band.judged)
+
+    @property
+    def bands_meet_target(self) -> bool | None:
+        """None if it is not known: the target is about every band, also those not judged."""
+        if not all(band.meets_target for band in self.judged_bands):
+            return False
+        return True if self.bands and len(self.judged_bands) == len(self.bands) else None
 
 
 class GroupedMetrics:
@@ -108,7 +118,7 @@ def _metrics(policy: str, profile: str, results: Sequence[RunResult]) -> Metrics
     certain = 0
     for result in results:
         for topic in result.topics:
-            if topic.accuracy == 100:
+            if topic.certain:
                 certain += 1
                 continue
             _, partially_met, met = topic.pool_counts
@@ -118,7 +128,9 @@ def _metrics(policy: str, profile: str, results: Sequence[RunResult]) -> Metrics
                 sum(topic.pool_counts),
                 result.snapshot.delta,
             )
-            bands.setdefault(int(topic.accuracy // BAND_WIDTH), []).append((topic.accuracy, right))
+            # 100 can be one just below it, rounded: it belongs in the top band.
+            band = min(int(topic.accuracy // BAND_WIDTH), 100 // BAND_WIDTH - 1)
+            bands.setdefault(band, []).append((topic.accuracy, right))
     return Metrics(
         policy=policy,
         profile=profile,

@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from functools import cache
 from itertools import count
 from pathlib import Path
-from typing import IO, Literal
+from typing import Literal, TextIO
 
 from interviewer.accuracy import (
     DEFAULT_SNAPSHOT,
@@ -56,6 +56,7 @@ class TopicResult:
     score: float
     pool_score: float
     accuracy: float  # P_t in percent: how sure it is that pool_score is close to score
+    certain: bool  # no grades of the open claims could move it; an accuracy of 100 can't tell
 
 
 @dataclass(frozen=True)
@@ -167,6 +168,7 @@ def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -
                 score=100 * topic.score.score,
                 pool_score=100 * pool.score,
                 accuracy=100 * topic.chance,
+                certain=topic.certain,
             )
             for topic, pool in zip(result.topics, reached_pools, strict=True)
         ),
@@ -197,7 +199,7 @@ class _Progress:
 
 
 def save_batches(
-    file: Path,
+    lines: TextIO,
     policies: Sequence[str],
     profiles: Sequence[str],
     runs: int,
@@ -206,40 +208,35 @@ def save_batches(
 ) -> Iterator[list[RunResult]]:
     """Run every policy with every profile and yield each batch once it is written.
 
-    The file has one JSON object on each line, one for each run. It replaces the earlier one only
-    when all batches are done, so that a file that is there is always complete. Until then the
-    rows are in a file of this call's own, so that two at the same time cannot mix.
+    One JSON object on each line, one for each run.
     """
-    with replacing(file, "results") as lines:
-        for policy in policies:
-            for profile in profiles:
-                results = []
-                for result in run_batch(policy, profile, runs, questions, seed):
-                    lines.write(json.dumps(asdict(result)) + "\n")
-                    results.append(result)
-                yield results
+    for policy in policies:
+        for profile in profiles:
+            results = []
+            for result in run_batch(policy, profile, runs, questions, seed):
+                lines.write(json.dumps(asdict(result)) + "\n")
+                results.append(result)
+            yield results
 
 
 @contextmanager
-def replacing(file: Path, what: str) -> Iterator[IO[str]]:
-    """Write a file under a name of this call's own, which replaces ``file`` once complete."""
-    unfinished: Path | None = None
+def publishing(results_file: Path, report_file: Path) -> Iterator[tuple[Path, Path]]:
+    """Gives two paths to write to. Their files replace the earlier two once both are complete.
+
+    So an unfinished run changes nothing, and two at the same time cannot mix their rows. The
+    earlier report goes first: if publishing fails halfway, there is none, never a wrong one.
+    Both files are in the same folder.
+    """
+    folder = results_file.parent
     try:
-        file.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            "w",
-            encoding="utf-8",
-            newline="\n",
-            dir=file.parent,
-            prefix=file.name,
-            suffix=".part",
-            delete=False,
-        ) as lines:
-            unfinished = Path(lines.name)
-            yield lines
-        unfinished.replace(file)
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=folder, prefix="unfinished-") as unfinished:
+            results = Path(unfinished, results_file.name)
+            report = Path(unfinished, report_file.name)
+            yield results, report
+            report_file.unlink(missing_ok=True)
+            results.replace(results_file)
+            report.replace(report_file)
     except OSError as error:
-        raise HarnessError(f"cannot write the {what} to {file}: {error.strerror}") from error
-    finally:
-        if unfinished:
-            unfinished.unlink(missing_ok=True)  # gone already if it became the file
+        where = error.filename2 or error.filename or folder
+        raise HarnessError(f"cannot write {where}: {error.strerror}") from error

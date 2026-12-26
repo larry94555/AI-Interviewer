@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import hashlib
 import io
 import logging
 import math
@@ -17,7 +18,7 @@ from interviewer.accuracy import accuracy
 from interviewer.agent_sdk import AgentSdkClient
 from interviewer.capacity import ContentError, capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, load_config
-from interviewer.harness import MAX_RUNS, HarnessError, save_batches, split_of
+from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
 from interviewer.harness_report import write_report
 from interviewer.logs import log_event, setup_logging
 from interviewer.metrics import GroupedMetrics
@@ -373,23 +374,29 @@ def _run_harness(
         "Policy        Profile               Asked  Mastery      M*  M_true  Accuracy", flush=True
     )
     metrics = GroupedMetrics()
-    for results in save_batches(file, policies, profiles, runs, questions, seed):
-        metrics.add(results)
-        columns = zip(
-            *(
-                (r.asked, r.mastery, r.sampling_reference, r.true_mastery, r.accuracy)
-                for r in results
-            ),
-            strict=True,
-        )
-        asked, mastery, reference, true, accurate = (math.fsum(c) / runs for c in columns)
-        print(
-            f"{results[0].policy:<14}{results[0].profile:<21}{asked:6.1f}{mastery:9.2f}"
-            f"{reference:8.2f}{true:8.2f}{accurate:10.2f}",
-            flush=True,  # a batch takes seconds: show each one as it is done
-        )
+    with publishing(file, report_file) as (new_results, new_report):
+        with new_results.open("w", encoding="utf-8", newline="\n") as lines:
+            for results in save_batches(lines, policies, profiles, runs, questions, seed):
+                metrics.add(results)
+                columns = zip(
+                    *(
+                        (r.asked, r.mastery, r.sampling_reference, r.true_mastery, r.accuracy)
+                        for r in results
+                    ),
+                    strict=True,
+                )
+                asked, mastery, reference, true, accurate = (math.fsum(c) / runs for c in columns)
+                print(
+                    f"{results[0].policy:<14}{results[0].profile:<21}{asked:6.1f}{mastery:9.2f}"
+                    f"{reference:8.2f}{true:8.2f}{accurate:10.2f}",
+                    flush=True,  # a batch takes seconds: show each one as it is done
+                )
+        with new_results.open("rb") as written:
+            digest = hashlib.file_digest(written, "sha256").hexdigest()
+        groups = metrics.groups()
+        write_report(new_report, groups, runs, questions, seed, digest)
+    log_event(logging.INFO, "harness.report.written", file=report_file, groups=len(groups))
     print(f"Results: {file}")
-    write_report(report_file, metrics.groups(), runs, questions, seed)
     print(f"Report: {report_file}")
 
 

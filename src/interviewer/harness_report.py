@@ -1,17 +1,16 @@
 """The HTML report of ``interviewer harness run`` (EVAL-6): one file that needs nothing else."""
 
-import logging
 from collections.abc import Sequence
 from itertools import groupby
 from pathlib import Path
 
-from interviewer.harness import replacing
-from interviewer.logs import log_event
 from interviewer.metrics import (
+    ALL_PROFILES,
     MAX_BAND_GAP,
     MAX_BIAS,
     MAX_ERROR,
     MIN_BAND_TOPICS,
+    T2_QUESTIONS,
     Metrics,
 )
 from interviewer.policy import TARGET_ACCURACY
@@ -26,7 +25,7 @@ body { background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, san
 section { background: var(--card); border-radius: 8px; padding: 1rem 1.5rem; margin: 1.5rem 0; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
-th, td { padding: .3rem .8rem; text-align: right; border-bottom: 1px solid var(--grid); }
+th, td { padding: .3rem .5rem; text-align: right; border-bottom: 1px solid var(--grid); }
 td { white-space: nowrap; }
 th { color: var(--soft); font-weight: 500; }
 th:first-child, td:first-child { text-align: left; padding-left: 0; }
@@ -45,37 +44,45 @@ svg text { fill: var(--soft); font: 11px system-ui, sans-serif; }
 
 
 def write_report(
-    file: Path, groups: Sequence[Metrics], runs: int, questions: int, seed: int
+    file: Path,
+    groups: Sequence[Metrics],
+    runs: int,
+    questions: int,
+    seed: int,
+    results_sha256: str,
 ) -> None:
-    """Replace the report by one about these groups, which are in the order of their policies."""
+    """Write a report about these groups, which are in the order of their policies."""
     if groups:
-        body = _guide() + "".join(
-            _policy_section(policy, list(profiles))
+        body = _guide(questions) + "".join(
+            _policy_section(policy, list(profiles), questions in T2_QUESTIONS)
             for policy, profiles in groupby(groups, key=lambda group: group.policy)
         )
     else:
         body = "<p>Nothing to report: no interview was held out. It takes at least 8 runs.</p>"
-    with replacing(file, "report") as page:
-        page.write(
-            '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-            f"<title>Harness report</title>\n<style>{_STYLE}</style>\n</head>\n<body>\n"
-            "<h1>Harness report</h1>\n"
-            f"<p>{runs} simulated interviews of up to {questions} questions for each policy and "
-            f"kind of candidate, seed {seed}. Only the held out ones are measured here.</p>\n"
-            f"{body}</body>\n</html>\n"
-        )
-    log_event(logging.INFO, "harness.report.written", file=file, groups=len(groups))
+    file.write_text(
+        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>Harness report</title>\n<style>{_STYLE}</style>\n</head>\n<body>\n"
+        "<h1>Harness report</h1>\n"
+        f"<p>{runs} simulated interviews of up to {questions} questions for each policy and "
+        f"kind of candidate, seed {seed}. Only the held out ones are measured here.</p>\n"
+        f'<p class="note">SHA-256 of the results.jsonl it is about: {results_sha256}</p>\n'
+        f"{body}</body>\n</html>\n",
+        encoding="utf-8",
+    )
 
 
-def _guide() -> str:
+def _guide(questions: int) -> str:
+    in_scope = questions in T2_QUESTIONS
+    scope = "" if in_scope else f" <b>Not evaluated here: these have {questions}.</b>"
     return f"""<section>
 <h2>What is measured</h2>
 <ul>
 <li><b>Bias</b> and <b>error</b>: how far the Mastery Score is from M*, the score if every claim of
 the topics that were reached had a grade. Bias is the average difference (above 0 means the score is
 too high), error the average distance. Target T-2, for interviews of about 30 minutes (25 to 40
-questions): a bias of at most {MAX_BIAS} points either way and an error of at most {MAX_ERROR}.</li>
+questions): a bias of at most {MAX_BIAS} points either way and an error of at most {MAX_ERROR},
+for each kind of candidate by itself.{scope}</li>
 <li><b>Questions to {TARGET_ACCURACY}</b>: the median number of questions until the Accuracy Score
 first was {TARGET_ACCURACY}, or a dash if it never was in most interviews. <b>Reached
 {TARGET_ACCURACY}</b> is the share of interviews in which it was.</li>
@@ -83,20 +90,22 @@ first was {TARGET_ACCURACY}, or a dash if it never was in most interviews. <b>Re
 is close to its score if all its claims were asked. Topics are put in bands by that chance. Of the
 topics given about 70%, about 70% should turn out close. Target T-3: within {MAX_BAND_GAP} points in
 every band. A band with fewer than {MIN_BAND_TOPICS} topics is not judged, because luck alone could
-make it miss; more <code>--runs</code> fill it. Topics that were certain (100%) are left out.</li>
+make it miss; more <code>--runs</code> fill it. The result is open as long as such a band is left
+and no other one misses. Topics that were certain, because no open claim could move them, are left
+out.</li>
 </ul>
 </section>
 """
 
 
-def _policy_section(policy: str, groups: Sequence[Metrics]) -> str:
+def _policy_section(policy: str, groups: Sequence[Metrics], judge_t2: bool) -> str:
     plots = "".join(
         f"<figure><figcaption>{group.profile}</figcaption>{_reliability_plot(group)}</figure>\n"
         for group in groups
     )
     return f"""<section>
 <h2>Policy: {policy}</h2>
-<div class="scroll">{_summary_table(groups)}</div>
+<div class="scroll">{_summary_table(groups, judge_t2)}</div>
 <h3>Confidence in each topic</h3>
 <p class="note">Across: the chance the app stated. Up: how often it was right. A dot is one band:
 inside the gray strip it meets the target, and a hollow one has too few topics to judge.</p>
@@ -118,28 +127,32 @@ def _cell(text: object) -> str:
     return f"<td>{text}</td>"
 
 
-def _verdict(text: str, meets_target: bool) -> str:
+def _verdict(text: str, meets_target: bool | None) -> str:
+    if meets_target is None:
+        return _cell(f"{text}, open")
     return _cell(f"{text} ✓") if meets_target else f'<td class="miss">{text} ✗ misses</td>'
 
 
-def _summary_table(groups: Sequence[Metrics]) -> str:
+def _summary_table(groups: Sequence[Metrics], judge_t2: bool) -> str:
     rows = []
     for group in groups:
         judged = group.judged_bands
         good = sum(band.meets_target for band in judged)
         reached = 100 * group.reached_target / group.interviews
         median = group.questions_to_target
+        bias, error = f"{group.bias:+.2f}", f"{group.error:.2f}"
+        # All profiles together can look good while one of them misses: only describe those.
+        judged_alone = judge_t2 and group.profile != ALL_PROFILES
         rows.append(
             [
                 _cell(group.profile),
                 _cell(group.interviews),
-                _verdict(f"{group.bias:+.2f}", group.bias_meets_target),
-                _verdict(f"{group.error:.2f}", group.error_meets_target),
+                _verdict(bias, group.bias_meets_target) if judged_alone else _cell(bias),
+                _verdict(error, group.error_meets_target) if judged_alone else _cell(error),
                 _cell("–" if median is None else median),
                 _cell(f"{reached:.0f}%"),
-                _verdict(f"{good} of {len(judged)}", good == len(judged))
-                if judged
-                else _cell("too few topics"),
+                _verdict(f"{good} of {len(judged)}", group.bands_meet_target),
+                _cell(len(group.bands) - len(judged)),
                 _cell(group.certain_topics),
             ]
         )
@@ -151,6 +164,7 @@ def _summary_table(groups: Sequence[Metrics]) -> str:
         f"Questions to {TARGET_ACCURACY}",
         f"Reached {TARGET_ACCURACY}",
         "Judged bands on target (T-3)",
+        "Bands not judged",
         "Certain topics",
     )
     return _table(headings, rows)

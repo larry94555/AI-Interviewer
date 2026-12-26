@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 from html.parser import HTMLParser
@@ -7,7 +8,7 @@ import pytest
 
 from interviewer.cli import main
 from interviewer.harness_report import write_report
-from interviewer.metrics import Band, Metrics
+from interviewer.metrics import ALL_PROFILES, Band, Metrics
 from interviewer.policy import POLICIES
 from interviewer.simulate import PROFILES
 
@@ -17,9 +18,13 @@ FEW = Band(topics=5, stated=15, observed=100)
 
 
 def _group(
-    bands: tuple[Band, ...], bias: float = 1, error: float = 2, median: int | None = 21
+    bands: tuple[Band, ...],
+    bias: float = 1,
+    error: float = 2,
+    median: int | None = 21,
+    profile: str = "random",
 ) -> Metrics:
-    return Metrics("adaptive", "random", 40, bias, error, 30, median, bands, 7)
+    return Metrics("adaptive", profile, 40, bias, error, 30, median, bands, 7)
 
 
 class _Tables(HTMLParser):
@@ -49,18 +54,18 @@ class _Tables(HTMLParser):
             self.cells[-1] += data
 
 
-def _page(tmp_path: Path, *groups: Metrics) -> str:
+def _page(tmp_path: Path, *groups: Metrics, questions: int = 30) -> str:
     file = tmp_path / "report.html"
-    write_report(file, groups, runs=500, questions=30, seed=1)
+    write_report(file, groups, runs=500, questions=questions, seed=1, results_sha256="abc")
     return file.read_text("utf-8")
 
 
 def test_the_report_shows_each_value_against_its_target(tmp_path: Path) -> None:
     page = _page(tmp_path, _group((FEW, BAD, GOOD), bias=-6, error=7.5))
     cells = _Tables(page).cells
-    summary = ["random", "40", "-6.00 ✗ misses", "7.50 ✓", "21", "75%", "1 of 2 ✗ misses", "7"]
-    assert cells[:8] == summary
-    assert cells[8:] == [
+    summary = ["random", "40", "-6.00 ✗ misses", "7.50 ✓", "21", "75%", "1 of 2 ✗ misses", "1", "7"]
+    assert cells[:9] == summary
+    assert cells[9:] == [
         *("random", "15.0%", "100.0%", "5", "too few topics"),
         *("random", "45.0%", "80.0%", "200", "+35.0 ✗ misses"),
         *("random", "75.0%", "70.0%", "200", "-5.0 ✓"),
@@ -70,7 +75,23 @@ def test_the_report_shows_each_value_against_its_target(tmp_path: Path) -> None:
 def test_the_report_does_not_judge_what_it_cannot(tmp_path: Path) -> None:
     cells = _Tables(_page(tmp_path, _group((FEW,), median=None))).cells
     assert cells[4] == "–"
-    assert cells[6] == "too few topics"
+    assert cells[6:8] == ["0 of 0, open", "1"]
+
+
+@pytest.mark.parametrize(
+    ("questions", "judged"), [(24, False), (25, True), (40, True), (41, False)]
+)
+def test_only_interviews_of_about_30_minutes_are_judged_against_t2(
+    tmp_path: Path, questions: int, judged: bool
+) -> None:
+    page = _page(tmp_path, _group((GOOD,)), questions=questions)
+    assert _Tables(page).cells[2:4] == (["+1.00 ✓", "2.00 ✓"] if judged else ["+1.00", "2.00"])
+    assert ("Not evaluated here" in page) != judged
+
+
+def test_all_profiles_together_are_not_judged_against_t2(tmp_path: Path) -> None:
+    cells = _Tables(_page(tmp_path, _group((GOOD,), profile=ALL_PROFILES))).cells
+    assert cells[2:4] == ["+1.00", "2.00"]
 
 
 def test_a_plot_has_a_dot_for_each_band_at_its_place(tmp_path: Path) -> None:
@@ -92,6 +113,8 @@ def test_run_writes_a_report_that_needs_no_other_file(
     assert all(f"Policy: {policy}" in page for policy in POLICIES)
     assert not re.search(r"https?:|<script|<link|src=", page)
     _Tables(page)
+    results = file.with_name("results.jsonl").read_bytes()
+    assert hashlib.sha256(results).hexdigest() in page
     log = isolated_home / "ai-interviewer-data" / "logs" / "interviewer.log"
     last = json.loads(log.read_text("utf-8").splitlines()[-1])
     assert (last["event"], last["groups"]) == ("harness.report.written", 16)
@@ -114,4 +137,5 @@ def test_a_report_that_cannot_be_written_is_reported(
     file = isolated_home / "ai-interviewer-data" / "harness" / "report.html"
     file.mkdir(parents=True)
     assert main(["harness", "run", "--runs", "1", "--questions", "1"]) == 1
-    assert f"cannot write the report to {file}" in capsys.readouterr().err
+    assert f"cannot write {file}" in capsys.readouterr().err
+    assert list(file.parent.iterdir()) == [file]  # and no results without their report
