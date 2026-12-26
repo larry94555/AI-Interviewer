@@ -119,6 +119,41 @@ def test_100_is_reported_only_when_every_topic_is_certain() -> None:
     assert result.reported() == 99.99
 
 
+def _with_prior(
+    monkeypatch: pytest.MonkeyPatch, prior: GradePrior, pool_size: int, *grades: Grade
+) -> Accuracy:
+    monkeypatch.setitem(PRIORS, "test", {1: prior})
+    given = {f"A-c{n}": grade for n, grade in enumerate(grades, start=1)}
+    scores = topic_scores(_tree(_topic("A", pool_size)), given)
+    return accuracy(scores, ScoringSnapshot(priors="test"))
+
+
+def test_0_is_reported_only_for_a_true_0(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = _with_prior(monkeypatch, GradePrior(not_met=20), 15, M)
+    assert result.score == pytest.approx(0.0000156468, rel=1e-5)
+    assert (result.reported(), result.reported(4), result.topics[0].reported()) == (
+        0.01,
+        1e-4,
+        0.01,
+    )
+    # With a limit this small, no score of the whole pool is near enough to a sample of a third.
+    none = _one_topic(5, M, N, N, delta=1)
+    assert (none.score, none.reported(), none.topics[0].reported()) == (0, 0, 0)
+
+
+def test_a_chance_stored_as_1_is_not_certainty(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = _with_prior(monkeypatch, GradePrior(1e-18, 1e-18, 1), 5, M, M, M, M)
+    assert result.topics[0].chance == 1
+    assert (result.reported(), result.topics[0].reported()) == (99.99, 99.99)
+
+
+def test_certainty_is_exactly_100_at_any_weight() -> None:
+    """Without care for the order of the calculation, some of these give 99.99999999999999."""
+    for tenths in range(1, 100):
+        tree = _tree(_topic("A", 5, importance=tenths / 10), _topic("B", 5, importance=7))
+        assert accuracy(topic_scores(tree, {f"A-c{n}": M for n in range(1, 6)})).score == 100
+
+
 def test_the_snapshot_is_kept_and_its_priors_are_used(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(PRIORS, "test", {1: GradePrior(met=5)})
     snapshot = ScoringSnapshot(priors="test")

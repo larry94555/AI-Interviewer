@@ -23,7 +23,6 @@ from interviewer.score import (
     GradesError,
     load_grades,
     reported_mastery,
-    reported_points,
     reported_reach,
     topic_scores,
 )
@@ -188,7 +187,7 @@ def _show_score(tree_file: Path, grades_file: Path) -> None:
     except TreeError as error:
         log_event(logging.ERROR, "tree.shape_error", file=tree_file, problems=1)
         raise TreeError(f"{tree_file}: {error}") from error
-    chances = iter([topic.chance for topic in result.topics])  # of the reached topics, in order
+    reached_topics = iter(result.topics)  # in the same order as the scores
     total = reported_mastery(scores, decimals=4)
     print("  Points   Score    Earned         Asked  Accuracy  Topic")
     for score in scores:
@@ -196,8 +195,7 @@ def _show_score(tree_file: Path, grades_file: Path) -> None:
         asked, sure = "not reached", "-"
         if score.reached:
             asked = f"{score.asked} of {len(weight.topic.claims)}"
-            chance = next(chances)
-            sure = f"{reported_points(100 * chance, chance == 1):.2f}"
+            sure = f"{next(reached_topics).reported():.2f}"
         indent = "  " * weight.level
         print(
             f"{weight.points:8.4f}{100 * score.score:8.2f}{score.earned:10.4f}{asked:>14}{sure:>10}"

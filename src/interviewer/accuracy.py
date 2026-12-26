@@ -40,6 +40,13 @@ class TopicAccuracy:
     score: TopicScore
     # P_t: the chance that the whole pool scores within delta points of the claims asked.
     chance: float
+    # Whether no grades of the open claims could move it further. The chance alone can't tell:
+    # one just below 1 can be stored as 1.
+    certain: bool
+
+    def reported(self, decimals: int = 2) -> float:
+        """The chance in percent, as it is shown."""
+        return _reported(100 * self.chance, self.certain, decimals)
 
 
 @dataclass(frozen=True)
@@ -53,12 +60,18 @@ class Accuracy:
         total = math.fsum(topic.score.weight.points for topic in self.topics)
         if total == 0:
             return 0
-        return 100 * math.fsum(t.score.weight.points * t.chance for t in self.topics) / total
+        earned = math.fsum(topic.score.weight.points * topic.chance for topic in self.topics)
+        return 100 * (earned / total)  # in this order, full certainty is exactly 100
 
     def reported(self, decimals: int = 2) -> float:
-        """As it is shown. Only when every P_t is 1 is it 100."""
-        certain = all(topic.chance == 1 for topic in self.topics)
-        return reported_points(self.score, certain, decimals)
+        """As it is shown."""
+        return _reported(self.score, all(topic.certain for topic in self.topics), decimals)
+
+
+def _reported(percent: float, certain: bool, decimals: int) -> float:
+    """Rounded, but 100 is only for certainty and 0 only for a true 0 (ACC-1)."""
+    rounded = reported_points(percent, certain, decimals)
+    return 10**-decimals if rounded == 0 and percent > 0 else rounded
 
 
 DEFAULT_SNAPSHOT = ScoringSnapshot()
@@ -72,20 +85,23 @@ def accuracy(
     A topic with too many claims to estimate raises ``TreeError``.
     """
     estimates = estimate_topics(scores, PRIORS[snapshot.priors])
-    topics = tuple(TopicAccuracy(e.score, _chance_within(e, snapshot.delta)) for e in estimates)
+    topics = tuple(_topic_accuracy(e, snapshot.delta) for e in estimates)
     return Accuracy(snapshot, topics)
 
 
-def _chance_within(estimate: TopicEstimate, delta: float) -> float:
+def _topic_accuracy(estimate: TopicEstimate, delta: float) -> TopicAccuracy:
     """Compares whole numbers, so that a pool score exactly delta points away always counts."""
     _, partially_met, met = estimate.score.counts
     earned = partially_met + 2 * met  # in half points, like the places of pool_chances
     asked = estimate.score.asked
     pool_size = len(estimate.score.weight.topic.claims)
-    within = [
-        chance
-        for half_points, chance in enumerate(estimate.pool_chances)
-        if 100 * abs(half_points * asked - earned * pool_size) <= delta * 2 * asked * pool_size
-    ]
-    # Divided, so that it is exactly 1 when no other score is possible.
-    return math.fsum(within) / math.fsum(estimate.pool_chances)
+
+    def within(half_points: int) -> bool:
+        gap = abs(half_points * asked - earned * pool_size)
+        return 100 * gap <= delta * 2 * asked * pool_size
+
+    # Every score from all open claims Not met to all of them Met is possible: priors are above 0.
+    if within(earned) and within(earned + 2 * (pool_size - asked)):
+        return TopicAccuracy(estimate.score, 1, certain=True)
+    chance = math.fsum(c for h, c in enumerate(estimate.pool_chances) if within(h))
+    return TopicAccuracy(estimate.score, min(chance, 1), certain=False)
