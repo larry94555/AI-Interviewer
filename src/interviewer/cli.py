@@ -17,6 +17,7 @@ from interviewer.accuracy import accuracy
 from interviewer.agent_sdk import AgentSdkClient
 from interviewer.capacity import ContentError, capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, load_config
+from interviewer.harness import MAX_RUNS, HarnessError, save_batches, split_of
 from interviewer.logs import log_event, setup_logging
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
@@ -112,6 +113,23 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument(
         "--seed", type=int, default=1, help="another number gives another tree and interview"
     )
+    run = harness_commands.add_parser(
+        "run", help="run many simulated interviews and save what each one scored"
+    )
+    run.add_argument("--policy", choices=POLICIES, help="only this one (default: all)")
+    run.add_argument("--profile", choices=PROFILES, help="only this one (default: all)")
+    run.add_argument(
+        "--runs",
+        type=_runs,
+        default=500,
+        help="how many interviews for each policy and profile (default: 500)",
+    )
+    run.add_argument(
+        "--questions", type=_count, default=30, help="the length of each interview (default: 30)"
+    )
+    run.add_argument(
+        "--seed", type=int, default=1, help="another number gives other trees and candidates"
+    )
     return parser
 
 
@@ -125,6 +143,13 @@ def _count(text: str) -> int:
     if not text.isdecimal() or int(text) == 0:
         raise argparse.ArgumentTypeError(f"must be a whole number above 0, not {text!r}")
     return int(text)
+
+
+def _runs(text: str) -> int:
+    runs = _count(text)
+    if runs > MAX_RUNS:
+        raise argparse.ArgumentTypeError(f"must be at most {MAX_RUNS}, not {text}")
+    return runs
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -156,6 +181,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "harness":
             if args.harness_command == "replay":
                 _show_replay(args.policy, args.profile, args.questions, args.seed)
+            elif args.harness_command == "run":
+                policies = [args.policy] if args.policy else list(POLICIES)
+                profiles = [args.profile] if args.profile else list(PROFILES)
+                file = config.settings.harness_file
+                _run_harness(file, policies, profiles, args.runs, args.questions, args.seed)
             else:
                 _show_simulation(args.profile, args.runs, args.seed)
         elif args.config_command == "models":
@@ -165,7 +195,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as error:
         print(f"interviewer: configuration error: {error}", file=sys.stderr)
         return 2
-    except (CapReached, ContentError, GradesError, ModelError, TreeError) as error:
+    except (CapReached, ContentError, GradesError, HarnessError, ModelError, TreeError) as error:
         print(f"interviewer: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
@@ -321,6 +351,38 @@ def _show_replay(policy: str, profile: str, questions: int, seed: int) -> None:
         print(f"{number:4}  {move.claim_id:<11}{grade:<15}{move.reason}")
         run.answer(grade)
     print(f"Asked: {number} of {questions} questions")
+
+
+def _run_harness(
+    file: Path,
+    policies: Sequence[str],
+    profiles: Sequence[str],
+    runs: int,
+    questions: int,
+    seed: int,
+) -> None:
+    held_out = sum(split_of(run) == "held_out" for run in range(1, runs + 1))
+    print(f"Interviews for each policy and profile: {runs}, of up to {questions} questions")
+    print(f"Training: {runs - held_out}, held out: {held_out}")
+    print("Averages over all of them:")
+    print(
+        "Policy        Profile               Asked  Mastery      M*  M_true  Accuracy", flush=True
+    )
+    for results in save_batches(file, policies, profiles, runs, questions, seed):
+        columns = zip(
+            *(
+                (r.asked, r.mastery, r.sampling_reference, r.true_mastery, r.accuracy)
+                for r in results
+            ),
+            strict=True,
+        )
+        asked, mastery, reference, true, accurate = (math.fsum(c) / runs for c in columns)
+        print(
+            f"{results[0].policy:<14}{results[0].profile:<21}{asked:6.1f}{mastery:9.2f}"
+            f"{reference:8.2f}{true:8.2f}{accurate:10.2f}",
+            flush=True,  # a batch takes seconds: show each one as it is done
+        )
+    print(f"Results: {file}")
 
 
 def _start() -> tuple[LoadedConfig, ModelConfig]:

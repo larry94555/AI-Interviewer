@@ -31,6 +31,10 @@ class Settings:
     def calls_file(self) -> Path:
         return self.data_dir / "model_calls.db"
 
+    @property
+    def harness_file(self) -> Path:
+        return self.data_dir / "harness" / "results.jsonl"
+
 
 @dataclass(frozen=True)
 class LoadedConfig:
