@@ -1,0 +1,39 @@
+{
+  "levels": {
+    "1": {
+      "not_met": 0.6514,
+      "partially_met": 0.4511,
+      "met": 0.6238
+    },
+    "2": {
+      "not_met": 0.7054,
+      "partially_met": 0.3058,
+      "met": 0.4314
+    },
+    "3": {
+      "not_met": 0.5118,
+      "partially_met": 0.4527,
+      "met": 1.2977
+    }
+  },
+  "topics": {
+    "1": 18458,
+    "2": 14156,
+    "3": 7288
+  },
+  "interviews": 4900,
+  "policies": [
+    "adaptive",
+    "goal_default"
+  ],
+  "profiles": [
+    "core_only",
+    "details_without_core",
+    "evasive",
+    "misconception_prone",
+    "one_branch_deep",
+    "random",
+    "uniform_partial"
+  ],
+  "results_sha256": "ef229efe7196494a4ae68f0667d205988f0c3a0c79a848d78a4aeaba2e4dff8f"
+}

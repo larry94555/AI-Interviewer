@@ -7,6 +7,7 @@ import pytest
 from fake_model import FakeModelClient
 
 from interviewer import __version__
+from interviewer.accuracy import LATEST_PRIORS
 from interviewer.cli import main
 from interviewer.config import load_config
 from interviewer.model_config import load_model_config
@@ -55,9 +56,12 @@ def test_config_show_prints_settings_and_logs_the_start(
     assert "console_log_level = INFO  (INTERVIEWER_CONSOLE_LOG_LEVEL)" in output.out
     assert f"INFO app.start version={__version__}" in output.err
 
-    start, loaded, models = [json.loads(line) for line in log_file.read_text("utf-8").splitlines()]
+    start, loaded, priors, models = [
+        json.loads(line) for line in log_file.read_text("utf-8").splitlines()
+    ]
     assert (start["event"], start["version"]) == ("app.start", __version__)
     assert (loaded["event"], loaded["file_log_level"]) == ("config.loaded", "INFO")
+    assert (priors["event"], priors["latest"]) == ("priors.loaded", LATEST_PRIORS)
     assert (models["event"], models["models"]["grader"]) == (
         "model.config.loaded",
         "claude-sonnet-5-6",

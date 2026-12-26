@@ -14,7 +14,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from interviewer import __version__
-from interviewer.accuracy import accuracy
+from interviewer.accuracy import LATEST_PRIORS, PRIORS, ScoringSnapshot, accuracy
 from interviewer.agent_sdk import AgentSdkClient
 from interviewer.capacity import ContentError, capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, load_config
@@ -25,6 +25,7 @@ from interviewer.metrics import GroupedMetrics
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.policy import POLICIES, PolicyRun
+from interviewer.priors import MIN_TOPICS, PriorsError, fit_results, save_fit, shown
 from interviewer.score import (
     Grade,
     GradesError,
@@ -134,6 +135,16 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--seed", type=int, default=1, help="another number gives other trees and candidates"
     )
+    for command in (replay, run):
+        command.add_argument(
+            "--priors",
+            choices=PRIORS,
+            default=LATEST_PRIORS,
+            help="the version of the Accuracy Score's priors (default: the latest)",
+        )
+    harness_commands.add_parser(
+        "fit", help="fit new priors for the Accuracy Score on the training runs of the last run"
+    )
     return parser
 
 
@@ -184,12 +195,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             _show_score(args.tree, args.grades)
         elif args.command == "harness":
             if args.harness_command == "replay":
-                _show_replay(args.policy, args.profile, args.questions, args.seed)
+                snapshot = ScoringSnapshot(priors=args.priors)
+                _show_replay(args.policy, args.profile, args.questions, args.seed, snapshot)
+            elif args.harness_command == "fit":
+                _fit_priors(config.settings.harness_file, config.settings.harness_priors_file)
             elif args.harness_command == "run":
                 policies = [args.policy] if args.policy else list(POLICIES)
                 profiles = [args.profile] if args.profile else list(PROFILES)
                 files = (config.settings.harness_file, config.settings.harness_report_file)
-                _run_harness(*files, policies, profiles, args.runs, args.questions, args.seed)
+                snapshot = ScoringSnapshot(priors=args.priors)
+                size = (args.runs, args.questions, args.seed)
+                _run_harness(*files, policies, profiles, *size, snapshot)
             else:
                 _show_simulation(args.profile, args.runs, args.seed)
         elif args.config_command == "models":
@@ -199,7 +215,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as error:
         print(f"interviewer: configuration error: {error}", file=sys.stderr)
         return 2
-    except (CapReached, ContentError, GradesError, HarnessError, ModelError, TreeError) as error:
+    except (
+        CapReached,
+        ContentError,
+        GradesError,
+        HarnessError,
+        ModelError,
+        PriorsError,
+        TreeError,
+    ) as error:
         print(f"interviewer: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
@@ -340,10 +364,12 @@ def _show_simulation(profile: str, runs: int, seed: int) -> None:
     )
 
 
-def _show_replay(policy: str, profile: str, questions: int, seed: int) -> None:
+def _show_replay(
+    policy: str, profile: str, questions: int, seed: int, snapshot: ScoringSnapshot
+) -> None:
     tree = synthetic_tree(seed)
     (candidate,) = simulate(tree, profile, 1, seed)
-    run = PolicyRun(POLICIES[policy], tree, seed, questions)
+    run = PolicyRun(POLICIES[policy], tree, seed, questions, snapshot)
     print(f"Policy: {policy}")
     print(f"Profile: {profile}, {PROFILES[profile].about}")
     print("  No  Claim      Grade          Why this question")
@@ -365,10 +391,12 @@ def _run_harness(
     runs: int,
     questions: int,
     seed: int,
+    snapshot: ScoringSnapshot,
 ) -> None:
     held_out = sum(split_of(run) == "held_out" for run in range(1, runs + 1))
     print(f"Interviews for each policy and profile: {runs}, of up to {questions} questions")
     print(f"Training: {runs - held_out}, held out: {held_out}")
+    print(f"Priors: {snapshot.priors}")
     print("Averages over all of them:")
     print(
         "Policy        Profile               Asked  Mastery      M*  M_true  Accuracy", flush=True
@@ -376,7 +404,8 @@ def _run_harness(
     metrics = GroupedMetrics()
     with publishing(file, report_file) as (new_results, new_report):
         with new_results.open("w", encoding="utf-8", newline="\n") as lines:
-            for results in save_batches(lines, policies, profiles, runs, questions, seed):
+            batches = save_batches(lines, policies, profiles, runs, questions, seed, snapshot)
+            for results in batches:
                 metrics.add(results)
                 columns = zip(
                     *(
@@ -394,10 +423,35 @@ def _run_harness(
         with new_results.open("rb") as written:
             digest = hashlib.file_digest(written, "sha256").hexdigest()
         groups = metrics.groups()
-        write_report(new_report, groups, runs, questions, seed, digest)
+        write_report(new_report, groups, runs, questions, seed, snapshot.priors, digest)
     log_event(logging.INFO, "harness.report.written", file=report_file, groups=len(groups))
     print(f"Results: {file}")
     print(f"Report: {report_file}")
+
+
+def _fit_priors(results_file: Path, priors_file: Path) -> None:
+    start = time.perf_counter()
+    fit = fit_results(results_file)
+    save_fit(fit, priors_file)
+    seconds = round(time.perf_counter() - start, 3)
+    log_event(
+        logging.INFO,
+        "priors.fit.end",
+        file=priors_file,
+        interviews=fit.interviews,
+        levels=len(fit.levels),
+        seconds=seconds,
+    )
+    print(f"Fitted on {fit.interviews} training interviews")
+    print(f"Policies: {', '.join(fit.policies)}")
+    print(f"Profiles: {', '.join(fit.profiles)}")
+    print("Level   Topics  Prior: Not met / Partially met / Met")
+    for level, topics in fit.topics.items():
+        prior = fit.levels.get(level)
+        text = f"uniform, fewer than {MIN_TOPICS} topics" if prior is None else shown(prior)
+        print(f"{level:5}{topics:9}  {text}")
+    print(f"Saved: {priors_file}")
+    print(f"The app still uses priors {LATEST_PRIORS}")
 
 
 def _start() -> tuple[LoadedConfig, ModelConfig]:
@@ -408,6 +462,7 @@ def _start() -> tuple[LoadedConfig, ModelConfig]:
     log_event(
         logging.INFO, "config.loaded", config_file=config.config_file, **asdict(config.settings)
     )
+    log_event(logging.INFO, "priors.loaded", latest=LATEST_PRIORS, versions=len(PRIORS))
     # models.toml sits beside the settings file, so INTERVIEWER_CONFIG moves both.
     folder = config.config_file.parent if config.config_file else Path.cwd()
     return config, load_model_config(folder)

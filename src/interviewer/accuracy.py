@@ -1,24 +1,24 @@
 """The Accuracy Score: how sure it is that the claims asked stand for the whole pools (ACC-1)."""
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import astuple, dataclass
 from functools import cache
 
 from interviewer.estimate import (
     UNIFORM_PRIOR,
-    GradePrior,
     TopicEstimate,
     estimate_topics,
     pool_chances,
 )
+from interviewer.priors import LevelPriors, load_versions
 from interviewer.score import TopicScore, reported_points
 
 METHOD = "dirichlet-multinomial"
 
-# Each version of the priors: the prior of each level. A level it leaves out has the uniform one.
 # A version is never changed once used, so that an old score can be worked out again.
-PRIORS: dict[str, Mapping[int, GradePrior]] = {"uniform": {}}
+PRIORS: dict[str, LevelPriors] = load_versions()
+LATEST_PRIORS = list(PRIORS)[-1]
 
 CALIBRATIONS = ("none",)
 
@@ -28,7 +28,7 @@ class ScoringSnapshot:
     """Everything besides the tree and the grades that the Accuracy Score depends on."""
 
     method: str = METHOD
-    priors: str = "uniform"
+    priors: str = LATEST_PRIORS
     calibration: str = "none"
     delta: float = 10  # points, on a topic's scale of 0 to 100
 

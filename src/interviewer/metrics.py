@@ -5,11 +5,12 @@ Only held out interviews count, so that nothing is measured on the runs it was f
 
 import math
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from statistics import fmean, median_low
 
-from interviewer.accuracy import within_delta
+from interviewer.accuracy import sample_chance, within_delta
 from interviewer.harness import RunResult
+from interviewer.priors import UNIFORM
 
 # The target for the Mastery Score against M*, in points (T-2).
 MAX_BIAS = 5
@@ -63,6 +64,9 @@ class Metrics:
     # Topics that no open claim could move, so they are right by definition: they are in no band,
     # where they would hide the mistakes of the others.
     certain_topics: int
+    # The bands of the same topics if their chances were stated with the uniform prior, to show
+    # what the fitted priors change.
+    uniform_bands: tuple[Band, ...]
 
     @property
     def bias_meets_target(self) -> bool:
@@ -82,6 +86,17 @@ class Metrics:
         if not all(band.meets_target for band in self.judged_bands):
             return False
         return True if self.bands and len(self.judged_bands) == len(self.bands) else None
+
+
+def average_gap(bands: Sequence[Band]) -> float | None:
+    """How far, in points, the chance stated for a topic is from how often its band was right.
+
+    The average over all topics, so a band counts by its size, also one that is not judged.
+    """
+    if not bands:
+        return None
+    off = math.fsum(band.topics * abs(band.observed - band.stated) for band in bands)
+    return off / sum(band.topics for band in bands)
 
 
 class GroupedMetrics:
@@ -114,23 +129,23 @@ def _metrics(policy: str, profile: str, results: Sequence[RunResult]) -> Metrics
         for result in results
     ]
     median = median_low(needed)
-    bands: dict[int, list[tuple[float, bool]]] = {}
+    chances: list[tuple[float, bool]] = []  # what was stated, and whether it was right
+    uniform_chances: list[tuple[float, bool]] = []
     certain = 0
     for result in results:
+        uniform = replace(result.snapshot, priors=UNIFORM)
         for topic in result.topics:
             if topic.certain:
                 certain += 1
                 continue
             _, partially_met, met = topic.pool_counts
+            pool_size = sum(topic.pool_counts)
             right = within_delta(
-                topic.counts,
-                partially_met + 2 * met,
-                sum(topic.pool_counts),
-                result.snapshot.delta,
+                topic.counts, partially_met + 2 * met, pool_size, result.snapshot.delta
             )
-            # 100 can be one just below it, rounded: it belongs in the top band.
-            band = min(int(topic.accuracy // BAND_WIDTH), 100 // BAND_WIDTH - 1)
-            bands.setdefault(band, []).append((topic.accuracy, right))
+            chances.append((topic.accuracy, right))
+            uniform_chance = sample_chance(topic.counts, pool_size, topic.level, uniform)
+            uniform_chances.append((100 * uniform_chance, right))
     return Metrics(
         policy=policy,
         profile=profile,
@@ -139,13 +154,23 @@ def _metrics(policy: str, profile: str, results: Sequence[RunResult]) -> Metrics
         error=fmean(map(abs, gaps)),
         reached_target=sum(map(math.isfinite, needed)),
         questions_to_target=None if math.isinf(median) else int(median),
-        bands=tuple(
-            Band(
-                topics=len(topics),
-                stated=fmean(stated for stated, _ in topics),
-                observed=100 * fmean(right for _, right in topics),
-            )
-            for _, topics in sorted(bands.items())
-        ),
+        bands=_bands(chances),
         certain_topics=certain,
+        uniform_bands=_bands(uniform_chances),
+    )
+
+
+def _bands(chances: Iterable[tuple[float, bool]]) -> tuple[Band, ...]:
+    bands: dict[int, list[tuple[float, bool]]] = {}
+    for stated, right in chances:
+        # 100 can be one just below it, rounded: it belongs in the top band.
+        band = min(int(stated // BAND_WIDTH), 100 // BAND_WIDTH - 1)
+        bands.setdefault(band, []).append((stated, right))
+    return tuple(
+        Band(
+            topics=len(topics),
+            stated=fmean(stated for stated, _ in topics),
+            observed=100 * fmean(right for _, right in topics),
+        )
+        for _, topics in sorted(bands.items())
     )

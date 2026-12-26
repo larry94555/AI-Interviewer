@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from interviewer.accuracy import accuracy
+from interviewer.accuracy import LATEST_PRIORS, ScoringSnapshot, accuracy
 from interviewer.cli import main
 from interviewer.harness import HarnessError, RunResult, publishing, run_batch, split_of
 from interviewer.policy import POLICIES, PolicyRun
@@ -35,7 +35,8 @@ def _again(result: RunResult) -> tuple[TopicTree, SimulatedCandidate, dict[str, 
     """The same interview, worked out apart from the harness, from the seed in its result."""
     tree = synthetic_tree(result.seed)
     (candidate,) = simulate(tree, result.profile, 1, result.seed)
-    run = PolicyRun(POLICIES[result.policy], tree, result.seed, result.questions)
+    policy = POLICIES[result.policy]
+    run = PolicyRun(policy, tree, result.seed, result.questions, result.snapshot)
     grades: dict[str, Grade] = {}
     for _ in range(result.questions):
         if run.move is None:
@@ -162,7 +163,7 @@ def test_run_saves_one_row_for_each_run_and_prints_the_averages(
         (policy, profile) for policy in POLICIES for profile in PROFILES
     }
     assert sum(row["split"] == "held_out" for row in rows) == 0.3 * len(rows)
-    assert rows[0]["snapshot"]["priors"] == "uniform"
+    assert rows[0]["snapshot"]["priors"] == LATEST_PRIORS
     for row in rows:
         points = sum(topic["points"] for topic in row["topics"])
         certainty = sum(topic["points"] * topic["accuracy"] for topic in row["topics"])
@@ -197,13 +198,15 @@ def test_run_logs_each_batch_and_no_single_interview(isolated_home: Path) -> Non
     assert end["seconds"] > 0
 
 
-@pytest.mark.parametrize("questions", ["8", "30"])
-def test_a_run_can_be_replayed_with_its_seed_and_questions(
-    questions: str, isolated_home: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(("questions", "priors"), [("8", "v1"), ("30", "v1"), ("30", "uniform")])
+def test_a_run_can_be_replayed_with_its_seed_questions_and_priors(
+    questions: str, priors: str, isolated_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     choice = ["--policy", "adaptive", "--profile", "evasive", "--questions", questions]
+    choice += ["--priors", priors]
     assert main(["harness", "run", *choice, "--runs", "2"]) == 0
     row = _rows(isolated_home)[1]
+    assert row["snapshot"]["priors"] == priors
     capsys.readouterr()
     assert main(["harness", "replay", *choice, "--seed", str(row["seed"])]) == 0
     lines = capsys.readouterr().out.splitlines()
@@ -320,3 +323,13 @@ def test_results_that_cannot_be_written_are_reported(
 def test_a_wrong_number_of_runs_is_refused(runs: str) -> None:
     with pytest.raises(SystemExit):
         main(["harness", "run", "--runs", runs])
+
+
+def test_the_priors_change_the_accuracy_and_the_questions_of_the_adaptive_policy() -> None:
+    uniform = ScoringSnapshot(priors="uniform")
+    for policy, same_questions in (("adaptive", False), ("goal_default", True)):
+        before = list(run_batch(policy, "core_only", 5, QUESTIONS, 1, uniform))
+        after = list(run_batch(policy, "core_only", 5, QUESTIONS, 1))
+        assert all(a.accuracy != b.accuracy for a, b in zip(before, after, strict=True))
+        counts = [[[t.counts for t in run.topics] for run in runs] for runs in (before, after)]
+        assert (counts[0] == counts[1]) == same_questions
