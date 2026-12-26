@@ -49,6 +49,7 @@ interviewer tree check topics.json
 interviewer tree weights topics.json
 interviewer score topics.json grades.json
 interviewer harness simulate --profile core_only --runs 1000
+interviewer harness replay --policy goal_default --profile one_branch_deep
 ```
 
 `ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
@@ -79,6 +80,11 @@ The `Accuracy` column shows how sure it is that the claims asked stand for the w
 `score` does not call Claude. For now you write the grades by hand; later they come from the interview.
 
 `harness simulate` makes up candidates whose true knowledge is known, to test the scores before any real interview. It does not call Claude. Each run is one candidate on the same made up topic tree: the kind of candidate decides what they truly know of every claim, and a simulated grader then grades every claim, with mistakes. The kinds are `core_only`, `one_branch_deep`, `details_without_core`, `uniform_partial`, `misconception_prone`, `evasive` and `random`. It prints the true mastery (the Mastery Score of what they truly know) and two scores from the simulated grader: if every claim were answered, and if every claim were asked. The two differ only for `evasive`, who does not answer everything. The simulated grader is wrong 1 time in 10, which is an assumption, not a measurement. `--seed 2` gives another tree and other candidates; the same seed always gives the same ones.
+
+`harness replay` interviews one made up candidate and prints each question: the claim it is about, the simulated grade and why the policy asked it. It does not call Claude. `--questions` sets the length of the interview (30 by default), and the same seed always gives the same interview. The policies are:
+
+- `goal_default`, the strategy in [planning/Goal.md](planning/Goal.md): take the main topics in random order, go down a level after each good answer, and when the answers are no longer good, or there is no level below, ask one question on each of the other subtopics there.
+- `breadth_floor`: one question on each main topic, using at most a quarter of the questions. This is only the first part of the policy the interview will use; the rest is not built yet.
 
 ## Settings
 

@@ -20,6 +20,7 @@ from interviewer.config import ConfigError, LoadedConfig, load_config
 from interviewer.logs import log_event, setup_logging
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
+from interviewer.policy import POLICIES, PolicyRun
 from interviewer.score import (
     Grade,
     GradesError,
@@ -93,10 +94,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--profile", required=True, choices=PROFILES, help="the kind of candidate"
     )
     simulation.add_argument(
-        "--runs", type=_runs, default=1000, help="how many candidates (default: 1000)"
+        "--runs", type=_count, default=1000, help="how many candidates (default: 1000)"
     )
     simulation.add_argument(
         "--seed", type=int, default=1, help="another number gives another tree and candidates"
+    )
+    replay = harness_commands.add_parser(
+        "replay", help="interview one made up candidate and print each question and why it is next"
+    )
+    replay.add_argument(
+        "--policy", required=True, choices=POLICIES, help="what picks the questions"
+    )
+    replay.add_argument("--profile", required=True, choices=PROFILES, help="the kind of candidate")
+    replay.add_argument(
+        "--questions", type=_count, default=30, help="the length of the interview (default: 30)"
+    )
+    replay.add_argument(
+        "--seed", type=int, default=1, help="another number gives another tree and interview"
     )
     return parser
 
@@ -107,7 +121,7 @@ def _prompt(text: str) -> str:
     return text
 
 
-def _runs(text: str) -> int:
+def _count(text: str) -> int:
     if not text.isdecimal() or int(text) == 0:
         raise argparse.ArgumentTypeError(f"must be a whole number above 0, not {text!r}")
     return int(text)
@@ -140,7 +154,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "score":
             _show_score(args.tree, args.grades)
         elif args.command == "harness":
-            _show_simulation(args.profile, args.runs, args.seed)
+            if args.harness_command == "replay":
+                _show_replay(args.policy, args.profile, args.questions, args.seed)
+            else:
+                _show_simulation(args.profile, args.runs, args.seed)
         elif args.config_command == "models":
             _show_models(models, calls_today(config.settings.calls_file))
         else:
@@ -287,6 +304,23 @@ def _show_simulation(profile: str, runs: int, seed: int) -> None:
         true_mastery=round(math.fsum(true) / runs, 4),
         seconds=round(time.perf_counter() - start, 3),
     )
+
+
+def _show_replay(policy: str, profile: str, questions: int, seed: int) -> None:
+    tree = synthetic_tree(seed)
+    (candidate,) = simulate(tree, profile, 1, seed)
+    run = PolicyRun(POLICIES[policy], tree, seed, questions)
+    print(f"Policy: {policy}")
+    print(f"Profile: {profile}, {PROFILES[profile].about}")
+    print("  No  Claim      Grade          Why this question")
+    number = 0
+    while run.move is not None and number < questions:
+        number += 1
+        move = run.move
+        grade = candidate.ask(move.claim_id)[move.claim_id]
+        print(f"{number:4}  {move.claim_id:<11}{grade:<15}{move.reason}")
+        run.answer(grade)
+    print(f"Asked: {number} of {questions} questions")
 
 
 def _start() -> tuple[LoadedConfig, ModelConfig]:
