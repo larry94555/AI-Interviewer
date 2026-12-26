@@ -1,5 +1,8 @@
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import pytest
@@ -224,7 +227,7 @@ def test_an_unfinished_run_keeps_the_earlier_results(
     assert main(["harness", "run", "--runs", "2", "--questions", "1"]) == 130
     assert _results_file(isolated_home).read_bytes() == before
     left = {file.name for file in _results_file(isolated_home).parent.iterdir()}
-    assert left == {"results.jsonl", "report.html"}
+    assert left == {"results.jsonl", "report.html", "publishing.lock"}
 
 
 def test_overlapping_runs_publish_complete_pairs(tmp_path: Path) -> None:
@@ -238,7 +241,48 @@ def test_overlapping_runs_publish_complete_pairs(tmp_path: Path) -> None:
     assert [file.read_text() for file in files] == ["first", "first"]
     second.__exit__(None, None, None)
     assert [file.read_text() for file in files] == ["second", "second"]
-    assert set(tmp_path.iterdir()) == set(files)
+    assert set(tmp_path.iterdir()) == {*files, tmp_path / "publishing.lock"}
+
+
+def _publish(files: tuple[Path, Path], text: str) -> None:
+    with publishing(*files) as new_files:
+        for file in new_files:
+            file.write_text(text)
+
+
+def test_a_run_cannot_publish_between_the_two_files_of_another(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = (tmp_path / "results.jsonl", tmp_path / "report.html")
+    second = Thread(target=_publish, args=(files, "second"))
+    replace = Path.replace
+
+    def let_the_second_in(self: Path, target: Path) -> Path:
+        moved = replace(self, target)
+        if target == files[0] and target.read_text() == "first":
+            second.start()
+            second.join(0.5)  # without a lock, it is done long before this
+            assert second.is_alive()
+            assert target.read_text() == "first"
+        return moved
+
+    monkeypatch.setattr(Path, "replace", let_the_second_in)
+    _publish(files, "first")
+    second.join(10)
+    assert [file.read_text() for file in files] == ["second", "second"]
+
+
+def test_a_run_that_cannot_get_the_lock_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = (tmp_path / "results.jsonl", tmp_path / "report.html")
+    _publish(files, "earlier")
+    monkeypatch.setattr("interviewer.harness.LOCK_SECONDS", 0)
+    with closing(sqlite3.connect(tmp_path / "publishing.lock", isolation_level=None)) as other:
+        other.execute("BEGIN EXCLUSIVE")
+        with pytest.raises(HarnessError, match="cannot lock .*publishing.lock"):
+            _publish(files, "new")
+    assert [file.read_text() for file in files] == ["earlier", "earlier"]
 
 
 def test_a_report_that_cannot_be_published_leaves_no_earlier_one(
@@ -260,7 +304,7 @@ def test_a_report_that_cannot_be_published_leaves_no_earlier_one(
             for file in files:
                 file.write_text("new")
     assert results_file.read_text() == "new"
-    assert list(tmp_path.iterdir()) == [results_file]
+    assert set(tmp_path.iterdir()) == {results_file, tmp_path / "publishing.lock"}
 
 
 def test_results_that_cannot_be_written_are_reported(

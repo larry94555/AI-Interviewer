@@ -138,4 +138,4 @@ def test_a_report_that_cannot_be_written_is_reported(
     file.mkdir(parents=True)
     assert main(["harness", "run", "--runs", "1", "--questions", "1"]) == 1
     assert f"cannot write {file}" in capsys.readouterr().err
-    assert list(file.parent.iterdir()) == [file]  # and no results without their report
+    assert not file.with_name("results.jsonl").exists()  # no results without their report

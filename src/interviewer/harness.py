@@ -5,10 +5,11 @@ No Claude calls. The results are what the scores are checked against and fitted 
 
 import json
 import logging
+import sqlite3
 import tempfile
 import time
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from functools import cache
 from itertools import count
@@ -36,6 +37,9 @@ MAX_RUNS = 1_000_000
 
 # The most topics in a tree: the size that the target for the Mastery Score's error is about (T-2).
 MAX_TOPICS = 60
+
+# How long to wait for another run that is publishing its files. That takes it far less.
+LOCK_SECONDS = 10.0
 
 Split = Literal["training", "held_out"]
 
@@ -234,9 +238,25 @@ def publishing(results_file: Path, report_file: Path) -> Iterator[tuple[Path, Pa
             results = Path(unfinished, results_file.name)
             report = Path(unfinished, report_file.name)
             yield results, report
-            report_file.unlink(missing_ok=True)
-            results.replace(results_file)
-            report.replace(report_file)
+            with _one_at_a_time(folder / "publishing.lock"):
+                report_file.unlink(missing_ok=True)
+                results.replace(results_file)
+                report.replace(report_file)
     except OSError as error:
         where = error.filename2 or error.filename or folder
         raise HarnessError(f"cannot write {where}: {error.strerror}") from error
+
+
+@contextmanager
+def _one_at_a_time(lock_file: Path) -> Iterator[None]:
+    """Wait until no other process is in here, so that the files of two runs cannot mix.
+
+    The lock is that of an empty SQLite database, which works the same on Windows and Linux. The
+    system lets go of it when a process ends, however it ends, so the file itself can stay.
+    """
+    try:
+        with closing(sqlite3.connect(lock_file, LOCK_SECONDS, isolation_level=None)) as lock:
+            lock.execute("BEGIN EXCLUSIVE")
+            yield
+    except sqlite3.Error as error:
+        raise HarnessError(f"cannot lock {lock_file}: {error}") from error
