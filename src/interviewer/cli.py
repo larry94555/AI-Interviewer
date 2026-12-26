@@ -18,7 +18,13 @@ from interviewer.config import ConfigError, LoadedConfig, load_config
 from interviewer.logs import log_event, setup_logging
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
-from interviewer.score import GradesError, load_grades, reported_mastery, topic_scores
+from interviewer.score import (
+    GradesError,
+    load_grades,
+    reported_mastery,
+    reported_reach,
+    topic_scores,
+)
 from interviewer.spike import session_spike
 from interviewer.tree import (
     TopicTree,
@@ -174,17 +180,28 @@ def _show_score(tree_file: Path, grades_file: Path) -> None:
     tree, _ = _load_weighted_tree(tree_file)
     scores = topic_scores(tree, load_grades(grades_file, tree))
     total = reported_mastery(scores, decimals=4)
-    print("  Points   Score    Earned  Topic")
+    print("  Points   Score    Earned         Asked  Topic")
     for score in scores:
         weight = score.weight
+        asked = f"{score.asked} of {len(weight.topic.claims)}" if score.reached else "not reached"
         indent = "  " * weight.level
         print(
-            f"{weight.points:8.4f}{100 * score.score:8.2f}{score.earned:10.4f}"
+            f"{weight.points:8.4f}{100 * score.score:8.2f}{score.earned:10.4f}{asked:>14}"
             f"{indent}{weight.topic.id} {weight.topic.title}"
         )
-    print(f"{math.fsum(score.weight.points for score in scores):8.4f}{total:18.4f}  Total")
+    print(f"{math.fsum(score.weight.points for score in scores):8.4f}{total:18.4f}{'':14}  Total")
     print(f"Mastery Score: {reported_mastery(scores):.2f}")
-    log_event(logging.INFO, "score.end", topics=len(scores), mastery=total)
+    reached = sum(score.reached for score in scores)
+    points = reported_reach(scores)
+    print(f"Weight reached: {points:.2f} of 100 points ({reached} of {len(scores)} topics)")
+    log_event(
+        logging.INFO,
+        "score.end",
+        topics=len(scores),
+        reached=reached,
+        weight_reached=points,
+        mastery=total,
+    )
 
 
 def _start() -> tuple[LoadedConfig, ModelConfig]:

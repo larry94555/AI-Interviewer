@@ -39,6 +39,15 @@ class TopicScore:
     counts: tuple[int, int, int]  # its claims graded Not met, Partially met and Met
 
     @property
+    def asked(self) -> int:
+        """The claims that make up the score. Not answered ones are left out (SCORE-4)."""
+        return sum(self.counts)
+
+    @property
+    def reached(self) -> bool:
+        return self.asked > 0
+
+    @property
     def earned(self) -> float:
         """The part of the topic's points that counts toward the Mastery Score."""
         return self.weight.points * self.score
@@ -131,8 +140,21 @@ def reported_mastery(scores: list[TopicScore], decimals: int = 2) -> float:
     Half up, as a spreadsheet rounds: 11.625 is 11.63, where Python alone would give 11.62.
     Anything less than full mastery that would round to 100 is 99.99 (with 2 decimals).
     """
+    return _reported(mastery_score(scores), all(score.score == 1 for score in scores), decimals)
+
+
+def reported_reach(scores: list[TopicScore], decimals: int = 2) -> float:
+    """The points, out of 100, of the topics that were reached (SCORE-9), as they are shown.
+
+    Rounded like the Mastery Score: only an interview that reached every topic gives 100.
+    """
+    points = math.fsum(score.weight.points for score in scores if score.reached)
+    return _reported(points, all(score.reached for score in scores), decimals)
+
+
+def _reported(points: float, full: bool, decimals: int) -> float:
     unit: int = 10**decimals
-    rounded = math.floor(round(mastery_score(scores) * unit, 6) + 0.5)
-    if any(score.score < 1 for score in scores):
+    rounded = math.floor(round(points * unit, 6) + 0.5)
+    if not full:
         rounded = min(rounded, 100 * unit - 1)
     return rounded / unit

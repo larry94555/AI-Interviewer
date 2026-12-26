@@ -65,7 +65,7 @@ def estimate_topics(
             )
     estimates = []
     for score in scores:
-        if any(score.counts):
+        if score.reached:
             prior = (priors or {}).get(score.weight.level, UNIFORM_PRIOR)
             pool_size = len(score.weight.topic.claims)
             chances = _pool_chances(score.counts, prior, pool_size)
