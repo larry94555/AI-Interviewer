@@ -18,8 +18,16 @@ from interviewer.config import ConfigError, LoadedConfig, load_config
 from interviewer.logs import log_event, setup_logging
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
+from interviewer.score import GradesError, load_grades, reported_mastery, topic_scores
 from interviewer.spike import session_spike
-from interviewer.tree import TreeError, level_shares, load_tree, shape_problems, topic_weights
+from interviewer.tree import (
+    TopicTree,
+    TreeError,
+    level_shares,
+    load_tree,
+    shape_problems,
+    topic_weights,
+)
 from interviewer.usage import CappedModelClient, CapReached, calls_today
 
 ASK_SYSTEM_PROMPT = "Answer the user's question in plain text."
@@ -59,6 +67,9 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("file", type=Path, help="the topics.json file")
     weights = tree_commands.add_parser("weights", help="print how much each topic counts")
     weights.add_argument("file", type=Path, help="the topics.json file")
+    score = commands.add_parser("score", help="work out the Mastery Score from grades")
+    score.add_argument("tree", type=Path, help="the topics.json file")
+    score.add_argument("grades", type=Path, help="the JSON file with the grade of each claim")
     return parser
 
 
@@ -92,6 +103,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _show_weights(args.file)
             else:
                 _check_tree(args.file)
+        elif args.command == "score":
+            _show_score(args.tree, args.grades)
         elif args.config_command == "models":
             _show_models(models, calls_today(config.settings.calls_file))
         else:
@@ -99,7 +112,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as error:
         print(f"interviewer: configuration error: {error}", file=sys.stderr)
         return 2
-    except (CapReached, ContentError, ModelError, TreeError) as error:
+    except (CapReached, ContentError, GradesError, ModelError, TreeError) as error:
         print(f"interviewer: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
@@ -132,14 +145,18 @@ def _check_tree(file: Path) -> None:
     print(f"OK: {len(topics)} topics, {claims} claims, no shape problems")
 
 
-def _show_weights(file: Path) -> None:
-    """Print them for any tree with usable level shares, also when its shape breaks other rules."""
+def _load_weighted_tree(file: Path) -> tuple[TopicTree, tuple[float, ...]]:
+    """Any tree with usable level shares, also when its shape breaks other rules."""
     tree = load_tree(file)
     try:
-        shares = level_shares(tree)
+        return tree, level_shares(tree)
     except TreeError as error:
         log_event(logging.ERROR, "tree.shape_error", file=file, problems=1)
         raise TreeError(f"{file}: level shares: {error}") from error
+
+
+def _show_weights(file: Path) -> None:
+    tree, shares = _load_weighted_tree(file)
     weights = topic_weights(tree)
     points = " / ".join(f"{share:.10g}" for share in shares)
     print(f"Level shares: {points}  ({'default' if tree.level_shares is None else file})")
@@ -151,6 +168,23 @@ def _show_weights(file: Path) -> None:
         indent = "  " * weight.level
         print(f"{weight.points:8.4f}{indent}{weight.topic.id} {weight.topic.title}{note}")
     print(f"{math.fsum(weight.points for weight in weights):8.4f}  Total")
+
+
+def _show_score(tree_file: Path, grades_file: Path) -> None:
+    tree, _ = _load_weighted_tree(tree_file)
+    scores = topic_scores(tree, load_grades(grades_file, tree))
+    total = reported_mastery(scores, decimals=4)
+    print("  Points   Score    Earned  Topic")
+    for score in scores:
+        weight = score.weight
+        indent = "  " * weight.level
+        print(
+            f"{weight.points:8.4f}{100 * score.score:8.2f}{score.earned:10.4f}"
+            f"{indent}{weight.topic.id} {weight.topic.title}"
+        )
+    print(f"{math.fsum(score.weight.points for score in scores):8.4f}{total:18.4f}  Total")
+    print(f"Mastery Score: {reported_mastery(scores):.2f}")
+    log_event(logging.INFO, "score.end", topics=len(scores), mastery=total)
 
 
 def _start() -> tuple[LoadedConfig, ModelConfig]:
