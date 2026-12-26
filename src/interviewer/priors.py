@@ -51,8 +51,8 @@ class Fit:
 def load_versions() -> dict[str, LevelPriors]:
     """Every version that comes with the app, from old to new: uniform, v1, v2 and so on."""
     versions: dict[str, LevelPriors] = {UNIFORM: {}}
-    folder = files("interviewer") / "prior_versions"
-    while (file := folder / f"v{len(versions)}.json").is_file():
+    folder = files("interviewer") / "accuracy_priors"
+    while (file := folder / f"accuracy_priors_v{len(versions)}.json").is_file():
         levels = json.loads(file.read_text(encoding="utf-8"))["levels"]
         versions[f"v{len(versions)}"] = {
             int(level): GradePrior(**prior) for level, prior in levels.items()

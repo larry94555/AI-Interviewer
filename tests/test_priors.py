@@ -112,7 +112,7 @@ def test_fit_uses_the_training_runs_and_saves_what_a_version_needs(
     assert list(saved["levels"]) == ["1"]
     assert saved["topics"] == {"1": 100, "2": 99}
     assert saved["results_sha256"] == hashlib.sha256(results.read_bytes()).hexdigest()
-    version = files("interviewer") / "prior_versions" / "v1.json"
+    version = files("interviewer") / "accuracy_priors" / "accuracy_priors_v1.json"
     assert saved.keys() == json.loads(version.read_text("utf-8")).keys()
     log = isolated_home / "ai-interviewer-data" / "logs" / "interviewer.log"
     events = [json.loads(line) for line in log.read_text("utf-8").splitlines()]

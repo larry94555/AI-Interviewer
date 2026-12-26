@@ -106,7 +106,7 @@ The report names the SHA-256 of the `results.jsonl` it is about. To check that t
 
 `harness fit` fits new priors for the Accuracy Score on the training interviews of the last `harness run`: for each level of the tree, the starting assumption that makes the grades given there most likely. It does not call Claude. It prints them and saves them in `harness\priors.json` in the data folder, with what they were fitted on. A level with fewer than 100 topics keeps the uniform prior, where every grade is equally likely.
 
-It does not change the app. The versions the app knows are in `src/interviewer/prior_versions`, and it uses the latest. To add one, copy `priors.json` there under the next number, such as `v2.json`. Never change or remove a version: scores that name it could not be worked out again. `v1` is the fit of `harness run --priors uniform` with its default settings, so those two commands give the same numbers again.
+It does not change the app. The versions the app knows are in `src/interviewer/accuracy_priors`, and it uses the latest. To add one, copy `priors.json` there under the next number, such as `accuracy_priors_v2.json`. Never change or remove a version: scores that name it could not be worked out again. `v1` is the fit of `harness run --priors uniform` with its default settings, so those two commands give the same numbers again.
 
 ## Settings
 

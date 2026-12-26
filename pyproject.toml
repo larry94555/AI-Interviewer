@@ -16,7 +16,7 @@ interviewer = "interviewer.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-interviewer = ["prior_versions/*.json"]
+interviewer = ["accuracy_priors/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
