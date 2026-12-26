@@ -165,7 +165,7 @@ The scores are the product, so the plain calculations come next: the topic tree 
 - **Can show:** `interviewer tree check` passes a valid tree and names each node that breaks a shape rule.
 - **Built:** `src/interviewer/tree.py` with the models (`TopicTree`, `Topic`, `Claim` and three kinds of source), `load_tree`, `shape_problems` and `synthetic_tree`, and `interviewer tree check`. The JSON schema comes from the models (`TopicTree.model_json_schema()`), so there is no second copy to keep in step. A source is a file with one place in it: a line range, a page or a time; the schema allows exactly these three. A file that does not match the schema is refused with the place of each mistake. As planned, with three additions: ids have a fixed form (`A.1.2` for a topic, `A.1.2-c3` for a claim) and an id used twice is reported, because the audit spreadsheets count rows by id and would change ids such as `1.10` or `JAN-1`; the log line `tree.load_error` marks a file that cannot be used; and `pydantic` is now a dependency of its own (the Agent SDK already installed it).
 
-### R9. Level shares and weights (Medium) · items SCORE-1, SCORE-2, SCORE-3
+### R9. Level shares and weights (Medium) · items SCORE-1, SCORE-2, SCORE-3 · Done in [PR #16](https://github.com/larry94555/ai-interviewer/pull/16)
 - Default level shares for 1 to 4 levels (100; 80 / 20; 62 / 31 / 7; 56 / 28 / 13 / 3), overridable per content.
 - Topic weights: level 1 by importance (equal by default), deeper levels equally among a parent's subtopics; shallow branches take the shares of the missing levels.
 - `interviewer tree weights <topics.json>` prints every topic's weight.
