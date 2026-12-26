@@ -192,7 +192,7 @@ Each reached topic's estimate and its confidence, from the sample of its pool th
 - **Can show:** tests check the pool score distribution against brute force enumeration on small pools and against simulation with partial grades, and an update of 400 topics takes well under 1 s (T-18).
 - **Built:** `src/interviewer/estimate.py` with `estimate_topics`, which gives each reached topic the chance of every score its whole pool could have, and `GradePrior`, one per level (uniform for a level without one). It takes the result of `topic_scores`, which now also holds each topic's three grade counts, so the grades are read and checked once. A Not answered claim is predicted like one that was not asked. A pool of more than 15 claims is refused. As planned, with one note: no command shows the estimates yet; `interviewer score` prints P_t and the Accuracy Score from them in R13.
 
-### R12. Headline report of the scores (Simple) · items SCORE-8, SCORE-9
+### R12. Headline report of the scores (Simple) · items SCORE-8, SCORE-9 · Done in [PR #19](https://github.com/larry94555/ai-interviewer/pull/19)
 - Asked claims keep their grade; unasked claims in reached topics get no value; unreached topics show 0 with "not reached".
 - Reports, per topic, claims asked out of its pool, and the share of topic weight reached.
 - **Can show:** `interviewer score` prints, per topic, "4 of 12 asked, score 80" or "not reached, 0", and the weight reached.
