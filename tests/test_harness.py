@@ -6,7 +6,7 @@ import pytest
 
 from interviewer.accuracy import accuracy
 from interviewer.cli import main
-from interviewer.harness import MAX_RUNS, RunResult, run_batch, split_of
+from interviewer.harness import RunResult, run_batch, save_batches, split_of
 from interviewer.policy import POLICIES, PolicyRun
 from interviewer.score import Grade, mastery_score, topic_scores
 from interviewer.simulate import PROFILES, SimulatedCandidate, simulate
@@ -112,9 +112,19 @@ def test_training_and_held_out_runs_share_no_tree_or_candidate() -> None:
 
 
 def test_another_seed_shares_no_run() -> None:
-    first = {result.seed for result in run_batch("goal_default", "random", 10, 1, 1)}
-    second = {result.seed for result in run_batch("goal_default", "random", 10, 1, 2)}
-    assert max(first) - min(first) < MAX_RUNS <= min(second) - min(first)
+    first, second = (
+        {result.seed for result in run_batch("goal_default", "random", 10, 1, seed)}
+        for seed in (1, 2)
+    )
+    assert len(first) == len(second) == 10
+    assert not first & second
+
+
+def test_every_tree_has_the_size_that_the_error_target_is_about() -> None:
+    results = list(run_batch("goal_default", "random", 20, 1, 1))
+    for result in results:
+        assert result.tree_topics == sum(1 for _ in synthetic_tree(result.seed).walk()) <= 60
+    assert len({result.tree_topics for result in results}) > 5
 
 
 def test_run_saves_one_row_for_each_run_and_prints_the_averages(
@@ -163,16 +173,17 @@ def test_run_logs_each_batch_and_no_single_interview(isolated_home: Path) -> Non
     assert end["seconds"] > 0
 
 
-def test_a_run_can_be_replayed_with_its_seed(
-    isolated_home: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("questions", ["8", "30"])
+def test_a_run_can_be_replayed_with_its_seed_and_questions(
+    questions: str, isolated_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    choice = ["--policy", "adaptive", "--profile", "evasive"]
+    choice = ["--policy", "adaptive", "--profile", "evasive", "--questions", questions]
     assert main(["harness", "run", *choice, "--runs", "2"]) == 0
     row = _rows(isolated_home)[1]
     capsys.readouterr()
     assert main(["harness", "replay", *choice, "--seed", str(row["seed"])]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-1] == f"Asked: {row['asked']} of 30 questions"
+    assert lines[-1] == f"Asked: {row['asked']} of {questions} questions"
     asked = [line.split()[1].split("-")[0] for line in lines[3:-1] if "Not answered" not in line]
     assert {topic["topic"]: sum(topic["counts"]) for topic in row["topics"]} == {
         topic: asked.count(topic) for topic in asked
@@ -191,6 +202,24 @@ def test_an_unfinished_run_keeps_the_earlier_results(
     monkeypatch.setattr("interviewer.harness.simulate", stop)
     assert main(["harness", "run", "--runs", "2", "--questions", "1"]) == 130
     assert _results_file(isolated_home).read_bytes() == before
+    assert list(_results_file(isolated_home).parent.iterdir()) == [_results_file(isolated_home)]
+
+
+def test_two_overlapping_runs_each_save_complete_results(tmp_path: Path) -> None:
+    file = tmp_path / "results.jsonl"
+    profiles = ["core_only", "random"]
+    first = save_batches(file, ["goal_default"], profiles, 2, 1, 1)
+    second = save_batches(file, ["goal_default"], profiles, 3, 1, 2)
+    next(first)
+    next(second)
+    assert len(list(first)) == 1  # the first one finishes while the second is still writing
+    saved = file.read_bytes()
+    assert len(saved.splitlines()) == 4
+    next(second)
+    assert file.read_bytes() == saved
+    assert list(second) == []
+    assert len(file.read_bytes().splitlines()) == 6
+    assert list(tmp_path.iterdir()) == [file]
 
 
 def test_results_that_cannot_be_written_are_reported(

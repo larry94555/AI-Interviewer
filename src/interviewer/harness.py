@@ -5,9 +5,12 @@ No Claude calls. The results are what the scores are checked against and fitted 
 
 import json
 import logging
+import tempfile
 import time
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
+from functools import cache
+from itertools import count
 from pathlib import Path
 from typing import Literal
 
@@ -16,13 +19,16 @@ from interviewer.logs import log_event, only_warnings
 from interviewer.policy import POLICIES, PolicyRun
 from interviewer.score import Grade, mastery_score, topic_scores
 from interviewer.simulate import simulate
-from interviewer.tree import synthetic_tree
+from interviewer.tree import TopicTree, synthetic_tree
 
 # Of every 10 runs, the last 3 are held out: nothing may be fitted on them (EVAL-4).
 HELD_OUT = (8, 9, 0)
 
 # Far enough apart that the runs of one seed are never those of another.
 MAX_RUNS = 1_000_000
+
+# The most topics in a tree: the size that the target for the Mastery Score's error is about (T-2).
+MAX_TOPICS = 60
 
 Split = Literal["training", "held_out"]
 
@@ -53,7 +59,8 @@ class RunResult:
     profile: str
     run: int  # from 1
     split: Split
-    seed: int  # of this run alone: ``harness replay --seed`` shows the same interview
+    seed: int  # of this run alone: with the same questions, ``harness replay`` shows it again
+    tree_topics: int  # in the whole tree, reached or not
     questions: int  # the length of the interview
     asked: int  # below questions when the policy ended the interview
     mastery: float
@@ -82,10 +89,21 @@ def run_batch(
     log_event(logging.INFO, "harness.batch.start", **batch, questions=questions, seed=seed)
     for run in range(1, runs + 1):
         with only_warnings():  # else thousands of interviews push all else out of the log
-            result = _interview(policy, profile, run, questions, seed * MAX_RUNS + run)
+            result = _interview(policy, profile, run, questions, _run_seed(seed, run))
         yield result
     seconds = round(time.perf_counter() - start, 3)
     log_event(logging.INFO, "harness.batch.end", **batch, seconds=seconds)
+
+
+@cache  # every policy and profile asks for the same ones
+def _run_seed(seed: int, run: int) -> int:
+    """The run's first seed that gives a tree of at most ``MAX_TOPICS``: about 1 in 8 does."""
+    first = (seed * MAX_RUNS + run) * 1000
+    return next(s for s in count(first) if _size(synthetic_tree(s)) <= MAX_TOPICS)
+
+
+def _size(tree: TopicTree) -> int:
+    return sum(1 for _ in tree.walk())
 
 
 def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -> RunResult:
@@ -115,6 +133,7 @@ def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -
         run=run,
         split=split_of(run),
         seed=seed,
+        tree_topics=len(scores),
         questions=questions,
         asked=len(grades),
         mastery=mastery_score(scores),
@@ -149,12 +168,22 @@ def save_batches(
     """Run every policy with every profile and yield each batch once it is written.
 
     The file has one JSON object on each line, one for each run. It replaces the earlier one only
-    when all batches are done, so that a file that is there is always complete.
+    when all batches are done, so that a file that is there is always complete. Until then the
+    rows are in a file of this call's own, so that two at the same time cannot mix.
     """
-    unfinished = file.with_name(file.name + ".part")
+    unfinished: Path | None = None
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
-        with unfinished.open("w", encoding="utf-8", newline="\n") as lines:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            newline="\n",
+            dir=file.parent,
+            prefix=file.name,
+            suffix=".part",
+            delete=False,
+        ) as lines:
+            unfinished = Path(lines.name)
             for policy in policies:
                 for profile in profiles:
                     results = []
@@ -165,3 +194,6 @@ def save_batches(
         unfinished.replace(file)
     except OSError as error:
         raise HarnessError(f"cannot write the results to {file}: {error.strerror}") from error
+    finally:
+        if unfinished:
+            unfinished.unlink(missing_ok=True)  # gone already if it became the results
