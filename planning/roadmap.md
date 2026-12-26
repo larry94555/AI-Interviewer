@@ -185,7 +185,7 @@ Each reached topic's estimate and its confidence, from the sample of its pool th
 
 **Milestone test:** on the same tree, `interviewer score` prints each topic's score and P_t and the Accuracy Score, 0 with no answers and 100 with every pool fully asked.
 
-### R11. Per topic estimate (Medium) · items SCORE-6, SCORE-7
+### R11. Per topic estimate (Medium) · items SCORE-6, SCORE-7 · Done in [PR #18](https://github.com/larry94555/ai-interviewer/pull/18)
 - Dirichlet posterior over each reached topic's three grades (Not met, Partially met, Met) from its asked grades, with a prior per level (uniform until fitted).
 - The exact distribution of the topic's pool score over its unasked claims by convolution of the Dirichlet multinomial; no random draws. The Mastery Score stays the sample average (Larry's rule); this only feeds Accuracy.
 - Log lines: `estimate.update` (topics, time).
