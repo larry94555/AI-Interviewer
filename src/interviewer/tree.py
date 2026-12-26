@@ -148,7 +148,7 @@ def load_tree(path: Path) -> TopicTree:
     except UnicodeDecodeError as error:
         raise _load_error(path, f"{path} is not saved as UTF-8 text") from error
     except ValidationError as error:
-        raise _load_error(path, f"{path} is not a topic tree:{_explain(error)}") from error
+        raise _load_error(path, f"{path} is not a topic tree:{explain(error)}") from error
     topics = [topic for _, topic in tree.walk()]
     log_event(
         logging.INFO,
@@ -166,7 +166,7 @@ def _load_error(path: Path, message: str) -> TreeError:
     return TreeError(message)
 
 
-def _explain(error: ValidationError) -> str:
+def explain(error: ValidationError) -> str:
     errors = error.errors(include_url=False, include_input=False)
     lines = []
     for item in errors[:ERRORS_SHOWN]:

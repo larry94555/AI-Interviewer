@@ -47,6 +47,7 @@ interviewer spike session
 interviewer spike capacity C:\path\to\a\repository
 interviewer tree check topics.json
 interviewer tree weights topics.json
+interviewer score topics.json grades.json
 ```
 
 `ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
@@ -61,6 +62,14 @@ interviewer tree weights topics.json
 
 - `"level_shares": [75, 25]`, beside `"topics"`: this content's own shares, one for each level, adding to 100. A tree with more than 4 levels needs them, because it has no default.
 - `"importance": 2`, in a main topic: it counts twice as much as a main topic with the default of 1. Any number above 0, up to 100.
+
+`score` prints the score of each topic and the Mastery Score. `grades.json` holds the grade of each claim that was asked, by its id:
+
+```json
+{"A-c1": "Met", "A-c2": "Partially met", "A.1-c1": "Not met", "A.1-c2": "Not answered"}
+```
+
+A topic's score is the average grade of its own claims: `Met` counts 100, `Partially met` 50 and `Not met` 0. A claim that is `Not answered` or not in the file is left out of the average. A topic with no graded claim scores 0, so only an interview that reaches every topic can give 100. The Mastery Score adds up each topic's points times its score. It does not call Claude. For now you write the grades by hand; later they come from the interview.
 
 ## Settings
 
