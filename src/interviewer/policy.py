@@ -1,4 +1,4 @@
-"""Question policies: what to ask next, given the grades so far (FLOW-1, FLOW-2, FLOW-6).
+"""Question policies: what to ask next, given the grades so far (FLOW-1 to FLOW-6).
 
 No Claude calls. The harness and the real interview use the same policies.
 """
@@ -9,12 +9,27 @@ from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass
 from typing import get_args
 
+from interviewer.accuracy import (
+    DEFAULT_SNAPSHOT,
+    ScoringSnapshot,
+    next_sample_chance,
+    sample_chance,
+)
+from interviewer.estimate import check_pool
 from interviewer.logs import log_event
 from interviewer.score import Grade
-from interviewer.tree import Claim, Topic, TopicTree
+from interviewer.tree import Claim, Topic, TopicTree, topic_weights
 
 # The most the breadth floor may use of the expected questions.
 FLOOR_SHARE = 0.25
+
+# How sure, in percent, the adaptive policy wants to be of a topic before it leaves it (FLOW-9).
+TARGET_ACCURACY = 90
+
+# The random term of the adaptive policy raises the gain of a topic by at most this part of it.
+VARIETY = 0.1
+
+BREADTH = "breadth at the level where the depth ended"
 
 
 @dataclass(frozen=True)
@@ -36,32 +51,157 @@ class Questions:
     def __init__(self, rng: random.Random) -> None:
         self._rng = rng
         self._open: dict[str, list[Claim]] = {}  # of the topics asked about so far
-        self._answered_well: set[str] = set()  # the topics with an answer that was Met
+        self._grades: dict[str, list[Grade]] = {}
+        self.unanswered: Topic | None = None  # the last question's topic, if it was Not answered
+
+    def asked(self, topic: Topic) -> bool:
+        return topic.id in self._open
 
     def left(self, topic: Topic) -> bool:
         return bool(self._open.get(topic.id, topic.claims))
 
+    def grades(self, topic: Topic) -> Sequence[Grade]:
+        """In the order given, without Not answered, which says nothing about mastery."""
+        return self._grades.get(topic.id, ())
+
     def reachable(self, topic: Topic) -> bool:
         """Whether the topic has a claim left, or one below it that good answers have opened up."""
         return self.left(topic) or (
-            topic.id in self._answered_well and any(map(self.reachable, topic.subtopics))
+            "Met" in self.grades(topic) and any(map(self.reachable, topic.subtopics))
         )
 
     def ask(self, topic: Topic, reason: str) -> Generator[Move, Grade, Grade]:
         claims = self._open.setdefault(topic.id, list(topic.claims))
         claim = claims.pop(self._rng.randrange(len(claims)))
         grade = yield Move(topic.id, claim.id, reason)
-        if grade == "Met":
-            self._answered_well.add(topic.id)
+        self.unanswered = topic if grade == "Not answered" else None
+        if grade != "Not answered":
+            self._grades.setdefault(topic.id, []).append(grade)
         return grade
 
 
-def breadth_floor(tree: TopicTree, rng: random.Random, expected: int) -> Moves:
-    """One question on each main topic, in random order, or on as many as the floor has room for."""
+def adaptive(
+    tree: TopicTree,
+    rng: random.Random,
+    expected: int,
+    target: float = TARGET_ACCURACY,
+    snapshot: ScoringSnapshot = DEFAULT_SNAPSHOT,
+) -> Moves:
+    """The recommended policy: the breadth floor, then depth first rounds where they help most.
+
+    It ends when every topic that it may ask about is covered to the target or has no claims left.
+    """
     questions = Questions(rng)
+    coverage = _Coverage(tree, questions, target, snapshot)
+    yield from _breadth_floor(tree, questions, rng, expected)
+    while topics := coverage.open_topics():
+        new = [topic for topic in tree.topics if topic in topics and not questions.asked(topic)]
+        # After an answer that says nothing, move on to another topic if there is one.
+        others = [topic for topic in topics if topic is not questions.unanswered]
+        topic = coverage.most_useful(new or others or topics, rng)
+        yield from _adaptive_round(topic, questions, coverage, rng)
+
+
+def _breadth_floor(
+    tree: TopicTree, questions: Questions, rng: random.Random, expected: int
+) -> Moves:
+    """One question on each main topic, in random order, or on as many as the floor has room for."""
     count = min(len(tree.topics), int(expected * FLOOR_SHARE))
     for topic in rng.sample(tree.topics, count):
         yield from questions.ask(topic, "breadth floor")
+
+
+class _Coverage:
+    """How well the answers so far cover each topic, and which topics may be asked about."""
+
+    def __init__(
+        self, tree: TopicTree, questions: Questions, target: float, snapshot: ScoringSnapshot
+    ) -> None:
+        self._tree = tree
+        self._questions = questions
+        self._target = target
+        self._snapshot = snapshot
+        self._weights = {weight.topic.id: weight for weight in topic_weights(tree)}
+        self._siblings: dict[str, tuple[Topic, ...]] = {}
+        for _, topic in tree.walk():
+            check_pool(topic)
+            self._siblings.update((subtopic.id, topic.subtopics) for subtopic in topic.subtopics)
+
+    def siblings(self, topic: Topic) -> tuple[Topic, ...]:
+        """The subtopics beside this one, itself included. None for a main topic."""
+        return self._siblings.get(topic.id, ())
+
+    def unsure(self, topic: Topic) -> bool:
+        """Whether the topic is below the target and has a claim left to ask about."""
+        chance = sample_chance(*self._sample(topic), self._snapshot)
+        return self._questions.left(topic) and 100 * chance < self._target
+
+    def answered_well(self, topic: Topic) -> bool:
+        """Covered, and mastery never broke down: only then its subtopics may be asked about."""
+        grades = self._questions.grades(topic)
+        broke_down = any(_breaks_down(grades[: n + 1]) for n in range(len(grades)))
+        return "Met" in grades and not broke_down and not self.unsure(topic)
+
+    def open_topics(self) -> list[Topic]:
+        """Every topic that may be asked about and is not covered yet."""
+        topics: list[Topic] = []
+        waiting: list[Topic] = list(self._tree.topics)
+        while waiting:
+            topic = waiting.pop()
+            if self.unsure(topic):
+                topics.append(topic)
+            elif self.answered_well(topic):
+                waiting += topic.subtopics
+        return topics
+
+    def most_useful(self, topics: Sequence[Topic], rng: random.Random) -> Topic:
+        """The topic whose next answer is expected to raise the Accuracy Score most."""
+        return max(topics, key=lambda topic: self._gain(topic) * (1 + VARIETY * rng.random()))
+
+    def _gain(self, topic: Topic) -> float:
+        """An unreached topic counts as a chance of 0.
+
+        The Accuracy Score itself leaves it out, so there a first answer on a new topic mostly
+        lowers the average, and a policy that followed it would never open one.
+        """
+        sample = self._sample(topic)
+        now = sample_chance(*sample, self._snapshot)
+        return self._weights[topic.id].points * (next_sample_chance(*sample, self._snapshot) - now)
+
+    def _sample(self, topic: Topic) -> tuple[tuple[int, int, int], int, int]:
+        grades = self._questions.grades(topic)
+        counts = (grades.count("Not met"), grades.count("Partially met"), grades.count("Met"))
+        return counts, len(topic.claims), self._weights[topic.id].level
+
+
+def _breaks_down(grades: Sequence[Grade]) -> bool:
+    """Whether mastery broke down at the last of a topic's grades (FLOW-4)."""
+    return grades[-1] == "Not met" or list(grades[-2:]) == ["Partially met", "Partially met"]
+
+
+def _adaptive_round(
+    topic: Topic, questions: Questions, coverage: _Coverage, rng: random.Random
+) -> Moves:
+    """Ask about a topic until it is covered, then go down, until mastery breaks down."""
+    reason = "new round"
+    while True:
+        grade = yield from questions.ask(topic, reason)
+        if grade == "Not answered":
+            return
+        if _breaks_down(questions.grades(topic)):
+            break
+        if coverage.unsure(topic):
+            reason = "not sure enough of this topic yet"
+            continue
+        subtopics = [subtopic for subtopic in topic.subtopics if coverage.unsure(subtopic)]
+        if not subtopics or not coverage.answered_well(topic):
+            return
+        topic = coverage.most_useful(subtopics, rng)
+        reason = "answered well, so one level down"
+    siblings = coverage.siblings(topic)
+    for sibling in rng.sample(siblings, len(siblings)):
+        if questions.left(sibling) and not questions.asked(sibling):
+            yield from questions.ask(sibling, BREADTH)
 
 
 def goal_default(tree: TopicTree, rng: random.Random, expected: int) -> Moves:
@@ -97,17 +237,14 @@ def _round(topic: Topic, questions: Questions, rng: random.Random) -> Moves:
         reason = "answered well, so one level down"
     for sibling in rng.sample(siblings, len(siblings)):
         if sibling is not topic and questions.left(sibling):
-            yield from questions.ask(sibling, "breadth at the level where the depth ended")
+            yield from questions.ask(sibling, BREADTH)
 
 
 # A policy gets the tree, its random numbers and the expected number of questions. It must take
 # every random choice from those numbers, so that the same grades always give the same moves.
 Policy = Callable[[TopicTree, random.Random, int], Moves]
 
-POLICIES: dict[str, Policy] = {
-    "goal_default": goal_default,
-    "breadth_floor": breadth_floor,  # only the first part of the recommended policy
-}
+POLICIES: dict[str, Policy] = {"adaptive": adaptive, "goal_default": goal_default}
 
 
 class PolicyRun:

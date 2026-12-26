@@ -1,23 +1,34 @@
 import json
 import random
+from functools import partial
 from pathlib import Path
 from typing import get_args
 
 import pytest
 
+from interviewer.accuracy import accuracy
 from interviewer.cli import main
 from interviewer.policy import (
+    BREADTH,
     POLICIES,
     Move,
     Policy,
     PolicyRun,
     Questions,
-    breadth_floor,
+    adaptive,
     goal_default,
 )
-from interviewer.score import Grade
+from interviewer.score import Grade, topic_scores
 from interviewer.simulate import PROFILES, simulate
-from interviewer.tree import Claim, LineSource, MainTopic, Topic, TopicTree, synthetic_tree
+from interviewer.tree import (
+    Claim,
+    LineSource,
+    MainTopic,
+    Topic,
+    TopicTree,
+    TreeError,
+    synthetic_tree,
+)
 
 GRADES: tuple[Grade, ...] = get_args(Grade)
 TREE = synthetic_tree(1)  # A to D, 3 levels
@@ -106,11 +117,15 @@ def test_every_claim_of_a_topic_is_as_likely_to_be_asked() -> None:
         assert asked.count(claim.id) == pytest.approx(200, abs=60)
 
 
+def _floor(moves: list[Move]) -> list[Move]:
+    return [move for move in moves if move.reason == "breadth floor"]
+
+
 @pytest.mark.parametrize("expected", range(1, 60))
 def test_the_breadth_floor_stays_within_a_quarter_of_the_questions(expected: int) -> None:
     for tree_seed in range(8):
         tree = synthetic_tree(tree_seed)
-        moves = _interview(breadth_floor, ["Met"] * 60, 1, expected, tree)
+        moves = _floor(_interview(adaptive, ["Met"] * 20, 1, expected, tree))
         assert len(moves) <= 0.25 * expected
         assert len(moves) == min(len(tree.topics), expected // 4)
         assert len(set(_topics(moves))) == len(moves)
@@ -118,7 +133,7 @@ def test_the_breadth_floor_stays_within_a_quarter_of_the_questions(expected: int
 
 
 def test_a_short_breadth_floor_samples_the_main_topics_in_random_order() -> None:
-    orders = {tuple(_topics(_interview(breadth_floor, ["Met"], s, 8))) for s in range(200)}
+    orders = {tuple(_topics(_floor(_interview(adaptive, ["Met"] * 4, s, 8)))) for s in range(200)}
     main = {topic.id for topic in TREE.topics}
     assert orders == {(a, b) for a in main for b in main if a != b}
 
@@ -169,6 +184,192 @@ def test_a_topic_is_asked_about_only_after_the_one_above_was_answered_well() -> 
             assert LEVELS[move.topic_id] == 1 or _parent(move.topic_id) in met
             if grade == "Met":
                 met.add(move.topic_id)
+
+
+def _grades_by_topic(moves: list[Move], grades: list[Grade]) -> dict[str, list[Grade]]:
+    """Without Not answered."""
+    given: dict[str, list[Grade]] = {}
+    for move, grade in zip(moves, grades, strict=False):
+        if grade != "Not answered":
+            given.setdefault(move.topic_id, []).append(grade)
+    return given
+
+
+def _broke_down(grades: list[Grade]) -> bool:
+    return "Not met" in grades or any(
+        pair == ("Partially met", "Partially met") for pair in zip(grades, grades[1:], strict=False)
+    )
+
+
+def _chance(topic_id: str, moves: list[Move], grades: list[Grade]) -> float:
+    """P_t in percent, from the score code itself; 0 for a topic without answers."""
+    asked = {move.claim_id: grade for move, grade in zip(moves, grades, strict=False)}
+    topics = accuracy(topic_scores(TREE, asked)).topics
+    return next((100 * t.chance for t in topics if t.score.weight.topic.id == topic_id), 0)
+
+
+def _first_round(answers: list[Grade], seed: int = 1) -> list[Move]:
+    """The moves after a floor of 4 answered well, when the next answers get these grades."""
+    floor: list[Grade] = ["Met"] * 4
+    return _interview(adaptive, [*floor, *answers], seed)[4:]
+
+
+def test_adaptive_asks_about_a_topic_until_it_is_covered_and_then_goes_down() -> None:
+    for seed in range(20):
+        grades: list[Grade] = ["Met"] * 30
+        moves = _interview(adaptive, grades, seed)
+        start = moves[4].topic_id
+        end = next(n for n in range(4, 30) if moves[n].topic_id != start)
+        assert _chance(start, moves[: end - 1], grades) < 90 <= _chance(start, moves[:end], grades)
+        if TOPICS[start].subtopics:
+            assert _parent(moves[end].topic_id) == start
+            assert moves[end].reason == "answered well, so one level down"
+        else:
+            assert moves[end].reason == "new round"
+
+
+def test_adaptive_goes_below_a_topic_only_when_it_is_covered_and_never_broke_down() -> None:
+    went_down = 0
+    for seed in range(60):
+        grades = random.Random(seed).choices(GRADES, (20, 2, 1, 1), k=150)
+        moves = _interview(adaptive, grades, seed)
+        asked: set[str] = set()
+        for n, move in enumerate(moves):
+            above = _parent(move.topic_id)
+            if above and move.topic_id not in asked:
+                went_down += 1
+                given = _grades_by_topic(moves[:n], grades)[above]
+                assert "Met" in given
+                assert not _broke_down(given)
+                claims = {claim.id for claim in TOPICS[above].claims}
+                used_up = claims <= {earlier.claim_id for earlier in moves[:n]}
+                assert used_up or _chance(above, moves[:n], grades) >= 90
+            asked.add(move.topic_id)
+    assert went_down > 100
+
+
+def _down_one_level() -> tuple[int, list[Grade]]:
+    """A seed and the grades up to the first question on a subtopic with siblings."""
+    for seed in range(100):
+        moves = _interview(adaptive, ["Met"] * 20, seed)
+        n = next((n for n, move in enumerate(moves) if _parent(move.topic_id)), None)
+        if n is not None and moves[n].reason == "answered well, so one level down":
+            return seed, ["Met"] * n
+    raise AssertionError("no seed goes down")
+
+
+@pytest.mark.parametrize("breakdown", [["Not met"], ["Partially met", "Partially met"]])
+def test_adaptive_checks_each_sibling_once_at_a_breakdown(breakdown: list[Grade]) -> None:
+    seed, before = _down_one_level()
+    # Whatever the siblings' answers are, each gets one question.
+    grades: list[Grade] = [*before, *breakdown, *GRADES * 5]
+    moves = _interview(adaptive, grades, seed)
+    broken = moves[len(before)].topic_id
+    after = moves[len(before) + len(breakdown) :]
+    siblings = {topic.id for topic in TOPICS[_parent(broken)].subtopics} - {broken}
+    assert sorted(_topics(after[: len(siblings)])) == sorted(siblings)
+    assert {move.reason for move in after[: len(siblings)]} == {BREADTH}
+    assert after[len(siblings)].reason == "new round"
+
+
+def test_adaptive_breakdown_rule() -> None:
+    def reason(*answers: Grade) -> str:
+        return _first_round(list(answers))[-1].reason
+
+    assert reason("Not met") == "new round"
+    assert reason("Partially met") == "not sure enough of this topic yet"
+    assert reason("Partially met", "Met") == "not sure enough of this topic yet"
+    assert reason("Partially met", "Partially met") == "new round"
+
+
+def test_adaptive_moves_on_to_another_topic_after_not_answered() -> None:
+    for seed in range(20):
+        first, after = _first_round(["Not answered"], seed)
+        assert after.reason == "new round"
+        assert after.topic_id != first.topic_id
+
+
+def test_adaptive_keeps_two_partial_answers_in_a_row_across_a_not_answered() -> None:
+    """Not answered is no breakdown, and does not hide one."""
+    topic = TREE.topics[0]
+    questions = Questions(random.Random(1))
+    for grade in ("Partially met", "Not answered", "Partially met"):
+        asking = questions.ask(topic, "")
+        next(asking)
+        with pytest.raises(StopIteration):
+            asking.send(grade)
+    assert questions.grades(topic) == ["Partially met", "Partially met"]
+
+
+def test_adaptive_starts_with_the_main_topics_that_the_floor_had_no_room_for() -> None:
+    for seed in range(20):
+        moves = _interview(adaptive, ["Not met"] * 6, seed, expected=8)
+        assert [move.reason for move in moves[:3]] == [
+            "breadth floor",
+            "breadth floor",
+            "new round",
+        ]
+        assert set(_topics(moves[:4])) == {topic.id for topic in TREE.topics}
+
+
+def test_adaptive_rounds_start_where_the_accuracy_gains_most() -> None:
+    """D counts 50 times as much, so its next answer is worth more than any other."""
+    topics = tuple(
+        topic.model_copy(update={"importance": 50.0 if topic.id == "D" else 1.0})
+        for topic in TREE.topics
+    )
+    tree = TREE.model_copy(update={"topics": topics})
+    for seed in range(20):
+        moves = _interview(adaptive, ["Not met"] * 5, seed, tree=tree)
+        assert _topics(moves[4:]) == ["D", "D"]
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_adaptive_ends_only_when_every_topic_it_may_reach_is_covered(profile: str) -> None:
+    (candidate,) = simulate(TREE, profile, 1, 3)
+    run = PolicyRun(adaptive, TREE, 3, 30)
+    moves: list[Move] = []
+    grades: list[Grade] = []
+    while run.move is not None:
+        moves.append(run.move)
+        grades.append(candidate.grades[run.move.claim_id])
+        run.answer(grades[-1])
+    given = _grades_by_topic(moves, grades)
+    used = {move.claim_id for move in moves}
+    for topic_id, topic in TOPICS.items():
+        above = given.get(_parent(topic_id), [])
+        if LEVELS[topic_id] == 1 or ("Met" in above and not _broke_down(above)):
+            used_up = used.issuperset(claim.id for claim in topic.claims)
+            assert used_up or _chance(topic_id, moves, grades) >= 90
+        else:
+            assert topic_id not in given
+
+
+def test_adaptive_goes_deep_in_the_one_branch_that_is_known() -> None:
+    (candidate,) = simulate(TREE, "one_branch_deep", 1, 1)
+    run = PolicyRun(adaptive, TREE, 1, 30)
+    asked: list[str] = []
+    while run.move is not None and len(asked) < 30:
+        asked.append(run.move.topic_id)
+        run.answer(candidate.grades[run.move.claim_id])
+    known = next(t.id for t in TREE.topics if candidate.truth[t.claims[0].id] == "Met")
+    assert {topic_id[0] for topic_id in asked if LEVELS[topic_id] > 1} == {known}
+    assert set("ABCD") <= set(asked)
+
+
+def test_adaptive_asks_less_of_each_topic_with_a_lower_target() -> None:
+    grades: list[Grade] = ["Met"] * 2000
+    low = partial(adaptive, target=50)
+    assert len(_interview(low, grades)) < len(_interview(adaptive, grades))
+
+
+def test_adaptive_refuses_a_topic_with_too_many_claims() -> None:
+    topic = TREE.topics[0]
+    claims = tuple(topic.claims[0].model_copy(update={"id": f"A-c{n}"}) for n in range(1, 17))
+    big = topic.model_copy(update={"claims": claims})
+    tree = TREE.model_copy(update={"topics": (big, *TREE.topics[1:])})
+    with pytest.raises(TreeError, match="topic A has 16 claims"):
+        PolicyRun(adaptive, tree, 1, 30)
 
 
 def _small_tree() -> TopicTree:
@@ -255,5 +456,8 @@ def test_replay_prints_and_logs_the_same_moves_each_time(
 def test_replay_stops_when_the_policy_does(
     profile: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["harness", "replay", "--policy", "breadth_floor", "--profile", profile]) == 0
-    assert "Asked: 4 of 30 questions" in capsys.readouterr().out
+    command = ["harness", "replay", "--policy", "adaptive", "--profile", profile]
+    assert main([*command, "--questions", "5000"]) == 0
+    last = capsys.readouterr().out.splitlines()[-1]
+    asked = int(last.removeprefix("Asked: ").removesuffix(" of 5000 questions"))
+    assert 4 < asked < sum(len(topic.claims) for topic in TOPICS.values())
