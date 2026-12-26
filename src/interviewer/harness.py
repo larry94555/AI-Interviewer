@@ -5,21 +5,29 @@ No Claude calls. The results are what the scores are checked against and fitted 
 
 import json
 import logging
+import sqlite3
 import tempfile
 import time
 from collections.abc import Iterator, Sequence
+from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from functools import cache
 from itertools import count
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TextIO
 
-from interviewer.accuracy import ScoringSnapshot, accuracy
+from interviewer.accuracy import (
+    DEFAULT_SNAPSHOT,
+    ScoringSnapshot,
+    accuracy,
+    average_chance,
+    sample_chance,
+)
 from interviewer.logs import log_event, only_warnings
-from interviewer.policy import POLICIES, PolicyRun
+from interviewer.policy import POLICIES, TARGET_ACCURACY, PolicyRun
 from interviewer.score import Grade, mastery_score, topic_scores
 from interviewer.simulate import simulate
-from interviewer.tree import TopicTree, synthetic_tree
+from interviewer.tree import TopicTree, synthetic_tree, topic_weights
 
 # Of every 10 runs, the last 3 are held out: nothing may be fitted on them (EVAL-4).
 HELD_OUT = (8, 9, 0)
@@ -29,6 +37,9 @@ MAX_RUNS = 1_000_000
 
 # The most topics in a tree: the size that the target for the Mastery Score's error is about (T-2).
 MAX_TOPICS = 60
+
+# How long to wait for another run that is publishing its files. That takes it far less.
+LOCK_SECONDS = 10.0
 
 Split = Literal["training", "held_out"]
 
@@ -49,6 +60,7 @@ class TopicResult:
     score: float
     pool_score: float
     accuracy: float  # P_t in percent: how sure it is that pool_score is close to score
+    certain: bool  # no grades of the open claims could move it; an accuracy of 100 can't tell
 
 
 @dataclass(frozen=True)
@@ -63,6 +75,8 @@ class RunResult:
     tree_topics: int  # in the whole tree, reached or not
     questions: int  # the length of the interview
     asked: int  # below questions when the policy ended the interview
+    # How many questions it took until the Accuracy Score first was TARGET_ACCURACY, if it ever was.
+    questions_to_target: int | None
     mastery: float
     # M*: the Mastery Score if every claim of the reached topics had a grade.
     sampling_reference: float
@@ -110,10 +124,16 @@ def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -
     tree = synthetic_tree(seed)
     (candidate,) = simulate(tree, profile, 1, seed)
     policy_run = PolicyRun(POLICIES[policy], tree, seed, questions)
+    progress = _Progress(tree)
+    questions_to_target = None
     grades: dict[str, Grade] = {}
     while policy_run.move is not None and len(grades) < questions:
-        answer = candidate.ask(policy_run.move.claim_id)
+        move = policy_run.move
+        answer = candidate.ask(move.claim_id)
         grades |= answer
+        progress.add(move.topic_id, answer[move.claim_id])
+        if questions_to_target is None and progress.accuracy() >= TARGET_ACCURACY:
+            questions_to_target = len(grades)
         policy_run.answer(*answer.values())
     scores = topic_scores(tree, grades)
     result = accuracy(scores)
@@ -136,6 +156,7 @@ def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -
         tree_topics=len(scores),
         questions=questions,
         asked=len(grades),
+        questions_to_target=questions_to_target,
         mastery=mastery_score(scores),
         sampling_reference=mastery_score(pools),
         true_mastery=mastery_score(topic_scores(tree, candidate.truth)),
@@ -151,14 +172,38 @@ def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -
                 score=100 * topic.score.score,
                 pool_score=100 * pool.score,
                 accuracy=100 * topic.chance,
+                certain=topic.certain,
             )
             for topic, pool in zip(result.topics, reached_pools, strict=True)
         ),
     )
 
 
+class _Progress:
+    """The Accuracy Score after each answer. ``accuracy`` gives the same, but far more slowly."""
+
+    def __init__(self, tree: TopicTree) -> None:
+        self._weights = {weight.topic.id: weight for weight in topic_weights(tree)}
+        self._grades: dict[str, list[Grade]] = {}
+        self._topics: dict[str, tuple[float, float]] = {}  # the points and P_t of those reached
+
+    def add(self, topic_id: str, grade: Grade) -> None:
+        if grade == "Not answered":
+            return
+        grades = self._grades.setdefault(topic_id, [])
+        grades.append(grade)
+        counts = (grades.count("Not met"), grades.count("Partially met"), grades.count("Met"))
+        weight = self._weights[topic_id]
+        size = len(weight.topic.claims)
+        chance = sample_chance(counts, size, weight.level, DEFAULT_SNAPSHOT)
+        self._topics[topic_id] = (weight.points, chance)
+
+    def accuracy(self) -> float:
+        return average_chance(self._topics.values())
+
+
 def save_batches(
-    file: Path,
+    lines: TextIO,
     policies: Sequence[str],
     profiles: Sequence[str],
     runs: int,
@@ -167,33 +212,51 @@ def save_batches(
 ) -> Iterator[list[RunResult]]:
     """Run every policy with every profile and yield each batch once it is written.
 
-    The file has one JSON object on each line, one for each run. It replaces the earlier one only
-    when all batches are done, so that a file that is there is always complete. Until then the
-    rows are in a file of this call's own, so that two at the same time cannot mix.
+    One JSON object on each line, one for each run.
     """
-    unfinished: Path | None = None
+    for policy in policies:
+        for profile in profiles:
+            results = []
+            for result in run_batch(policy, profile, runs, questions, seed):
+                lines.write(json.dumps(asdict(result)) + "\n")
+                results.append(result)
+            yield results
+
+
+@contextmanager
+def publishing(results_file: Path, report_file: Path) -> Iterator[tuple[Path, Path]]:
+    """Gives two paths to write to. Their files replace the earlier two once both are complete.
+
+    So an unfinished run changes nothing, and two at the same time cannot mix their rows. The
+    earlier report goes first: if publishing fails halfway, there is none, never a wrong one.
+    Both files are in the same folder.
+    """
+    folder = results_file.parent
     try:
-        file.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            "w",
-            encoding="utf-8",
-            newline="\n",
-            dir=file.parent,
-            prefix=file.name,
-            suffix=".part",
-            delete=False,
-        ) as lines:
-            unfinished = Path(lines.name)
-            for policy in policies:
-                for profile in profiles:
-                    results = []
-                    for result in run_batch(policy, profile, runs, questions, seed):
-                        lines.write(json.dumps(asdict(result)) + "\n")
-                        results.append(result)
-                    yield results
-        unfinished.replace(file)
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=folder, prefix="unfinished-") as unfinished:
+            results = Path(unfinished, results_file.name)
+            report = Path(unfinished, report_file.name)
+            yield results, report
+            with _one_at_a_time(folder / "publishing.lock"):
+                report_file.unlink(missing_ok=True)
+                results.replace(results_file)
+                report.replace(report_file)
     except OSError as error:
-        raise HarnessError(f"cannot write the results to {file}: {error.strerror}") from error
-    finally:
-        if unfinished:
-            unfinished.unlink(missing_ok=True)  # gone already if it became the results
+        where = error.filename2 or error.filename or folder
+        raise HarnessError(f"cannot write {where}: {error.strerror}") from error
+
+
+@contextmanager
+def _one_at_a_time(lock_file: Path) -> Iterator[None]:
+    """Wait until no other process is in here, so that the files of two runs cannot mix.
+
+    The lock is that of an empty SQLite database, which works the same on Windows and Linux. The
+    system lets go of it when a process ends, however it ends, so the file itself can stay.
+    """
+    try:
+        with closing(sqlite3.connect(lock_file, LOCK_SECONDS, isolation_level=None)) as lock:
+            lock.execute("BEGIN EXCLUSIVE")
+            yield
+    except sqlite3.Error as error:
+        raise HarnessError(f"cannot lock {lock_file}: {error}") from error
