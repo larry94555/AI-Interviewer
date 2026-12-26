@@ -211,7 +211,7 @@ This is the minimal M0 harness (HARNESS-0): a simulator with known truth that te
 
 **Milestone test:** one `interviewer harness run` produces the full report (bias, calibration, time estimate) and `planning/m0-results.md` states the harness exit.
 
-### R15. Tier 0 simulator (Medium) · items EVAL-1, EVAL-5
+### R15. Tier 0 simulator (Medium) · items EVAL-1, EVAL-5 · Done in [PR #21](https://github.com/larry94555/ai-interviewer/pull/21)
 - Profiles that assign every claim a true outcome: core only; one branch deep, rest absent; details without core; uniform partial; misconception prone; evasive; random.
 - A grader noise model that pre-generates a complete noisy grade vector per simulated interview; the policy sees only the grades it selects.
 - Log lines: `sim.run.start`, `sim.run.end`.
