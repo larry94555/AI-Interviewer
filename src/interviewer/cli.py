@@ -18,7 +18,7 @@ from interviewer.config import ConfigError, LoadedConfig, load_config
 from interviewer.logs import log_event, setup_logging
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
-from interviewer.score import GradesError, load_grades, mastery_score, topic_scores
+from interviewer.score import GradesError, load_grades, reported_mastery, topic_scores
 from interviewer.spike import session_spike
 from interviewer.tree import (
     TopicTree,
@@ -173,7 +173,7 @@ def _show_weights(file: Path) -> None:
 def _show_score(tree_file: Path, grades_file: Path) -> None:
     tree, _ = _load_weighted_tree(tree_file)
     scores = topic_scores(tree, load_grades(grades_file, tree))
-    mastery = mastery_score(scores)
+    total = reported_mastery(scores, decimals=4)
     print("  Points   Score    Earned  Topic")
     for score in scores:
         weight = score.weight
@@ -182,10 +182,9 @@ def _show_score(tree_file: Path, grades_file: Path) -> None:
             f"{weight.points:8.4f}{100 * score.score:8.2f}{score.earned:10.4f}"
             f"{indent}{weight.topic.id} {weight.topic.title}"
         )
-    print(f"{math.fsum(score.weight.points for score in scores):8.4f}{mastery:18.4f}  Total")
-    # Half up, as a spreadsheet rounds: 11.625 is 11.63, where Python alone would print 11.62.
-    print(f"Mastery Score: {math.floor(round(mastery * 100, 6) + 0.5) / 100:.2f}")
-    log_event(logging.INFO, "score.end", topics=len(scores), mastery=round(mastery, 4))
+    print(f"{math.fsum(score.weight.points for score in scores):8.4f}{total:18.4f}  Total")
+    print(f"Mastery Score: {reported_mastery(scores):.2f}")
+    log_event(logging.INFO, "score.end", topics=len(scores), mastery=total)
 
 
 def _start() -> tuple[LoadedConfig, ModelConfig]:

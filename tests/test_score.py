@@ -5,7 +5,14 @@ from typing import Any
 import pytest
 
 from interviewer.cli import main
-from interviewer.score import Grade, GradesError, load_grades, mastery_score, topic_scores
+from interviewer.score import (
+    Grade,
+    GradesError,
+    load_grades,
+    mastery_score,
+    reported_mastery,
+    topic_scores,
+)
 from interviewer.tree import TopicTree
 
 SOURCE = {"file": "a.md", "page": 1}
@@ -132,7 +139,7 @@ def test_a_topic_score_is_the_average_of_its_answered_claims(
         ("{", "does not hold grades: Expecting property name"),
         ("[" * 100_000, "does not hold grades: "),
         ('{"A-c1": "Met", "A-c1": "Not met"}', "A-c1 is in it 2 times"),
-        ('{"A-c9": "Met"}', "does not fit the topic tree:\n  A-c9 is not a claim in the tree$"),
+        ('{"A-c9": "Met"}', "do not fit the topic tree:\n  A-c9 is not a claim in the tree$"),
         ('{"B-c1": "Met"}', "B-c1 is the id of 2 claims in the tree"),
         (json.dumps({f"X-c{n}": "Met" for n in range(7)}), r"X-c4 is not .*\n  and 2 more$"),
     ],
@@ -141,6 +148,39 @@ def test_grades_that_cannot_be_used_are_refused(tmp_path: Path, text: str, messa
     tree = _tree(_topic("A"), _topic("B"), _topic("B"))
     with pytest.raises(GradesError, match=message):
         load_grades(_save(tmp_path, "grades.json", text), tree)
+
+
+@pytest.mark.parametrize(
+    ("grades", "message"),
+    [
+        ({"A-c1": "met"}, "A-c1 has the unknown grade 'met'"),
+        ({"A-c9": "Met"}, "A-c9 is not a claim in the tree"),
+        ({"A": "Met"}, "A is a topic"),
+        ({"B-c1": "Met"}, "B-c1 is the id of 2 claims in the tree"),
+    ],
+)
+def test_grades_that_come_from_no_file_are_checked_too(grades: Any, message: str) -> None:
+    with pytest.raises(GradesError, match=message):
+        topic_scores(_tree(_topic("A"), _topic("B"), _topic("B")), grades)
+
+
+def test_100_is_only_reported_for_full_mastery() -> None:
+    """A tree that keeps the shape rules, where the smallest topic is worth 0.002 points."""
+
+    def branch(id_: str, level: int) -> dict[str, Any]:
+        below = [branch(f"{id_}.1", level + 1)] if level < 4 else []
+        others = [_topic(f"{id_}.{n}") for n in range(2, 9)] if level < 4 else []
+        return _topic(id_, *below, *others)
+
+    tree = _tree(branch("A", 1), _topic("B"), _topic("C"))
+    grades = _all("Met", *[topic.id for _, topic in tree.walk()])
+    assert reported_mastery(topic_scores(tree, grades)) == 100
+    for n in range(1, 6):
+        del grades[f"A.1.1.1-c{n}"]
+    scores = topic_scores(tree, grades)
+    assert mastery_score(scores) == pytest.approx(99.998046875)
+    assert reported_mastery(scores) == 99.99
+    assert reported_mastery(scores, decimals=4) == 99.998
 
 
 def test_grades_files_that_cannot_be_read_are_refused(tmp_path: Path) -> None:

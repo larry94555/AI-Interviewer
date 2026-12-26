@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 
@@ -57,14 +57,10 @@ def load_grades(path: Path, tree: TopicTree) -> dict[str, Grade]:
         raise _load_error(path, f"{path} does not hold grades:{explain(error)}") from error
     except (ValueError, RecursionError) as error:
         raise _load_error(path, f"{path} does not hold grades: {error}") from error
-    problems = _id_problems(grades, tree)
-    if problems:
-        shown = "".join(f"\n  {problem}" for problem in problems[:ERRORS_SHOWN])
-        more = len(problems) - ERRORS_SHOWN
-        raise _load_error(
-            path,
-            f"{path} does not fit the topic tree:{shown}" + (f"\n  and {more} more" * (more > 0)),
-        )
+    try:
+        _check(grades, tree)
+    except GradesError as error:
+        raise _load_error(path, f"{path}: {error}") from error
     log_event(logging.INFO, "grades.loaded", file=path, grades=len(grades))
     return grades
 
@@ -82,20 +78,27 @@ def _no_repeats(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return dict(pairs)
 
 
-def _id_problems(grades: Mapping[str, Grade], tree: TopicTree) -> list[str]:
+def _check(grades: Mapping[str, Grade], tree: TopicTree) -> None:
+    """Refuse grades that would be left out or counted twice without a word."""
     topics = [topic for _, topic in tree.walk()]
     topic_ids = {topic.id for topic in topics}
     claims = Counter(claim.id for topic in topics for claim in topic.claims)
     problems = []
-    for id_ in grades:
-        if id_ in topic_ids:
+    for id_, grade in grades.items():
+        if grade not in get_args(Grade):
+            problems.append(f"{id_} has the unknown grade {grade!r}")
+        elif id_ in topic_ids:
             # Worked example 3: a topic cannot be known apart from its details.
             problems.append(f"{id_} is a topic, and only its claims can be graded")
         elif claims[id_] == 0:
             problems.append(f"{id_} is not a claim in the tree")
         elif claims[id_] > 1:
             problems.append(f"{id_} is the id of {claims[id_]} claims in the tree")
-    return problems
+    if problems:
+        lines = problems[:ERRORS_SHOWN]
+        if len(problems) > ERRORS_SHOWN:
+            lines.append(f"and {len(problems) - ERRORS_SHOWN} more")
+        raise GradesError("the grades do not fit the topic tree:\n  " + "\n  ".join(lines))
 
 
 def topic_scores(tree: TopicTree, grades: Mapping[str, Grade]) -> list[TopicScore]:
@@ -103,7 +106,9 @@ def topic_scores(tree: TopicTree, grades: Mapping[str, Grade]) -> list[TopicScor
 
     It is the average grade of the topic's own claims that were asked and answered. A topic with
     none was never reached: it scores 0 and is not guessed from other topics.
+    Grades that do not fit the tree raise ``GradesError``, wherever they come from.
     """
+    _check(grades, tree)
     scores = []
     for weight in topic_weights(tree):
         given = [grades[claim.id] for claim in weight.topic.claims if claim.id in grades]
@@ -113,5 +118,18 @@ def topic_scores(tree: TopicTree, grades: Mapping[str, Grade]) -> list[TopicScor
 
 
 def mastery_score(scores: list[TopicScore]) -> float:
-    """From 0 to 100. Only a full score in every topic gives 100."""
+    """From 0 to 100, not rounded."""
     return math.fsum(score.earned for score in scores)
+
+
+def reported_mastery(scores: list[TopicScore], decimals: int = 2) -> float:
+    """The Mastery Score as it is shown. Only a full score in every topic gives 100.
+
+    Half up, as a spreadsheet rounds: 11.625 is 11.63, where Python alone would give 11.62.
+    Anything less than full mastery that would round to 100 is 99.99 (with 2 decimals).
+    """
+    unit: int = 10**decimals
+    rounded = math.floor(round(mastery_score(scores) * unit, 6) + 0.5)
+    if any(score.score < 1 for score in scores):
+        rounded = min(rounded, 100 * unit - 1)
+    return rounded / unit

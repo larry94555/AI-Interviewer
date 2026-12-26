@@ -69,7 +69,7 @@ interviewer score topics.json grades.json
 {"A-c1": "Met", "A-c2": "Partially met", "A.1-c1": "Not met", "A.1-c2": "Not answered"}
 ```
 
-A topic's score is the average grade of its own claims: `Met` counts 100, `Partially met` 50 and `Not met` 0. A claim that is `Not answered` or not in the file is left out of the average. A topic with no graded claim scores 0, so only an interview that reaches every topic can give 100. The Mastery Score adds up each topic's points times its score. It does not call Claude. For now you write the grades by hand; later they come from the interview.
+A topic's score is the average grade of its own claims: `Met` counts 100, `Partially met` 50 and `Not met` 0. A claim that is `Not answered` or not in the file is left out of the average. A topic with no graded claim scores 0, so only an interview that reaches every topic can give 100. A score just below that is shown as 99.99, never rounded up to 100. The Mastery Score adds up each topic's points times its score. It does not call Claude. For now you write the grades by hand; later they come from the interview.
 
 ## Settings
 
