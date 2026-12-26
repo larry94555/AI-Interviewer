@@ -63,7 +63,7 @@ interviewer score topics.json grades.json
 - `"level_shares": [75, 25]`, beside `"topics"`: this content's own shares, one for each level, adding to 100. A tree with more than 4 levels needs them, because it has no default.
 - `"importance": 2`, in a main topic: it counts twice as much as a main topic with the default of 1. Any number above 0, up to 100.
 
-`score` prints the score of each topic and the Mastery Score. `grades.json` holds the grade of each claim that was asked, by its id:
+`score` prints the score of each topic, the Mastery Score and the Accuracy Score. `grades.json` holds the grade of each claim that was asked, by its id:
 
 ```json
 {"A-c1": "Met", "A-c2": "Partially met", "A.1-c1": "Not met", "A.1-c2": "Not answered"}
@@ -71,7 +71,11 @@ interviewer score topics.json grades.json
 
 A topic's score is the average grade of its own claims: `Met` counts 100, `Partially met` 50 and `Not met` 0. A claim that is `Not answered` or not in the file is left out of the average. A topic with no graded claim scores 0, so only an interview that reaches every topic can give 100. A score just below that is shown as 99.99, never rounded up to 100. The Mastery Score adds up each topic's points times its score.
 
-The `Asked` column shows how much of a topic was asked, such as `4 of 12` of its claims, or `not reached`. It counts only the claims that make up the score, so one that is `Not answered` is not in it. The last line shows the points of all the topics that were reached, whatever they scored. It is the highest Mastery Score those topics could give. `score` does not call Claude. For now you write the grades by hand; later they come from the interview.
+The `Asked` column shows how much of a topic was asked, such as `4 of 12` of its claims, or `not reached`. It counts only the claims that make up the score, so one that is `Not answered` is not in it. The `Weight reached` line shows the points of all the topics that were reached, whatever they scored. It is the highest Mastery Score those topics could give.
+
+The `Accuracy` column shows how sure it is that the claims asked stand for the whole topic. It is the chance, in percent, that the topic's score would change by at most 10 points if all its claims were asked and answered. A claim that is `Not answered` counts as still open. The Accuracy Score is the average of that column over the topics that were reached, by their points. With no answers it is 0. It is 100 only when the claims still open can no longer move any reached topic by more than 10 points, which is always so when every claim of those topics has a grade. It says nothing about topics that were not reached: `Weight reached` shows those. The last line names the settings behind the Accuracy Score: before the first answer every grade is taken as equally likely (`priors uniform`), and the chances are not yet corrected against test interviews (`calibration none`). A tree with more than 15 claims in one topic is refused.
+
+`score` does not call Claude. For now you write the grades by hand; later they come from the interview.
 
 ## Settings
 

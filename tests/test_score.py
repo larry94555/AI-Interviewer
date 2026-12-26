@@ -208,19 +208,28 @@ def test_score_prints_every_topic_and_the_mastery_score(
     grades_file = _save(tmp_path, "grades.json", json.dumps(grades))
     assert main(["score", str(tree_file), str(grades_file)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "  Points   Score    Earned         Asked  Topic",
-        " 40.0000  100.00   40.0000        5 of 5  A About A",
-        "  5.0000   75.00    3.7500        2 of 5    A.1 About A.1",
-        "  5.0000    0.00    0.0000   not reached    A.2 About A.2",
-        " 50.0000    0.00    0.0000   not reached  B About B",
-        "100.0000           43.7500                Total",
+        "  Points   Score    Earned         Asked  Accuracy  Topic",
+        " 40.0000  100.00   40.0000        5 of 5    100.00  A About A",
+        "  5.0000   75.00    3.7500        2 of 5     42.86    A.1 About A.1",
+        "  5.0000    0.00    0.0000   not reached         -    A.2 About A.2",
+        " 50.0000    0.00    0.0000   not reached         -  B About B",
+        "100.0000           43.7500                          Total",
         "Mastery Score: 43.75",
+        "Accuracy Score: 93.65",
         "Weight reached: 45.00 of 100 points (2 of 4 topics)",
+        "Accuracy settings: within 10 points, method dirichlet-multinomial, priors uniform, "
+        "calibration none",
     ]
-    loaded, end = _logged(tmp_path)[-2:]
+    loaded, _, end = _logged(tmp_path)[-3:]
     assert (loaded["event"], loaded["grades"]) == ("grades.loaded", 9)
     assert (end["event"], end["topics"], end["mastery"]) == ("score.end", 4, 43.75)
-    assert (end["reached"], end["weight_reached"]) == (2, 45)
+    assert (end["reached"], end["weight_reached"], end["accuracy"]) == (2, 45, 93.6508)
+    assert end["snapshot"] == {
+        "method": "dirichlet-multinomial",
+        "priors": "uniform",
+        "calibration": "none",
+        "delta": 10,
+    }
 
 
 def test_the_mastery_score_is_rounded_half_up(
@@ -231,7 +240,7 @@ def test_the_mastery_score_is_rounded_half_up(
     grades_file = _save(tmp_path, "grades.json", json.dumps(grades))
     assert main(["score", str(tree_file), str(grades_file)]) == 0
     output = capsys.readouterr().out
-    assert " 0.6250                Total\nMastery Score: 0.63\n" in output
+    assert " 0.6250                          Total\nMastery Score: 0.63\n" in output
 
 
 def test_score_stops_at_grades_that_do_not_fit(

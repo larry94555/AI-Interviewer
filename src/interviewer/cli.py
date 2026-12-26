@@ -12,6 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from interviewer import __version__
+from interviewer.accuracy import accuracy
 from interviewer.agent_sdk import AgentSdkClient
 from interviewer.capacity import ContentError, capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, load_config
@@ -22,6 +23,7 @@ from interviewer.score import (
     GradesError,
     load_grades,
     reported_mastery,
+    reported_points,
     reported_reach,
     topic_scores,
 )
@@ -73,7 +75,9 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("file", type=Path, help="the topics.json file")
     weights = tree_commands.add_parser("weights", help="print how much each topic counts")
     weights.add_argument("file", type=Path, help="the topics.json file")
-    score = commands.add_parser("score", help="work out the Mastery Score from grades")
+    score = commands.add_parser(
+        "score", help="work out the Mastery and Accuracy Scores from grades"
+    )
     score.add_argument("tree", type=Path, help="the topics.json file")
     score.add_argument("grades", type=Path, help="the JSON file with the grade of each claim")
     return parser
@@ -179,21 +183,37 @@ def _show_weights(file: Path) -> None:
 def _show_score(tree_file: Path, grades_file: Path) -> None:
     tree, _ = _load_weighted_tree(tree_file)
     scores = topic_scores(tree, load_grades(grades_file, tree))
+    try:
+        result = accuracy(scores)
+    except TreeError as error:
+        log_event(logging.ERROR, "tree.shape_error", file=tree_file, problems=1)
+        raise TreeError(f"{tree_file}: {error}") from error
+    chances = iter([topic.chance for topic in result.topics])  # of the reached topics, in order
     total = reported_mastery(scores, decimals=4)
-    print("  Points   Score    Earned         Asked  Topic")
+    print("  Points   Score    Earned         Asked  Accuracy  Topic")
     for score in scores:
         weight = score.weight
-        asked = f"{score.asked} of {len(weight.topic.claims)}" if score.reached else "not reached"
+        asked, sure = "not reached", "-"
+        if score.reached:
+            asked = f"{score.asked} of {len(weight.topic.claims)}"
+            chance = next(chances)
+            sure = f"{reported_points(100 * chance, chance == 1):.2f}"
         indent = "  " * weight.level
         print(
-            f"{weight.points:8.4f}{100 * score.score:8.2f}{score.earned:10.4f}{asked:>14}"
+            f"{weight.points:8.4f}{100 * score.score:8.2f}{score.earned:10.4f}{asked:>14}{sure:>10}"
             f"{indent}{weight.topic.id} {weight.topic.title}"
         )
-    print(f"{math.fsum(score.weight.points for score in scores):8.4f}{total:18.4f}{'':14}  Total")
+    print(f"{math.fsum(score.weight.points for score in scores):8.4f}{total:18.4f}{'':24}  Total")
     print(f"Mastery Score: {reported_mastery(scores):.2f}")
-    reached = sum(score.reached for score in scores)
+    print(f"Accuracy Score: {result.reported():.2f}")
+    reached = len(result.topics)
     points = reported_reach(scores)
     print(f"Weight reached: {points:.2f} of 100 points ({reached} of {len(scores)} topics)")
+    snapshot = result.snapshot
+    print(
+        f"Accuracy settings: within {snapshot.delta:g} points, method {snapshot.method}, "
+        f"priors {snapshot.priors}, calibration {snapshot.calibration}"
+    )
     log_event(
         logging.INFO,
         "score.end",
@@ -201,6 +221,8 @@ def _show_score(tree_file: Path, grades_file: Path) -> None:
         reached=reached,
         weight_reached=points,
         mastery=total,
+        accuracy=result.reported(decimals=4),
+        snapshot=asdict(snapshot),
     )
 
 
