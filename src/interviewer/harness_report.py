@@ -1,0 +1,200 @@
+"""The HTML report of ``interviewer harness run`` (EVAL-6): one file that needs nothing else."""
+
+import logging
+from collections.abc import Sequence
+from itertools import groupby
+from pathlib import Path
+
+from interviewer.harness import replacing
+from interviewer.logs import log_event
+from interviewer.metrics import (
+    MAX_BAND_GAP,
+    MAX_BIAS,
+    MAX_ERROR,
+    MIN_BAND_TOPICS,
+    Metrics,
+)
+from interviewer.policy import TARGET_ACCURACY
+
+_STYLE = """
+:root { color-scheme: light dark; --page: #f9f9f9; --card: #ffffff; --ink: #191919;
+  --soft: #666666; --grid: #e7e7e7; --data: #257de0; }
+@media (prefers-color-scheme: dark) { :root { --page: #0b0b0b; --card: #191919; --ink: #efefef;
+  --soft: #9c9c9c; --grid: #303030; --data: #338ced; } }
+body { background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, sans-serif;
+  max-width: 1080px; margin: 2rem auto; padding: 0 1rem; }
+section { background: var(--card); border-radius: 8px; padding: 1rem 1.5rem; margin: 1.5rem 0; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: .3rem .8rem; text-align: right; border-bottom: 1px solid var(--grid); }
+td { white-space: nowrap; }
+th { color: var(--soft); font-weight: 500; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+td.miss { font-weight: 700; }
+.plots { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; }
+figure { margin: 0; }
+figcaption { font-weight: 600; }
+.note { color: var(--soft); }
+svg { display: block; max-width: 100%; }
+svg text { fill: var(--soft); font: 11px system-ui, sans-serif; }
+.grid { stroke: var(--grid); }
+.allowed { fill: var(--grid); opacity: .6; }
+.data { fill: var(--data); stroke: var(--card); stroke-width: 2; }
+.few { fill: var(--card); stroke: var(--data); stroke-width: 2; }
+"""
+
+
+def write_report(
+    file: Path, groups: Sequence[Metrics], runs: int, questions: int, seed: int
+) -> None:
+    """Replace the report by one about these groups, which are in the order of their policies."""
+    if groups:
+        body = _guide() + "".join(
+            _policy_section(policy, list(profiles))
+            for policy, profiles in groupby(groups, key=lambda group: group.policy)
+        )
+    else:
+        body = "<p>Nothing to report: no interview was held out. It takes at least 8 runs.</p>"
+    with replacing(file, "report") as page:
+        page.write(
+            '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            f"<title>Harness report</title>\n<style>{_STYLE}</style>\n</head>\n<body>\n"
+            "<h1>Harness report</h1>\n"
+            f"<p>{runs} simulated interviews of up to {questions} questions for each policy and "
+            f"kind of candidate, seed {seed}. Only the held out ones are measured here.</p>\n"
+            f"{body}</body>\n</html>\n"
+        )
+    log_event(logging.INFO, "harness.report.written", file=file, groups=len(groups))
+
+
+def _guide() -> str:
+    return f"""<section>
+<h2>What is measured</h2>
+<ul>
+<li><b>Bias</b> and <b>error</b>: how far the Mastery Score is from M*, the score if every claim of
+the topics that were reached had a grade. Bias is the average difference (above 0 means the score is
+too high), error the average distance. Target T-2, for interviews of about 30 minutes (25 to 40
+questions): a bias of at most {MAX_BIAS} points either way and an error of at most {MAX_ERROR}.</li>
+<li><b>Questions to {TARGET_ACCURACY}</b>: the median number of questions until the Accuracy Score
+first was {TARGET_ACCURACY}, or a dash if it never was in most interviews. <b>Reached
+{TARGET_ACCURACY}</b> is the share of interviews in which it was.</li>
+<li><b>Confidence</b>: the app states, for each topic it reached, the chance that the topic's score
+is close to its score if all its claims were asked. Topics are put in bands by that chance. Of the
+topics given about 70%, about 70% should turn out close. Target T-3: within {MAX_BAND_GAP} points in
+every band. A band with fewer than {MIN_BAND_TOPICS} topics is not judged, because luck alone could
+make it miss; more <code>--runs</code> fill it. Topics that were certain (100%) are left out.</li>
+</ul>
+</section>
+"""
+
+
+def _policy_section(policy: str, groups: Sequence[Metrics]) -> str:
+    plots = "".join(
+        f"<figure><figcaption>{group.profile}</figcaption>{_reliability_plot(group)}</figure>\n"
+        for group in groups
+    )
+    return f"""<section>
+<h2>Policy: {policy}</h2>
+<div class="scroll">{_summary_table(groups)}</div>
+<h3>Confidence in each topic</h3>
+<p class="note">Across: the chance the app stated. Up: how often it was right. A dot is one band:
+inside the gray strip it meets the target, and a hollow one has too few topics to judge.</p>
+<div class="plots">
+{plots}</div>
+<details><summary>The numbers behind these plots</summary>
+<div class="scroll">{_band_table(groups)}</div></details>
+</section>
+"""
+
+
+def _table(headings: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
+    head = "".join(f"<th>{heading}</th>" for heading in headings)
+    body = "".join(f"<tr>{''.join(cells)}</tr>\n" for cells in rows)
+    return f"<table>\n<thead><tr>{head}</tr></thead>\n<tbody>\n{body}</tbody></table>"
+
+
+def _cell(text: object) -> str:
+    return f"<td>{text}</td>"
+
+
+def _verdict(text: str, meets_target: bool) -> str:
+    return _cell(f"{text} ✓") if meets_target else f'<td class="miss">{text} ✗ misses</td>'
+
+
+def _summary_table(groups: Sequence[Metrics]) -> str:
+    rows = []
+    for group in groups:
+        judged = group.judged_bands
+        good = sum(band.meets_target for band in judged)
+        reached = 100 * group.reached_target / group.interviews
+        median = group.questions_to_target
+        rows.append(
+            [
+                _cell(group.profile),
+                _cell(group.interviews),
+                _verdict(f"{group.bias:+.2f}", group.bias_meets_target),
+                _verdict(f"{group.error:.2f}", group.error_meets_target),
+                _cell("–" if median is None else median),
+                _cell(f"{reached:.0f}%"),
+                _verdict(f"{good} of {len(judged)}", good == len(judged))
+                if judged
+                else _cell("too few topics"),
+                _cell(group.certain_topics),
+            ]
+        )
+    headings = (
+        "Candidate",
+        "Interviews",
+        "Bias (T-2)",
+        "Error (T-2)",
+        f"Questions to {TARGET_ACCURACY}",
+        f"Reached {TARGET_ACCURACY}",
+        "Judged bands on target (T-3)",
+        "Certain topics",
+    )
+    return _table(headings, rows)
+
+
+def _band_table(groups: Sequence[Metrics]) -> str:
+    rows = [
+        [
+            _cell(group.profile),
+            _cell(f"{band.stated:.1f}%"),
+            _cell(f"{band.observed:.1f}%"),
+            _cell(band.topics),
+            _verdict(f"{band.observed - band.stated:+.1f}", band.meets_target)
+            if band.judged
+            else _cell("too few topics"),
+        ]
+        for group in groups
+        for band in group.bands
+    ]
+    return _table(("Candidate", "Stated", "Right", "Topics", "Difference (T-3)"), rows)
+
+
+def _reliability_plot(group: Metrics) -> str:
+    """Stated against observed, with the strip that meets the target around the diagonal."""
+    left, top, side, gap = 40, 8, 180, MAX_BAND_GAP
+
+    def at(stated: float, observed: float) -> str:
+        return f"{left + side * stated / 100:.1f},{top + side * (1 - observed / 100):.1f}"
+
+    strip = ((0, 0), (0, gap), (100 - gap, 100), (100, 100), (100, 100 - gap), (gap, 0))
+    parts = [f'<polygon class="allowed" points="{" ".join(at(*corner) for corner in strip)}"/>']
+    for tick in (0, 50, 100):
+        x, y = at(tick, tick).split(",")
+        parts.append(
+            f'<line class="grid" x1="{left}" x2="{left + side}" y1="{y}" y2="{y}"/>'
+            f'<line class="grid" x1="{x}" x2="{x}" y1="{top}" y2="{top + side}"/>'
+            f'<text x="{x}" y="{top + side + 16}" text-anchor="middle">{tick}%</text>'
+            f'<text x="{left - 6}" y="{float(y) + 4}" text-anchor="end">{tick}%</text>'
+        )
+    for band in group.bands:
+        x, y = at(band.stated, band.observed).split(",")
+        parts.append(
+            f'<circle class="{"data" if band.judged else "few"}" cx="{x}" cy="{y}" r="5">'
+            f"<title>Stated {band.stated:.1f}%, right {band.observed:.1f}%, "
+            f"{band.topics} topics</title></circle>"
+        )
+    return f'<svg width="236" viewBox="0 0 236 212" role="img">{"".join(parts)}</svg>'

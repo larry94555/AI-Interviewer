@@ -1,0 +1,144 @@
+from typing import Any
+
+import pytest
+
+from interviewer.accuracy import DEFAULT_SNAPSHOT
+from interviewer.harness import RunResult, TopicResult, run_batch
+from interviewer.metrics import ALL_PROFILES, Band, GroupedMetrics, Metrics
+
+Counts = tuple[int, int, int]
+
+
+def _topic(accuracy: float, counts: Counts = (0, 0, 1), pool: Counts = (0, 0, 10)) -> TopicResult:
+    return TopicResult(
+        topic="A",
+        level=1,
+        points=100,
+        counts=counts,
+        pool_counts=pool,
+        score=0,
+        pool_score=0,
+        accuracy=accuracy,
+    )
+
+
+def _run(mastery: float = 50, topics: tuple[TopicResult, ...] = (), **changes: Any) -> RunResult:
+    values: dict[str, Any] = {
+        "policy": "adaptive",
+        "profile": "random",
+        "run": 8,
+        "split": "held_out",
+        "seed": 1,
+        "tree_topics": 10,
+        "questions": 30,
+        "asked": 30,
+        "questions_to_target": None,
+        "mastery": mastery,
+        "sampling_reference": 50,
+        "true_mastery": 50,
+        "accuracy": 50,
+        "snapshot": DEFAULT_SNAPSHOT,
+        "topics": topics,
+    }
+    return RunResult(**(values | changes))
+
+
+def _groups(*results: RunResult) -> list[Metrics]:
+    metrics = GroupedMetrics()
+    metrics.add(results)
+    return metrics.groups()
+
+
+def test_bias_has_a_sign_and_error_does_not() -> None:
+    (group,) = _groups(_run(40), _run(56), _run(52))
+    assert group.bias == pytest.approx(-2 / 3)
+    assert group.error == pytest.approx(6)
+    assert group.interviews == 3
+
+
+@pytest.mark.parametrize(
+    ("mastery", "bias_good", "error_good"),
+    [(55, True, True), (45, True, True), (55.1, False, True), (44.9, False, True)]
+    + [(58, False, True), (58.1, False, False), (41.9, False, False)],
+)
+def test_the_mastery_targets_include_their_limits(
+    mastery: float, bias_good: bool, error_good: bool
+) -> None:
+    (group,) = _groups(_run(mastery))
+    assert (group.bias_meets_target, group.error_meets_target) == (bias_good, error_good)
+
+
+def test_training_runs_do_not_count() -> None:
+    (group,) = _groups(_run(52), _run(90, split="training"))
+    assert (group.interviews, group.bias) == (1, 2)
+    assert _groups(_run(split="training")) == []
+
+
+def test_each_policy_has_its_profiles_and_then_all_of_them_together() -> None:
+    groups = _groups(
+        _run(52, profile="random"),
+        _run(60, profile="evasive"),
+        _run(70, profile="random", policy="goal_default"),
+    )
+    assert [(group.policy, group.profile, group.bias) for group in groups] == [
+        ("adaptive", "random", 2),
+        ("adaptive", "evasive", 10),
+        ("adaptive", ALL_PROFILES, 6),
+        ("goal_default", "random", 20),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("needed", "median", "reached"),
+    [([10, 20, 30], 20, 3), ([10, 20, None, None], 20, 2), ([10, None, None], None, 1)],
+)
+def test_an_interview_that_never_reached_the_target_counts_as_the_slowest(
+    needed: list[int | None], median: int | None, reached: int
+) -> None:
+    (group,) = _groups(*(_run(questions_to_target=questions) for questions in needed))
+    assert (group.questions_to_target, group.reached_target) == (median, reached)
+
+
+def test_a_band_compares_the_chances_stated_with_how_often_they_were_right() -> None:
+    right = (0, 0, 9)  # the claim asked was Met, and so is the whole pool
+    exactly_10_off = (1, 0, 9)
+    wrong = (1, 1, 8)
+    (group,) = _groups(
+        _run(topics=(_topic(70, pool=right), _topic(79.9, pool=wrong))),
+        _run(topics=(_topic(72, pool=exactly_10_off), _topic(80, pool=wrong))),
+    )
+    assert [band.topics for band in group.bands] == [3, 1]
+    assert group.bands[0].stated == pytest.approx((70 + 79.9 + 72) / 3)
+    assert group.bands[0].observed == pytest.approx(200 / 3)
+    assert (group.bands[1].stated, group.bands[1].observed) == (80, 0)
+
+
+def test_topics_that_were_certain_are_counted_apart() -> None:
+    (group,) = _groups(_run(topics=(_topic(100), _topic(99.9))))
+    assert group.certain_topics == 1
+    assert [band.topics for band in group.bands] == [1]
+
+
+def test_a_band_is_judged_only_with_enough_topics() -> None:
+    (few,) = _groups(_run(topics=(_topic(95),) * 99))
+    (enough,) = _groups(_run(topics=(_topic(95),) * 100))
+    assert (few.judged_bands, enough.judged_bands) == ((), enough.bands)
+
+
+@pytest.mark.parametrize(
+    ("observed", "good"), [(60, True), (80, True), (59.9, False), (80.1, False)]
+)
+def test_a_band_may_be_10_points_off(observed: float, good: bool) -> None:
+    assert Band(topics=100, stated=70, observed=observed).meets_target == good
+
+
+def test_the_metrics_of_real_runs_match_their_results() -> None:
+    results = list(run_batch("adaptive", "random", 20, 30, 1))
+    held_out = [result for result in results if result.split == "held_out"]
+    (group,) = _groups(*results)
+    topics = [topic for result in held_out for topic in result.topics]
+    assert group.interviews == len(held_out) == 6
+    assert group.certain_topics + sum(band.topics for band in group.bands) == len(topics)
+    right = [abs(topic.score - topic.pool_score) <= 10 + 1e-9 for topic in topics]
+    observed = sum(band.topics * band.observed / 100 for band in group.bands)
+    assert observed + group.certain_topics == pytest.approx(sum(right))

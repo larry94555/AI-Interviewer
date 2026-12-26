@@ -18,7 +18,9 @@ from interviewer.agent_sdk import AgentSdkClient
 from interviewer.capacity import ContentError, capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, load_config
 from interviewer.harness import MAX_RUNS, HarnessError, save_batches, split_of
+from interviewer.harness_report import write_report
 from interviewer.logs import log_event, setup_logging
+from interviewer.metrics import GroupedMetrics
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.policy import POLICIES, PolicyRun
@@ -114,7 +116,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--seed", type=int, default=1, help="another number gives another tree and interview"
     )
     run = harness_commands.add_parser(
-        "run", help="run many simulated interviews and save what each one scored"
+        "run",
+        help="run many simulated interviews, save what each one scored and report how good it is",
     )
     run.add_argument("--policy", choices=POLICIES, help="only this one (default: all)")
     run.add_argument("--profile", choices=PROFILES, help="only this one (default: all)")
@@ -184,8 +187,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif args.harness_command == "run":
                 policies = [args.policy] if args.policy else list(POLICIES)
                 profiles = [args.profile] if args.profile else list(PROFILES)
-                file = config.settings.harness_file
-                _run_harness(file, policies, profiles, args.runs, args.questions, args.seed)
+                files = (config.settings.harness_file, config.settings.harness_report_file)
+                _run_harness(*files, policies, profiles, args.runs, args.questions, args.seed)
             else:
                 _show_simulation(args.profile, args.runs, args.seed)
         elif args.config_command == "models":
@@ -355,6 +358,7 @@ def _show_replay(policy: str, profile: str, questions: int, seed: int) -> None:
 
 def _run_harness(
     file: Path,
+    report_file: Path,
     policies: Sequence[str],
     profiles: Sequence[str],
     runs: int,
@@ -368,7 +372,9 @@ def _run_harness(
     print(
         "Policy        Profile               Asked  Mastery      M*  M_true  Accuracy", flush=True
     )
+    metrics = GroupedMetrics()
     for results in save_batches(file, policies, profiles, runs, questions, seed):
+        metrics.add(results)
         columns = zip(
             *(
                 (r.asked, r.mastery, r.sampling_reference, r.true_mastery, r.accuracy)
@@ -383,6 +389,8 @@ def _run_harness(
             flush=True,  # a batch takes seconds: show each one as it is done
         )
     print(f"Results: {file}")
+    write_report(report_file, metrics.groups(), runs, questions, seed)
+    print(f"Report: {report_file}")
 
 
 def _start() -> tuple[LoadedConfig, ModelConfig]:

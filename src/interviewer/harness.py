@@ -8,18 +8,25 @@ import logging
 import tempfile
 import time
 from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import cache
 from itertools import count
 from pathlib import Path
-from typing import Literal
+from typing import IO, Literal
 
-from interviewer.accuracy import ScoringSnapshot, accuracy
+from interviewer.accuracy import (
+    DEFAULT_SNAPSHOT,
+    ScoringSnapshot,
+    accuracy,
+    average_chance,
+    sample_chance,
+)
 from interviewer.logs import log_event, only_warnings
-from interviewer.policy import POLICIES, PolicyRun
+from interviewer.policy import POLICIES, TARGET_ACCURACY, PolicyRun
 from interviewer.score import Grade, mastery_score, topic_scores
 from interviewer.simulate import simulate
-from interviewer.tree import TopicTree, synthetic_tree
+from interviewer.tree import TopicTree, synthetic_tree, topic_weights
 
 # Of every 10 runs, the last 3 are held out: nothing may be fitted on them (EVAL-4).
 HELD_OUT = (8, 9, 0)
@@ -63,6 +70,8 @@ class RunResult:
     tree_topics: int  # in the whole tree, reached or not
     questions: int  # the length of the interview
     asked: int  # below questions when the policy ended the interview
+    # How many questions it took until the Accuracy Score first was TARGET_ACCURACY, if it ever was.
+    questions_to_target: int | None
     mastery: float
     # M*: the Mastery Score if every claim of the reached topics had a grade.
     sampling_reference: float
@@ -110,10 +119,16 @@ def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -
     tree = synthetic_tree(seed)
     (candidate,) = simulate(tree, profile, 1, seed)
     policy_run = PolicyRun(POLICIES[policy], tree, seed, questions)
+    progress = _Progress(tree)
+    questions_to_target = None
     grades: dict[str, Grade] = {}
     while policy_run.move is not None and len(grades) < questions:
-        answer = candidate.ask(policy_run.move.claim_id)
+        move = policy_run.move
+        answer = candidate.ask(move.claim_id)
         grades |= answer
+        progress.add(move.topic_id, answer[move.claim_id])
+        if questions_to_target is None and progress.accuracy() >= TARGET_ACCURACY:
+            questions_to_target = len(grades)
         policy_run.answer(*answer.values())
     scores = topic_scores(tree, grades)
     result = accuracy(scores)
@@ -136,6 +151,7 @@ def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -
         tree_topics=len(scores),
         questions=questions,
         asked=len(grades),
+        questions_to_target=questions_to_target,
         mastery=mastery_score(scores),
         sampling_reference=mastery_score(pools),
         true_mastery=mastery_score(topic_scores(tree, candidate.truth)),
@@ -157,6 +173,29 @@ def _interview(policy: str, profile: str, run: int, questions: int, seed: int) -
     )
 
 
+class _Progress:
+    """The Accuracy Score after each answer. ``accuracy`` gives the same, but far more slowly."""
+
+    def __init__(self, tree: TopicTree) -> None:
+        self._weights = {weight.topic.id: weight for weight in topic_weights(tree)}
+        self._grades: dict[str, list[Grade]] = {}
+        self._topics: dict[str, tuple[float, float]] = {}  # the points and P_t of those reached
+
+    def add(self, topic_id: str, grade: Grade) -> None:
+        if grade == "Not answered":
+            return
+        grades = self._grades.setdefault(topic_id, [])
+        grades.append(grade)
+        counts = (grades.count("Not met"), grades.count("Partially met"), grades.count("Met"))
+        weight = self._weights[topic_id]
+        size = len(weight.topic.claims)
+        chance = sample_chance(counts, size, weight.level, DEFAULT_SNAPSHOT)
+        self._topics[topic_id] = (weight.points, chance)
+
+    def accuracy(self) -> float:
+        return average_chance(self._topics.values())
+
+
 def save_batches(
     file: Path,
     policies: Sequence[str],
@@ -171,6 +210,19 @@ def save_batches(
     when all batches are done, so that a file that is there is always complete. Until then the
     rows are in a file of this call's own, so that two at the same time cannot mix.
     """
+    with replacing(file, "results") as lines:
+        for policy in policies:
+            for profile in profiles:
+                results = []
+                for result in run_batch(policy, profile, runs, questions, seed):
+                    lines.write(json.dumps(asdict(result)) + "\n")
+                    results.append(result)
+                yield results
+
+
+@contextmanager
+def replacing(file: Path, what: str) -> Iterator[IO[str]]:
+    """Write a file under a name of this call's own, which replaces ``file`` once complete."""
     unfinished: Path | None = None
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -184,16 +236,10 @@ def save_batches(
             delete=False,
         ) as lines:
             unfinished = Path(lines.name)
-            for policy in policies:
-                for profile in profiles:
-                    results = []
-                    for result in run_batch(policy, profile, runs, questions, seed):
-                        lines.write(json.dumps(asdict(result)) + "\n")
-                        results.append(result)
-                    yield results
+            yield lines
         unfinished.replace(file)
     except OSError as error:
-        raise HarnessError(f"cannot write the results to {file}: {error.strerror}") from error
+        raise HarnessError(f"cannot write the {what} to {file}: {error.strerror}") from error
     finally:
         if unfinished:
-            unfinished.unlink(missing_ok=True)  # gone already if it became the results
+            unfinished.unlink(missing_ok=True)  # gone already if it became the file

@@ -92,6 +92,25 @@ def test_an_interview_with_no_usable_answer_reaches_nothing() -> None:
         assert result.true_mastery > 0
 
 
+@pytest.mark.parametrize("policy", POLICIES)
+def test_the_questions_to_the_target_are_those_until_the_score_first_reached_it(
+    policy: str,
+) -> None:
+    found = set()
+    for profile in ("details_without_core", "evasive"):
+        for result in run_batch(policy, profile, 10, QUESTIONS, 1):
+            tree, _, grades = _again(result)
+            answers = list(grades.items())
+            scores = [
+                accuracy(topic_scores(tree, dict(answers[:asked]))).score
+                for asked in range(1, len(answers) + 1)
+            ]
+            first = next((n for n, score in enumerate(scores, 1) if score >= 90), None)
+            assert result.questions_to_target == first
+            found.add(first is None)
+    assert found == {True, False}
+
+
 def test_the_split_is_70_to_30_and_does_not_move_with_the_number_of_runs() -> None:
     held_out = [run for run in range(1, 101) if split_of(run) == "held_out"]
     assert len(held_out) == 30
@@ -166,9 +185,9 @@ def test_run_logs_each_batch_and_no_single_interview(isolated_home: Path) -> Non
     command = ["harness", "run", "--policy", "adaptive", "--runs", "3", "--profile"]
     assert main([*command, "random"]) == 0
     events = [entry["event"] for entry in _log(isolated_home)]
-    assert events[-2:] == ["harness.batch.start", "harness.batch.end"]
+    assert events[-3:] == ["harness.batch.start", "harness.batch.end", "harness.report.written"]
     assert not {"policy.move", "estimate.update"} & set(events)
-    end = _log(isolated_home)[-1]
+    end = _log(isolated_home)[-2]
     assert (end["policy"], end["profile"], end["runs"]) == ("adaptive", "random", 3)
     assert end["seconds"] > 0
 
@@ -202,7 +221,8 @@ def test_an_unfinished_run_keeps_the_earlier_results(
     monkeypatch.setattr("interviewer.harness.simulate", stop)
     assert main(["harness", "run", "--runs", "2", "--questions", "1"]) == 130
     assert _results_file(isolated_home).read_bytes() == before
-    assert list(_results_file(isolated_home).parent.iterdir()) == [_results_file(isolated_home)]
+    left = {file.name for file in _results_file(isolated_home).parent.iterdir()}
+    assert left == {"results.jsonl", "report.html"}
 
 
 def test_two_overlapping_runs_each_save_complete_results(tmp_path: Path) -> None:

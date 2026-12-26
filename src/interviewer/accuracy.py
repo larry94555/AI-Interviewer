@@ -1,7 +1,7 @@
 """The Accuracy Score: how sure it is that the claims asked stand for the whole pools (ACC-1)."""
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import astuple, dataclass
 from functools import cache
 
@@ -64,15 +64,21 @@ class Accuracy:
     @property
     def score(self) -> float:
         """From 0 to 100, not rounded: the average P_t by topic weight, 0 with no answers."""
-        total = math.fsum(topic.score.weight.points for topic in self.topics)
-        if total == 0:
-            return 0
-        earned = math.fsum(topic.score.weight.points * topic.chance for topic in self.topics)
-        return 100 * (earned / total)  # in this order, full certainty is exactly 100
+        return average_chance((topic.score.weight.points, topic.chance) for topic in self.topics)
 
     def reported(self, decimals: int = 2) -> float:
         """As it is shown."""
         return _reported(self.score, all(topic.certain for topic in self.topics), decimals)
+
+
+def average_chance(topics: Iterable[tuple[float, float]]) -> float:
+    """The Accuracy Score of the reached topics, each given as its points and its P_t."""
+    pairs = list(topics)
+    total = math.fsum(points for points, _ in pairs)
+    if total == 0:
+        return 0
+    earned = math.fsum(points * chance for points, chance in pairs)
+    return 100 * (earned / total)  # in this order, full certainty is exactly 100
 
 
 def _reported(percent: float, certain: bool, decimals: int) -> float:
@@ -129,21 +135,30 @@ def next_sample_chance(
     return math.sumprod(likely, chances) / math.fsum(likely)
 
 
-def _chance(
-    counts: tuple[int, int, int], pool: Sequence[float], delta: float
-) -> tuple[float, bool]:
-    """The chance, and whether it is certain.
+def within_delta(
+    counts: tuple[int, int, int], half_points: int, pool_size: int, delta: float
+) -> bool:
+    """Whether a pool that earns these half points scores within delta of the claims asked.
 
     Compares whole numbers, so that a pool score exactly delta points away always counts.
     """
+    _, partially_met, met = counts
+    asked = sum(counts)
+    gap = abs(half_points * asked - (partially_met + 2 * met) * pool_size)
+    return 100 * gap <= delta * 2 * asked * pool_size
+
+
+def _chance(
+    counts: tuple[int, int, int], pool: Sequence[float], delta: float
+) -> tuple[float, bool]:
+    """The chance, and whether it is certain."""
     _, partially_met, met = counts
     earned = partially_met + 2 * met  # in half points, like the places of pool
     asked = sum(counts)
     pool_size = len(pool) // 2
 
     def within(half_points: int) -> bool:
-        gap = abs(half_points * asked - earned * pool_size)
-        return 100 * gap <= delta * 2 * asked * pool_size
+        return within_delta(counts, half_points, pool_size, delta)
 
     # Every score from all open claims Not met to all of them Met is possible: priors are above 0.
     if within(earned) and within(earned + 2 * (pool_size - asked)):
