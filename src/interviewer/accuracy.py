@@ -2,9 +2,16 @@
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
+from functools import cache
 
-from interviewer.estimate import GradePrior, TopicEstimate, estimate_topics
+from interviewer.estimate import (
+    UNIFORM_PRIOR,
+    GradePrior,
+    TopicEstimate,
+    estimate_topics,
+    pool_chances,
+)
 from interviewer.score import TopicScore, reported_points
 
 METHOD = "dirichlet-multinomial"
@@ -90,11 +97,49 @@ def accuracy(
 
 
 def _topic_accuracy(estimate: TopicEstimate, delta: float) -> TopicAccuracy:
-    """Compares whole numbers, so that a pool score exactly delta points away always counts."""
-    _, partially_met, met = estimate.score.counts
-    earned = partially_met + 2 * met  # in half points, like the places of pool_chances
-    asked = estimate.score.asked
-    pool_size = len(estimate.score.weight.topic.claims)
+    chance, certain = _chance(estimate.score.counts, estimate.pool_chances, delta)
+    return TopicAccuracy(estimate.score, chance, certain)
+
+
+@cache
+def sample_chance(
+    counts: tuple[int, int, int], pool_size: int, level: int, snapshot: ScoringSnapshot
+) -> float:
+    """P_t of a topic with these grade counts, 0 with none. For a policy: fast and not logged."""
+    if sum(counts) == 0:
+        return 0
+    prior = PRIORS[snapshot.priors].get(level, UNIFORM_PRIOR)
+    return _chance(counts, pool_chances(counts, prior, pool_size), snapshot.delta)[0]
+
+
+@cache
+def next_sample_chance(
+    counts: tuple[int, int, int], pool_size: int, level: int, snapshot: ScoringSnapshot
+) -> float:
+    """What P_t is expected to be after one more answer, over the grades it could get."""
+    not_met, partially_met, met = counts
+    after = (
+        (not_met + 1, partially_met, met),
+        (not_met, partially_met + 1, met),
+        (not_met, partially_met, met + 1),
+    )
+    prior = PRIORS[snapshot.priors].get(level, UNIFORM_PRIOR)
+    likely = [value + count for value, count in zip(astuple(prior), counts, strict=True)]
+    chances = [sample_chance(grades, pool_size, level, snapshot) for grades in after]
+    return math.sumprod(likely, chances) / math.fsum(likely)
+
+
+def _chance(
+    counts: tuple[int, int, int], pool: Sequence[float], delta: float
+) -> tuple[float, bool]:
+    """The chance, and whether it is certain.
+
+    Compares whole numbers, so that a pool score exactly delta points away always counts.
+    """
+    _, partially_met, met = counts
+    earned = partially_met + 2 * met  # in half points, like the places of pool
+    asked = sum(counts)
+    pool_size = len(pool) // 2
 
     def within(half_points: int) -> bool:
         gap = abs(half_points * asked - earned * pool_size)
@@ -102,6 +147,6 @@ def _topic_accuracy(estimate: TopicEstimate, delta: float) -> TopicAccuracy:
 
     # Every score from all open claims Not met to all of them Met is possible: priors are above 0.
     if within(earned) and within(earned + 2 * (pool_size - asked)):
-        return TopicAccuracy(estimate.score, 1, certain=True)
-    chance = math.fsum(c for h, c in enumerate(estimate.pool_chances) if within(h))
-    return TopicAccuracy(estimate.score, min(chance, 1), certain=False)
+        return 1, True
+    chance = math.fsum(c for h, c in enumerate(pool) if within(h))
+    return min(chance, 1), False

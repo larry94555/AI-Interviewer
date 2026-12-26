@@ -49,7 +49,7 @@ interviewer tree check topics.json
 interviewer tree weights topics.json
 interviewer score topics.json grades.json
 interviewer harness simulate --profile core_only --runs 1000
-interviewer harness replay --policy goal_default --profile one_branch_deep
+interviewer harness replay --policy adaptive --profile one_branch_deep
 ```
 
 `ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
@@ -84,7 +84,7 @@ The `Accuracy` column shows how sure it is that the claims asked stand for the w
 `harness replay` interviews one made up candidate and prints each question: the claim it is about, the simulated grade and why the policy asked it. It does not call Claude. `--questions` sets the length of the interview (30 by default), and the same seed always gives the same interview. The policies are:
 
 - `goal_default`, the strategy in [planning/Goal.md](planning/Goal.md): take the main topics in random order, go down a level after each good answer, and when the answers are no longer good, or there is no level below, ask one question on each of the other subtopics there.
-- `breadth_floor`: one question on each main topic, using at most a quarter of the questions. This is only the first part of the policy the interview will use; the rest is not built yet.
+- `adaptive`, the policy the interview will use. It starts with one question on each main topic, using at most a quarter of the questions. Then it goes on in rounds. A round starts at the topic where one more answer is expected to add the most accuracy, counting its points (a topic with no answers counts as 0), and asks about it until its accuracy is 90 or mastery breaks down: one `Not met`, or two `Partially met` in a row. A topic that reaches 90 and never broke down opens its subtopics, and the round goes down to one of them. When mastery breaks down in a subtopic, each subtopic beside it that has had no question yet gets one. The interview ends early only when every topic it may ask about is at 90 or has no claims left. A topic that runs out of claims below 90, because some were `Not answered`, keeps its subtopics closed.
 
 ## Settings
 

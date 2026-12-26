@@ -7,7 +7,14 @@ from typing import Any
 
 import pytest
 
-from interviewer.accuracy import PRIORS, Accuracy, ScoringSnapshot, accuracy
+from interviewer.accuracy import (
+    PRIORS,
+    Accuracy,
+    ScoringSnapshot,
+    accuracy,
+    next_sample_chance,
+    sample_chance,
+)
 from interviewer.cli import main
 from interviewer.estimate import GradePrior
 from interviewer.score import Grade, topic_scores
@@ -65,6 +72,28 @@ def test_the_chance_agrees_with_brute_force(pool_size: int, delta: int) -> None:
             [topic] = _one_topic(pool_size, *grades, delta=delta).topics
             expected = float(_by_brute_force(pool_size, grades, delta))
             assert topic.chance == pytest.approx(expected, rel=1e-12, abs=0), grades
+
+
+@pytest.mark.parametrize("asked", range(5))
+def test_the_chance_expected_after_the_next_answer(asked: int) -> None:
+    """Against the score itself, for every set of answers on a pool of 5."""
+    for grades in itertools.combinations_with_replacement((N, P, M), asked):
+        seen = [N, P, M, *grades]
+        expected = math.fsum(
+            seen.count(grade) / len(seen) * _one_topic(5, *grades, grade).topics[0].chance
+            for grade in (N, P, M)
+        )
+        counts = (grades.count(N), grades.count(P), grades.count(M))
+        assert next_sample_chance(counts, 5, 1, ScoringSnapshot()) == pytest.approx(expected)
+
+
+def test_a_sample_chance_uses_the_prior_of_its_level(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(PRIORS, "test", {2: GradePrior(1, 1, 50)})
+    snapshot = ScoringSnapshot(priors="test")
+    assert sample_chance((0, 0, 0), 9, 2, snapshot) == 0
+    assert sample_chance((0, 0, 2), 9, 2, snapshot) > sample_chance((0, 0, 2), 9, 1, snapshot)
+    met_is_likely = next_sample_chance((0, 0, 1), 9, 2, snapshot)
+    assert met_is_likely == pytest.approx(sample_chance((0, 0, 2), 9, 2, snapshot), abs=0.05)
 
 
 def test_two_answers_worked_out_by_hand() -> None:

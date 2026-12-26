@@ -11,7 +11,7 @@ from dataclasses import astuple, dataclass
 
 from interviewer.logs import log_event
 from interviewer.score import TopicScore
-from interviewer.tree import CLAIMS, TreeError
+from interviewer.tree import CLAIMS, Topic, TreeError
 
 # Far above any useful prior. With at most MAX_POOL claims the calculation cannot overflow.
 MAX_PRIOR = 1_000_000
@@ -57,25 +57,28 @@ def estimate_topics(
     """
     start = time.perf_counter()
     for score in scores:
-        topic = score.weight.topic
-        if len(topic.claims) > MAX_POOL:
-            raise TreeError(
-                f"topic {topic.id} has {len(topic.claims)} claims, "
-                f"and the most that can be estimated is {MAX_POOL}"
-            )
+        check_pool(score.weight.topic)
     estimates = []
     for score in scores:
         if score.reached:
             prior = (priors or {}).get(score.weight.level, UNIFORM_PRIOR)
             pool_size = len(score.weight.topic.claims)
-            chances = _pool_chances(score.counts, prior, pool_size)
+            chances = pool_chances(score.counts, prior, pool_size)
             estimates.append(TopicEstimate(score, chances))
     seconds = round(time.perf_counter() - start, 3)
     log_event(logging.INFO, "estimate.update", topics=len(estimates), seconds=seconds)
     return estimates
 
 
-def _pool_chances(
+def check_pool(topic: Topic) -> None:
+    if len(topic.claims) > MAX_POOL:
+        raise TreeError(
+            f"topic {topic.id} has {len(topic.claims)} claims, "
+            f"and the most that can be estimated is {MAX_POOL}"
+        )
+
+
+def pool_chances(
     counts: tuple[int, int, int], prior: GradePrior, pool_size: int
 ) -> tuple[float, ...]:
     """Exact: adds up every way the claims without a grade could still be graded.
