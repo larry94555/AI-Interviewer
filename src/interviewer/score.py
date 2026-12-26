@@ -140,7 +140,9 @@ def reported_mastery(scores: list[TopicScore], decimals: int = 2) -> float:
     Half up, as a spreadsheet rounds: 11.625 is 11.63, where Python alone would give 11.62.
     Anything less than full mastery that would round to 100 is 99.99 (with 2 decimals).
     """
-    return _reported(mastery_score(scores), all(score.score == 1 for score in scores), decimals)
+    return reported_points(
+        mastery_score(scores), all(score.score == 1 for score in scores), decimals
+    )
 
 
 def reported_reach(scores: list[TopicScore], decimals: int = 2) -> float:
@@ -149,10 +151,11 @@ def reported_reach(scores: list[TopicScore], decimals: int = 2) -> float:
     Rounded like the Mastery Score: only an interview that reached every topic gives 100.
     """
     points = math.fsum(score.weight.points for score in scores if score.reached)
-    return _reported(points, all(score.reached for score in scores), decimals)
+    return reported_points(points, all(score.reached for score in scores), decimals)
 
 
-def _reported(points: float, full: bool, decimals: int) -> float:
+def reported_points(points: float, full: bool, decimals: int = 2) -> float:
+    """Rounded half up. Only ``full`` gives 100: anything less stays just below it."""
     unit: int = 10**decimals
     rounded = math.floor(round(points * unit, 6) + 0.5)
     if not full:
