@@ -44,7 +44,7 @@
       "method": "dirichlet-multinomial",
       "priors": "uniform",
       "calibration": "none",
-      "delta": 10
+      "delta": 10.0
     }
   },
   "results_sha256": "da508d745e7767351de46afe4aa8307c7ceebab85ed8a7489cec8566b2f69ed2"

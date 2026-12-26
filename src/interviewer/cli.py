@@ -25,7 +25,7 @@ from interviewer.metrics import GroupedMetrics
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.policy import POLICIES, PolicyRun
-from interviewer.priors import PriorsError, fit_results, save_fit, shown
+from interviewer.prior_fit import PriorsError, fit_results, save_fit, shown
 from interviewer.score import (
     Grade,
     GradesError,
@@ -448,7 +448,7 @@ def _fit_priors(results_file: Path, priors_file: Path) -> None:
     source = fit.source
     print(
         f"From harness run --runs {source.runs} --questions {source.questions} "
-        f"--seed {source.seed} --priors {source.snapshot['priors']}"
+        f"--seed {source.seed} --priors {source.snapshot.priors}"
     )
     print("Level   Topics  Prior: Not met / Partially met / Met")
     for level, topics in fit.topics.items():

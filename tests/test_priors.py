@@ -14,8 +14,10 @@ from interviewer.cli import main
 from interviewer.estimate import GradePrior
 from interviewer.harness import run_batch
 from interviewer.metrics import GroupedMetrics, average_gap
-from interviewer.priors import MIN_PRIOR, CannotFit, Counts, fit_prior
+from interviewer.prior_fit import MIN_PRIOR, CannotFit, Counts, fit_prior
 from interviewer.simulate import PROFILES
+
+UNIFORM = asdict(ScoringSnapshot(priors="uniform"))
 
 
 def _made_up(prior: tuple[float, float, float], topics: int) -> list[Counts]:
@@ -118,7 +120,7 @@ def _row(split: str = "training", level: int = 1, count: int = 100, **changes: A
         "batch_runs": 10,
         "batch_seed": 7,
         "questions": 20,
-        "snapshot": {"priors": "uniform", "delta": 10},
+        "snapshot": UNIFORM,
         "topics": [{"level": level, "counts": counts} for counts in grades[:count]],
     }
     return json.dumps(row | changes) + "\n"
@@ -153,7 +155,7 @@ def test_fit_uses_the_training_runs_and_saves_what_a_version_needs(
         "runs": 10,
         "questions": 20,
         "seed": 7,
-        "snapshot": {"priors": "uniform", "delta": 10},
+        "snapshot": UNIFORM,
     }
     assert saved["topics"] == {"1": 100, "2": 99}
     assert saved["results_sha256"] == hashlib.sha256(results.read_bytes()).hexdigest()
@@ -180,7 +182,7 @@ def test_fit_takes_the_results_of_a_real_run(isolated_home: Path) -> None:
         "runs": 7,
         "questions": 30,
         "seed": 3,
-        "snapshot": asdict(ScoringSnapshot(priors="uniform")),
+        "snapshot": UNIFORM,
     }
 
 
@@ -231,3 +233,25 @@ def test_a_file_that_cannot_be_used_is_named(
     file.mkdir()
     assert main(["harness", "fit"]) == 1
     assert str(file) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        {},
+        *({name: value for name, value in UNIFORM.items() if name != left} for left in UNIFORM),
+        UNIFORM | {"method": "other"},
+        UNIFORM | {"priors": "v999"},
+        UNIFORM | {"calibration": "v999"},
+        *(UNIFORM | {"delta": delta} for delta in (0, 101, "10", None)),
+        UNIFORM | {"other": 1},
+    ],
+)
+def test_a_snapshot_that_cannot_be_repeated_keeps_the_earlier_fit(
+    snapshot: dict[str, Any], isolated_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = _results(isolated_home, _row(snapshot=snapshot)).with_name("priors.json")
+    file.write_text("earlier")
+    assert main(["harness", "fit"]) == 1
+    assert "does not hold the results of one harness run" in capsys.readouterr().err
+    assert file.read_text() == "earlier"
