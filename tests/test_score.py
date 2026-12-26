@@ -223,7 +223,7 @@ def test_score_prints_every_topic_and_the_mastery_score(
     loaded, _, end = _logged(tmp_path)[-3:]
     assert (loaded["event"], loaded["grades"]) == ("grades.loaded", 9)
     assert (end["event"], end["topics"], end["mastery"]) == ("score.end", 4, 43.75)
-    assert (end["reached"], end["weight_reached"], end["accuracy"]) == (2, 45, 95.5011)
+    assert (end["reached"], end["weight_reached"], end["accuracy"]) == (2, 45, 95.5012)
     assert end["snapshot"] == {
         "method": "dirichlet-multinomial",
         "priors": "v1",

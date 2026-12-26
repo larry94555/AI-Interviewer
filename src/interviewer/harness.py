@@ -74,7 +74,8 @@ class RunResult:
     batch_runs: int
     batch_seed: int
     split: Split
-    # Of this run alone: with the same questions and priors, ``harness replay`` shows it again.
+    # Of this run alone: with the same questions, priors and calibration, ``harness
+    # replay`` shows it again.
     seed: int
     tree_topics: int  # in the whole tree, reached or not
     questions: int  # the length of the interview

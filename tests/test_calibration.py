@@ -35,12 +35,12 @@ def _topics(chance: float, right: int, wrong: int) -> list[tuple[float, bool]]:
 
 def _shares(*counts: tuple[int, int]) -> list[float]:
     """What the steps should hold, for the topics right and all topics of each."""
-    return [round((right + 1) / (topics + 2), 4) for right, topics in counts]
+    return [(right + 1) / (topics + 2) for right, topics in counts]
 
 
 def test_each_chance_becomes_how_often_it_was_right() -> None:
     steps = fit_steps(_topics(0.2, 40, 60) + _topics(0.5, 90, 60) + _topics(0.9, 190, 10))
-    assert [step.start for step in steps] == [0, 0.35, 0.7]
+    assert [step.start for step in steps] == pytest.approx([0, 0.35, 0.7])
     assert [step.chance for step in steps] == _shares((40, 100), (90, 150), (190, 200))
 
 
@@ -48,7 +48,7 @@ def test_a_higher_chance_is_never_corrected_to_a_lower_one() -> None:
     """0.5 was right less often than 0.4, and together they were less often than 0.3."""
     chances = _topics(0.3, 60, 40) + _topics(0.4, 65, 35) + _topics(0.5, 40, 60)
     steps = fit_steps(chances + _topics(0.8, 90, 10))
-    assert [step.start for step in steps] == [0, 0.65]
+    assert [step.start for step in steps] == pytest.approx([0, 0.65])
     assert [step.chance for step in steps] == _shares((60 + 65 + 40, 300), (90, 100))
 
 
@@ -72,8 +72,19 @@ def test_chances_with_few_topics_are_taken_together() -> None:
 
 
 def test_no_number_of_topics_gives_certainty() -> None:
-    steps = fit_steps(_topics(0.1, 0, 5000) + _topics(0.9, 5000, 0))
+    steps = fit_steps(_topics(0.1, 0, 25_000) + _topics(0.9, 25_000, 0))
     assert 0 < steps[0].chance < steps[1].chance < 1
+
+
+def test_chances_close_together_keep_their_own_steps() -> None:
+    close = (0.33895389, 0.33896236, 0.33896237)
+    groups = [
+        _topics(chance, right, 100 - right)
+        for chance, right in zip(close, (20, 50, 80), strict=True)
+    ]
+    steps = fit_steps(groups[0] + groups[1] + groups[2])
+    expected = _shares((20, 100), (50, 100), (80, 100))
+    assert [corrected(chance, steps) for chance in close] == expected
 
 
 def test_a_step_reaches_up_to_the_start_of_the_next() -> None:
@@ -133,20 +144,20 @@ def test_v1_never_changes() -> None:
 
 
 STEPS_V1 = [
-    (0.0, 0.436),
-    (0.3368, 0.5951),
-    (0.5977, 0.6094),
-    (0.6641, 0.6154),
-    (0.7267, 0.6931),
-    (0.7624, 0.7718),
-    (0.7974, 0.7736),
-    (0.8089, 0.7941),
-    (0.8276, 0.8111),
-    (0.8638, 0.8905),
-    (0.9014, 0.8987),
-    (0.9064, 0.9435),
-    (0.91, 0.9439),
-    (0.9652, 0.9709),
+    (0.0, 0.43601895734597157),
+    (0.336827004, 0.5951118963486455),
+    (0.5977268235, 0.6094117647058823),
+    (0.664087609, 0.6153846153846154),
+    (0.7267414624999999, 0.693069306930693),
+    (0.7624248840000001, 0.7718446601941747),
+    (0.7974017314999999, 0.7735849056603774),
+    (0.808858526, 0.7941176470588235),
+    (0.8275822405, 0.8110749185667753),
+    (0.8638329595, 0.8904899135446686),
+    (0.9013772265, 0.8987341772151899),
+    (0.9063912869999999, 0.9435483870967742),
+    (0.9100244854999999, 0.9439426969791342),
+    (0.965241503, 0.970873786407767),
 ]
 
 
@@ -161,13 +172,14 @@ def test_on_held_out_runs_the_corrected_chances_are_closer() -> None:
     assert calibrated < before
 
 
-def test_the_calibration_changes_no_question() -> None:
-    for policy in ("adaptive", "goal_default"):
-        before = list(run_batch(policy, "core_only", 5, 30, 1, NOT_CALIBRATED))
-        after = list(run_batch(policy, "core_only", 5, 30, 1))
+def test_the_calibration_changes_the_questions_of_the_adaptive_policy_only() -> None:
+    """That policy leaves a topic when the chance shown has reached its target."""
+    for policy, same_questions in (("adaptive", False), ("goal_default", True)):
+        before = list(run_batch(policy, "core_only", 10, 30, 1, NOT_CALIBRATED))
+        after = list(run_batch(policy, "core_only", 10, 30, 1))
         assert all(a.accuracy != b.accuracy for a, b in zip(before, after, strict=True))
         counts = [[[t.counts for t in run.topics] for run in runs] for runs in (before, after)]
-        assert counts[0] == counts[1]
+        assert (counts[0] == counts[1]) == same_questions
 
 
 def _topic(**changes: Any) -> dict[str, Any]:
@@ -212,7 +224,7 @@ def test_calibrate_uses_the_training_runs_of_adaptive_and_saves_what_a_version_n
     assert f"The app still uses calibration {DEFAULT_SNAPSHOT.calibration}" in output
     saved = json.loads(results.with_name("calibration.json").read_text("utf-8"))
     # The chance is worked out from the grades, so results that were calibrated can be used.
-    assert saved["steps"] == [{"start": 0, "chance": 0.5998}]
+    assert saved["steps"] == [{"start": 0, "chance": 601 / 1002}]
     assert saved["results_sha256"] == hashlib.sha256(results.read_bytes()).hexdigest()
     version = files("interviewer") / "accuracy_calibration" / "accuracy_calibration_v1.json"
     assert saved.keys() == json.loads(version.read_text("utf-8")).keys()
@@ -231,12 +243,14 @@ def test_calibrate_uses_the_training_runs_of_adaptive_and_saves_what_a_version_n
         ("", "is empty"),
         (_row([_topic()] * 999), "only 999 topics"),
         (_row([_topic()] * 1000, policy="goal_default"), "only 0 topics"),
-        (_row([_topic(certain=True)] * 1000), "only 0 topics"),
+        (_row([_topic(counts=[0, 0, 5], certain=True)] * 1000), "only 0 topics"),
         *(
             (_row([_topic()] * 1000 + [_topic(**wrong)]), "does not hold the results")
             for wrong in (
                 {"certain": 0},
                 {"certain": None},
+                {"certain": True},  # the 4 open claims could still move it
+                {"counts": [0, 0, 5]},  # nothing is open, so it is certain
                 {"pool_counts": [0, 0, 0]},
                 {"pool_counts": [5, 0, 0]},  # without the grade that was asked
                 {"pool_counts": [0, 0, 16]},

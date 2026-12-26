@@ -19,7 +19,7 @@ from pydantic import (
     model_validator,
 )
 
-from interviewer.accuracy import ScoringSnapshot
+from interviewer.accuracy import ScoringSnapshot, is_certain
 from interviewer.estimate import MAX_POOL
 
 Counts = tuple[int, int, int]
@@ -116,6 +116,10 @@ def read_training(results_file: Path) -> Training:
                 if source not in (None, row_source):
                     raise ValueError("the lines come from different runs")
                 source = row_source
+                for topic in row.topics:
+                    size = sum(topic.pool_counts)
+                    if topic.certain != is_certain(topic.counts, size, snapshot.delta):
+                        raise ValueError("certain does not follow from the grades")
                 policies.add(row.policy)
                 profiles.add(row.profile)
                 if row.split == "training":

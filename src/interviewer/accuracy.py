@@ -145,9 +145,8 @@ def sample_chance(
 ) -> float:
     """P_t of a topic with these grade counts, 0 with none. For a policy: fast and not logged.
 
-    Without the calibration. A policy needs it so: corrected chances stay the same over a whole
-    step, which hides what another answer adds, and a calibration is fitted on the interviews
-    that these chances lead to.
+    Without the calibration, to compare topics by what another answer adds: corrected chances stay
+    the same over a whole step, which hides it.
     """
     return _sample_chance(counts, pool_size, level, snapshot)[0]
 
@@ -199,20 +198,21 @@ def within_delta(
     return 100 * gap <= delta * 2 * asked * pool_size
 
 
+def is_certain(counts: tuple[int, int, int], pool_size: int, delta: float) -> bool:
+    """Whether the whole pool scores within delta, whatever the grades of its open claims."""
+    _, partially_met, met = counts
+    lowest = partially_met + 2 * met
+    highest = lowest + 2 * (pool_size - sum(counts))
+    return all(within_delta(counts, end, pool_size, delta) for end in (lowest, highest))
+
+
 def _chance(
     counts: tuple[int, int, int], pool: Sequence[float], delta: float
 ) -> tuple[float, bool]:
     """The chance, and whether it is certain."""
-    _, partially_met, met = counts
-    earned = partially_met + 2 * met  # in half points, like the places of pool
-    asked = sum(counts)
     pool_size = len(pool) // 2
-
-    def within(half_points: int) -> bool:
-        return within_delta(counts, half_points, pool_size, delta)
-
-    # Every score from all open claims Not met to all of them Met is possible: priors are above 0.
-    if within(earned) and within(earned + 2 * (pool_size - asked)):
+    if is_certain(counts, pool_size, delta):
         return 1, True
-    chance = math.fsum(c for h, c in enumerate(pool) if within(h))
+    # The places of pool are half points.
+    chance = math.fsum(c for h, c in enumerate(pool) if within_delta(counts, h, pool_size, delta))
     return min(chance, 1), False

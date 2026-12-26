@@ -153,11 +153,11 @@ def build_parser() -> argparse.ArgumentParser:
             default=LATEST_PRIORS,
             help="the version of the Accuracy Score's priors (default: the latest)",
         )
-    run.add_argument(
-        "--calibration",
-        choices=[NOT_CALIBRATED, *CALIBRATIONS],
-        help="the version of the Accuracy Score's calibration (default: the latest for the priors)",
-    )
+        command.add_argument(
+            "--calibration",
+            choices=[NOT_CALIBRATED, *CALIBRATIONS],
+            help="the version of its calibration (default: the latest for the priors)",
+        )
     harness_commands.add_parser(
         "fit", help="fit new priors for the Accuracy Score on the training runs of the last run"
     )
@@ -215,7 +215,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             _show_score(args.tree, args.grades)
         elif args.command == "harness":
             if args.harness_command == "replay":
-                snapshot = ScoringSnapshot(priors=args.priors)
+                snapshot = _snapshot(args.priors, args.calibration)
                 _show_replay(args.policy, args.profile, args.questions, args.seed, snapshot)
             elif args.harness_command == "fit":
                 _fit_priors(config.settings.harness_file, config.settings.harness_priors_file)

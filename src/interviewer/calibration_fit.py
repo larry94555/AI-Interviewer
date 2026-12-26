@@ -24,8 +24,6 @@ MIN_STEP_TOPICS = 100
 # With fewer topics than this, the steps are too few or too rough to correct anything.
 MIN_TOPICS = 1000
 
-DECIMALS = 4
-
 
 @dataclass(frozen=True)
 class CalibrationFit:
@@ -72,13 +70,11 @@ def fit_steps(chances: Iterable[tuple[float, bool]]) -> list[Step]:
         while len(groups) > 1 and groups[-2].share >= groups[-1].share:
             last = groups.pop()
             groups[-1].take(last)
-    # A step starts halfway between two chances, so that rounding never moves one across.
+    # A step starts halfway between two chances, so that the last digits never move one across.
+    # Nothing is rounded: that could skip a step, or make a chance 0 or 1.
     starts = [0.0]
     starts += [(low.last + high.first) / 2 for low, high in zip(groups, groups[1:], strict=False)]
-    return [
-        Step(round(start, DECIMALS), round(group.share, DECIMALS))
-        for start, group in zip(starts, groups, strict=True)
-    ]
+    return [Step(start, group.share) for start, group in zip(starts, groups, strict=True)]
 
 
 def _large_groups(chances: Iterable[tuple[float, bool]]) -> list[_Group]:
