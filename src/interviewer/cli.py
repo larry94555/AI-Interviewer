@@ -6,6 +6,7 @@ import io
 import logging
 import math
 import sys
+import time
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -20,12 +21,15 @@ from interviewer.logs import log_event, setup_logging
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.score import (
+    Grade,
     GradesError,
     load_grades,
+    mastery_score,
     reported_mastery,
     reported_reach,
     topic_scores,
 )
+from interviewer.simulate import PROFILES, simulate
 from interviewer.spike import session_spike
 from interviewer.tree import (
     TopicTree,
@@ -33,6 +37,7 @@ from interviewer.tree import (
     level_shares,
     load_tree,
     shape_problems,
+    synthetic_tree,
     topic_weights,
 )
 from interviewer.usage import CappedModelClient, CapReached, calls_today
@@ -79,6 +84,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     score.add_argument("tree", type=Path, help="the topics.json file")
     score.add_argument("grades", type=Path, help="the JSON file with the grade of each claim")
+    harness = commands.add_parser("harness", help="test the scores on made up candidates")
+    harness_commands = harness.add_subparsers(dest="harness_command", required=True)
+    simulation = harness_commands.add_parser(
+        "simulate", help="make up candidates of one kind and print how much they know"
+    )
+    simulation.add_argument(
+        "--profile", required=True, choices=PROFILES, help="the kind of candidate"
+    )
+    simulation.add_argument(
+        "--runs", type=_runs, default=1000, help="how many candidates (default: 1000)"
+    )
+    simulation.add_argument(
+        "--seed", type=int, default=1, help="another number gives another tree and candidates"
+    )
     return parser
 
 
@@ -86,6 +105,12 @@ def _prompt(text: str) -> str:
     if not text.strip():
         raise argparse.ArgumentTypeError("the question is empty")
     return text
+
+
+def _runs(text: str) -> int:
+    if not text.isdecimal() or int(text) == 0:
+        raise argparse.ArgumentTypeError(f"must be a whole number above 0, not {text!r}")
+    return int(text)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -114,6 +139,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _check_tree(args.file)
         elif args.command == "score":
             _show_score(args.tree, args.grades)
+        elif args.command == "harness":
+            _show_simulation(args.profile, args.runs, args.seed)
         elif args.config_command == "models":
             _show_models(models, calls_today(config.settings.calls_file))
         else:
@@ -221,6 +248,39 @@ def _show_score(tree_file: Path, grades_file: Path) -> None:
         mastery=total,
         accuracy=result.reported(decimals=4),
         snapshot=asdict(snapshot),
+    )
+
+
+def _show_simulation(profile: str, runs: int, seed: int) -> None:
+    start = time.perf_counter()
+    log_event(logging.INFO, "sim.run.start", profile=profile, runs=runs, seed=seed)
+    tree = synthetic_tree(seed)
+    true, graded = [], []
+    pairs: Counter[tuple[Grade, Grade]] = Counter()  # the truth about a claim and its grade
+    for candidate in simulate(tree, profile, runs, seed):
+        true.append(mastery_score(topic_scores(tree, candidate.truth)))
+        graded.append(mastery_score(topic_scores(tree, candidate.grades)))
+        pairs.update(zip(candidate.truth.values(), candidate.grades.values(), strict=True))
+    unanswered = sum(count for (_, grade), count in pairs.items() if grade == "Not answered")
+    answered = pairs.total() - unanswered
+    wrong = sum(count for (truth, grade), count in pairs.items() if truth != grade) - unanswered
+    topics = sum(1 for _ in tree.walk())
+    print(f"Profile: {profile}, {PROFILES[profile].about}")
+    print(f"Made up tree: {topics} topics, {tree.depth()} levels, {pairs.total() // runs} claims")
+    print(f"Runs: {runs}")
+    print("                          Average  Lowest  Highest")
+    for name, values in (("True mastery", true), ("Score if all is asked", graded)):
+        average = math.fsum(values) / runs
+        print(f"{name:<24}{average:9.2f}{min(values):8.2f}{max(values):9.2f}")
+    print(f"Not answered: {100 * unanswered / pairs.total():.1f}% of the claims")
+    print(f"Graded wrongly: {100 * wrong / max(answered, 1):.1f}% of the answers")
+    log_event(
+        logging.INFO,
+        "sim.run.end",
+        profile=profile,
+        runs=runs,
+        true_mastery=round(math.fsum(true) / runs, 4),
+        seconds=round(time.perf_counter() - start, 3),
     )
 
 

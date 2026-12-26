@@ -48,6 +48,7 @@ interviewer spike capacity C:\path\to\a\repository
 interviewer tree check topics.json
 interviewer tree weights topics.json
 interviewer score topics.json grades.json
+interviewer harness simulate --profile core_only --runs 1000
 ```
 
 `ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
@@ -76,6 +77,8 @@ The `Asked` column shows how much of a topic was asked, such as `4 of 12` of its
 The `Accuracy` column shows how sure it is that the claims asked stand for the whole topic. It is the chance, in percent, that the topic's score would change by at most 10 points if all its claims were asked and answered. A claim that is `Not answered` counts as still open. The Accuracy Score is the average of that column over the topics that were reached, by their points. With no answers it is 0; a score just above that is shown as 0.01. It is 100 only when the claims still open can no longer move any reached topic by more than 10 points, which is always so when every claim of those topics has a grade. It says nothing about topics that were not reached: `Weight reached` shows those. The last line names the settings behind the Accuracy Score: before the first answer every grade is taken as equally likely (`priors uniform`), and the chances are not yet corrected against test interviews (`calibration none`). A tree with more than 15 claims in one topic is refused.
 
 `score` does not call Claude. For now you write the grades by hand; later they come from the interview.
+
+`harness simulate` makes up candidates whose true knowledge is known, to test the scores before any real interview. It does not call Claude. Each run is one candidate on the same made up topic tree: the kind of candidate decides what they truly know of every claim, and a simulated grader then grades every claim, with mistakes. The kinds are `core_only`, `one_branch_deep`, `details_without_core`, `uniform_partial`, `misconception_prone`, `evasive` and `random`. It prints the true mastery (the Mastery Score of what they truly know) and the score they would get if every claim were asked. The simulated grader is wrong 1 time in 10, which is an assumption, not a measurement. `--seed 2` gives another tree and other candidates; the same seed always gives the same ones.
 
 ## Settings
 
