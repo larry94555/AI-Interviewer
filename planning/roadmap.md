@@ -12,7 +12,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 |---|---|---|---|---|---|---|
 | 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 100% | 9 of 9 | 10.0% |
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 100% | 3 of 3 | 3.3% |
-| 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 0% | 0 of 3 | 3.3% |
+| 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 33.3% | 1 of 3 | 3.3% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 0% | 0 of 9 | 10.0% |
 | 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 4 | 0% | 0 of 4 | 4.4% |
 | 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 0% | 0 of 5 | 5.6% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.6% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.8% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.9% |
-| | **Total** | | **90** | **13.3%** | **12 of 90** | **100%** |
+| | **Total** | | **90** | **14.4%** | **13 of 90** | **100%** |
 
 Sizes: 27 Simple, 63 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -183,13 +183,14 @@ The scores are the product, so the plain calculations come next: the topic tree 
 
 Each reached topic's estimate and its confidence, from the sample of its pool that was asked (Larry's scoring rule, 2026-12-14, which replaced the joint mastery model planned here before). It is built as product code, so the harness in Milestone 4 can test it and the live interview can reuse it unchanged.
 
-**Milestone test:** on the same tree, `interviewer score` prints each topic's score and P_t and the Accuracy Score, 0 with no answers and 100 with every pool fully asked.
+**Milestone test:** on the same tree, `interviewer score` prints each topic's score and P_t and the Accuracy Score, 0 with no answers and 100 when every claim of every reached topic has a grade (Met, Partially met or Not met).
 
-### R11. Per topic estimate (Medium) · items SCORE-6, SCORE-7
+### R11. Per topic estimate (Medium) · items SCORE-6, SCORE-7 · Done in [PR #18](https://github.com/larry94555/ai-interviewer/pull/18)
 - Dirichlet posterior over each reached topic's three grades (Not met, Partially met, Met) from its asked grades, with a prior per level (uniform until fitted).
 - The exact distribution of the topic's pool score over its unasked claims by convolution of the Dirichlet multinomial; no random draws. The Mastery Score stays the sample average (Larry's rule); this only feeds Accuracy.
 - Log lines: `estimate.update` (topics, time).
 - **Can show:** tests check the pool score distribution against brute force enumeration on small pools and against simulation with partial grades, and an update of 400 topics takes well under 1 s (T-18).
+- **Built:** `src/interviewer/estimate.py` with `estimate_topics`, which gives each reached topic the chance of every score its whole pool could have, and `GradePrior`, one per level (uniform for a level without one). It takes the result of `topic_scores`, which now also holds each topic's three grade counts, so the grades are read and checked once. A Not answered claim is predicted like one that was not asked. A pool of more than 15 claims is refused. As planned, with one note: no command shows the estimates yet; `interviewer score` prints P_t and the Accuracy Score from them in R13.
 
 ### R12. Headline report of the scores (Simple) · items SCORE-8, SCORE-9
 - Asked claims keep their grade; unasked claims in reached topics get no value; unreached topics show 0 with "not reached".
@@ -199,7 +200,7 @@ Each reached topic's estimate and its confidence, from the sample of its pool th
 ### R13. Accuracy Score (Medium) · items ACC-1, ACC-2
 - For each reached topic, P_t = probability that its pool score is within δ = 10 points of its sample score; the Accuracy Score is 100 × the weighted average of P_t over reached topics; 0.00 with no answers.
 - Exact calculation, so the audit can recompute it (AUDIT-2). Uses the priors, calibration version, δ and method named in a scoring snapshot, which is saved with every result.
-- **Can show:** `interviewer score` prints each P_t and the Accuracy Score; tests show it is 0 with no answers, above 0 after one answer, and P_t = 1 for a topic whose whole pool was asked.
+- **Can show:** `interviewer score` prints each P_t and the Accuracy Score; tests show it is 0 with no answers, above 0 after one answer, and P_t = 1 for a topic whose claims all have a grade (Met, Partially met or Not met; a Not answered claim has none, so it leaves P_t open).
 
 
 ## Milestone 4: Tier 0 harness

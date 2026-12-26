@@ -36,6 +36,7 @@ class GradesError(Exception):
 class TopicScore:
     weight: TopicWeight
     score: float  # 0 to 1
+    counts: tuple[int, int, int]  # its claims graded Not met, Partially met and Met
 
     @property
     def earned(self) -> float:
@@ -113,7 +114,9 @@ def topic_scores(tree: TopicTree, grades: Mapping[str, Grade]) -> list[TopicScor
     for weight in topic_weights(tree):
         given = [grades[claim.id] for claim in weight.topic.claims if claim.id in grades]
         sample = [GRADE_VALUES[grade] for grade in given if grade in GRADE_VALUES]
-        scores.append(TopicScore(weight, math.fsum(sample) / len(sample) if sample else 0))
+        score = math.fsum(sample) / len(sample) if sample else 0
+        counts = (given.count("Not met"), given.count("Partially met"), given.count("Met"))
+        scores.append(TopicScore(weight, score, counts))
     return scores
 
 
