@@ -143,11 +143,13 @@ def choose_size(loaded: dict[str, list[Run]]) -> tuple[str, str]:
     return size, reason
 
 
-def time_whisper(transcribe: Callable[[Any], str], clips: Sequence[Any]) -> list[Run]:
-    """Transcribe the recording of each passage ``REPEATS`` times."""
+def time_whisper(
+    transcribe: Callable[[Any], str], clips: Sequence[Any], repeats: int = REPEATS
+) -> list[Run]:
+    """Transcribe the recording of each passage a few times."""
     transcribe(clips[0])  # the first call is slower, and the app keeps its models loaded
     runs = []
-    for _ in range(REPEATS):
+    for _ in range(repeats):
         for passage, clip in zip(PASSAGES, clips, strict=True):
             start = time.perf_counter()
             heard = transcribe(clip)
@@ -158,11 +160,11 @@ def time_whisper(transcribe: Callable[[Any], str], clips: Sequence[Any]) -> list
     return runs
 
 
-def time_kokoro(speak: Callable[[str], float]) -> list[Run]:
-    """Make the speech of each sentence ``REPEATS`` times. All of it is ready at once."""
+def time_kokoro(speak: Callable[[str], float], repeats: int = REPEATS) -> list[Run]:
+    """Make the speech of each sentence a few times. All of it is ready at once."""
     speak(SENTENCES[0])
     runs = []
-    for _ in range(REPEATS):
+    for _ in range(repeats):
         for sentence in SENTENCES:
             start = time.perf_counter()
             audio_seconds = speak(sentence)
@@ -360,8 +362,8 @@ def load_whisper(size: str) -> Callable[[Any], str]:
     return transcribe
 
 
-def load_kokoro(folder: Path) -> Callable[[str], float]:
-    """Loads the voice, after downloading it the first time. It returns the seconds of speech."""
+def open_kokoro(folder: Path, threads: int = 0) -> Any:
+    """Loads the voice, after downloading it the first time. 0 threads: as many as it likes."""
     from kokoro_onnx import Kokoro
 
     folder.mkdir(parents=True, exist_ok=True)
@@ -375,7 +377,20 @@ def load_kokoro(folder: Path) -> Callable[[str], float]:
             except OSError as error:
                 raise BenchError(f"cannot download {KOKORO_URL + name}: {error}") from error
             part.replace(file)
-    kokoro = Kokoro(*(str(folder / name) for name in KOKORO_FILES))
+    model, voices = (str(folder / name) for name in KOKORO_FILES)
+    if not threads:
+        return Kokoro(model, voices)
+    import onnxruntime
+
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = threads
+    session = onnxruntime.InferenceSession(model, options, providers=["CPUExecutionProvider"])
+    return Kokoro.from_session(session, voices)
+
+
+def load_kokoro(folder: Path, threads: int = 0) -> Callable[[str], float]:
+    """The voice as a function that returns the seconds of speech it made."""
+    kokoro = open_kokoro(folder, threads)
 
     def speak(sentence: str) -> float:
         audio, sample_rate = kokoro.create(sentence, voice=VOICE)
@@ -441,6 +456,31 @@ def report(
     return "\n".join(lines) + "\n"
 
 
+def run_script(name: str, work: Callable[[ModelClient, Path], Any]) -> int:
+    """Set up the app's settings, log and capped Claude, do the work, and explain a failure."""
+    try:
+        config = load_config()
+        setup_logging(config.settings)
+        models = load_model_config(config.config_file.parent if config.config_file else Path.cwd())
+        client = CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
+        log_event(logging.INFO, f"voice.{name}.start")
+        start = time.perf_counter()
+        work(client, config.settings.data_dir / "voice")
+        seconds = round(time.perf_counter() - start, 1)
+        log_event(logging.INFO, f"voice.{name}.end", seconds=seconds)
+    except (BenchError, CapReached, ConfigError, ModelError) as error:
+        log_event(logging.ERROR, f"voice.{name}.failed", reason=type(error).__name__)
+        print(f"{name}: {error}", file=sys.stderr)
+        return 1
+    except ImportError as error:
+        install = "python -m pip install -r spikes/voice/requirements.txt"
+        print(f"{name}: {error}. Run: {install}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Measure the speech models on this computer.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -448,36 +488,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     recording.add_argument("--again", action="store_true", help="replace earlier recordings")
     commands.add_parser("run", help="measure the models (10 to 30 Claude calls)")
     args = parser.parse_args(argv)
-    try:
-        config = load_config()
-        setup_logging(config.settings)
-        folder = config.settings.data_dir / "voice"
+
+    def work(client: ModelClient, folder: Path) -> None:
         if args.command == "record":
             record(folder / "recordings", args.again)
-            return 0
-        models = load_model_config(config.config_file.parent if config.config_file else Path.cwd())
-        client = CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
-        log_event(logging.INFO, "voice.bench.start", sizes=SIZES)
-        start = time.perf_counter()
+            return
         text = run(client, folder)
         file = folder / "bench.md"
         file.write_text(text, encoding="utf-8")
-        seconds = round(time.perf_counter() - start, 1)
-        log_event(logging.INFO, "voice.bench.end", file=file, seconds=seconds)
         print(f"\n{text}\nSaved: {file}")
-    except (BenchError, CapReached, ConfigError, ModelError) as error:
-        log_event(logging.ERROR, "voice.bench.failed", reason=type(error).__name__)
-        print(f"bench: {error}", file=sys.stderr)
-        return 1
-    except ImportError as error:
-        print(
-            f"bench: {error}. Run: python -m pip install -r spikes/voice/requirements.txt",
-            file=sys.stderr,
-        )
-        return 1
-    except KeyboardInterrupt:
-        return 130
-    return 0
+
+    return run_script("bench", work)
 
 
 if __name__ == "__main__":

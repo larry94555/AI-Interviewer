@@ -102,7 +102,7 @@ For one kind of candidate the stated confidence can be well off, because the gra
 | Kokoro | alone | 1.00 s | 1.89 s | 0.34 s | - |
 | Kokoro | Claude Code and browser | 4.46 s | 7.63 s | 1.45 s | - |
 
-**The numbers under load are preliminary.** This run did not check that Claude and the browser stayed busy while each model was measured. The script does so since then (Codex's review), and R25 runs it again. The numbers alone do not depend on this, and they settle the size.
+**The numbers under load are preliminary.** This run did not check that Claude and the browser stayed busy while each model was measured. The script does so since then (Codex's review), and R24a measures again. The numbers alone do not depend on this, and they settle the size.
 
 ### What it means
 
@@ -111,7 +111,7 @@ For one kind of candidate the stated confidence can be well off, because the gra
 - **The response time targets are at risk.** With the medians measured alone, the first sentence would be heard about 2.6 to 3.8 s after the person stops: 0.6 to 0.8 s of silence, during which Whisper can finish, an assumed 1 to 2 s for Claude (the proposal's estimate) and 1.0 s for Kokoro. T-11 asks for 1.5 s and T-12 for 2.0 s. A short first sentence helps, because Kokoro's time grows with the length of the sentence.
 - **Technical words:** both sizes missed "queue" ("cue", "Q"). `small.en` also heard "nullable" as "knowable" and "cache" as "task". Passing the content's key terms to Whisper (VOICE-3) is meant to help and was not tested here.
 
-**Why the load costs so much is not known.** `small.en`, measured first, hardly slowed down in the median but once took 5.54 s; `base.en`, measured next, took 2.9 times as long as alone, and Kokoro, measured last, 4.5 times. So the slowdown was uneven, and the load may not have been the same for all three. The table does not say whether Claude Code, the browser, or Windows slowing down a hot processor or a background window was the cause. The load is also harsher than an interview: there Claude is mostly idle while Whisper works. R25 has to find the cause before a fallback is chosen.
+**Why the load costs so much is not known.** `small.en`, measured first, hardly slowed down in the median but once took 5.54 s; `base.en`, measured next, took 2.9 times as long as alone, and Kokoro, measured last, 4.5 times. So the slowdown was uneven, and the load may not have been the same for all three. The table does not say whether Claude Code, the browser, or Windows slowing down a hot processor or a background window was the cause. The load is also harsher than an interview: there Claude is mostly idle while Whisper works. R24a has to find the cause before a fallback is chosen.
 
 ### How it was measured
 
