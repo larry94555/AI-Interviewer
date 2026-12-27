@@ -70,6 +70,7 @@ class _Snapshot(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
+    rule: str
     method: str
     priors: str
     calibration: str

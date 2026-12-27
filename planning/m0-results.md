@@ -1,0 +1,90 @@
+# M0 results
+
+What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23). The voice results (R24 to R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
+
+## Harness exit
+
+**Result (2026-12-27): pass, after one change to the method.** Milestone 6 is no longer held back by the harness. It still waits for the rest of the M0 exit (R27).
+
+| Exit criterion (HARNESS-0) | Target | Result |
+|---|---|---|
+| The Mastery Score is unbiased enough against M\* for every profile type | T-2: bias within 5 points either way, average error at most 8 | **Pass** for all 7 profiles |
+| Each topic's confidence (P_t) is calibrated | T-3: within 10 points of how often it was right, in every band | **Pass over all profiles together**, 5 of 5 bands, which is how T-3 is judged (Larry). Not for each profile by itself |
+
+### What was changed, and why
+
+At first the exit failed. A question that got no usable answer (Not answered) was left out of the score, so `evasive`, a simulated candidate who skips 70% of the claims they do not fully know, scored about 11 points too high. The other six profiles passed.
+
+**Decision (Larry, 2026-12-27): such a question counts as wrong.** The rephrase and the follow up of ASK-6 still come first. The rules that were tried, by their bias in points against what the candidate would score by answering everything (seed 1 / seed 5):
+
+| Rule for Not answered | `evasive` | `uniform_partial`, 1 in 10 answers unusable | `core_only`, 1 in 10 answers unusable |
+|---|---|---|---|
+| Left out (before) | +11.3 / +10.7 | -0.2 / +0.0 | -0.6 / -0.5 |
+| **Counts as wrong (chosen)** | -14.3 / -13.9 | -4.1 / -3.7 | -7.9 / -8.6 |
+| Counts as half right | +5.4 / +5.6 | +0.0 / -0.2 | -4.0 / -4.6 |
+| Up to 3 left out, the rest wrong | -10.6 / -10.6 | -0.9 / -0.7 | -1.8 / -2.3 |
+
+These comparisons come from a one-off script outside the app, before the priors and the calibration were fitted again. With the final ones, the chosen rule gives -14.6 / -14.1, -4.1 / -4.1 and -8.2 / -9.0.
+
+**What the change means for the pass.** M\* is the score if every claim of the topics that were reached had been asked. Under the new rule a claim that the candidate would skip is wrong in M\* as well, so `evasive` now passes because the yardstick follows the rule, not because its score got closer to what it knows. The score no longer rewards skipping. The price is that anyone who skips, or answers too unclearly to grade, scores lower than their knowledge. The report shows by how much under **Bias if all answered**.
+
+Priors `v2` and calibration `v2` were fitted for the new rule on the training interviews of seed 1. With the earlier versions, T-3 was missed on seed 5 (4 of 6 bands).
+
+### How it was measured
+
+`interviewer harness run` with its default settings: 500 interviews of up to 30 questions for each policy and profile, priors `v2`, calibration `v2`. Only the 150 held out interviews of each group count. The numbers are for `adaptive`, the policy that real interviews will use. It was run three times:
+
+- **Seed 1**, the default. The priors and the calibration were fitted on its training interviews.
+- **Seed 5**: other trees and other candidates. It was also used to look at the rules above.
+- **Seed 6**, run once, after every choice was made.
+
+All ran in Claude's cloud container, not on Larry's laptop. The SHA-256 of `results.jsonl` starts with `d7cbc9af9d3b` for seed 1, `2935b45a62aa` for seed 5 and `fc197da2c6d9` for seed 6.
+
+### Mastery Score against M\*
+
+Bias is the average difference (above 0 means the score is too high), error the average distance.
+
+| Profile | Bias, seed 1 / 5 / 6 | Error, seed 1 / 5 / 6 | T-2 | Bias if all answered, seed 1 / 5 / 6 |
+|---|---|---|---|---|
+| `core_only` | -1.05 / -1.02 / -1.54 | 1.91 / 2.00 / 2.24 | Pass | the same |
+| `one_branch_deep` | +0.42 / +0.56 / +0.75 | 1.70 / 1.78 / 1.75 | Pass | the same |
+| `details_without_core` | +0.16 / +0.41 / +0.13 | 1.19 / 1.10 / 1.14 | Pass | the same |
+| `uniform_partial` | -0.46 / -0.42 / -0.45 | 2.14 / 2.22 / 2.44 | Pass | the same |
+| `misconception_prone` | -1.42 / -1.28 / -0.50 | 3.13 / 2.72 / 2.49 | Pass | the same |
+| `evasive` | -0.50 / -0.37 / -0.10 | 2.40 / 2.27 / 2.27 | Pass | **-14.56 / -14.14 / -13.81** |
+| `random` | +0.17 / -0.17 / -0.61 | 2.31 / 2.46 / 2.43 | Pass | the same |
+
+The baseline policy `goal_default` also passes, except for `misconception_prone` with seed 6, where the average error is 8.09. Real interviews do not use that policy.
+
+### Confidence in each topic
+
+Over all profiles together, every band is on target with all three seeds. The largest difference is 8.0 points, and the average gap 1.7, 0.9 and 0.3.
+
+| Seed 1: stated, right | Seed 5: stated, right | Seed 6: stated, right |
+|---|---|---|
+| 56.7%, 48.7% | 56.7%, 63.4% | 56.7%, 57.4% |
+| 65.2%, 69.2% | 65.2%, 65.8% | 65.2%, 65.5% |
+| 74.7%, 74.8% | 74.2%, 77.8% | 74.3%, 74.6% |
+| 86.3%, 87.2% | 86.3%, 84.4% | 86.2%, 85.8% |
+| 94.0%, 94.2% | 94.0%, 93.9% | 94.0%, 94.1% |
+
+For one kind of candidate the stated confidence can be well off, because the grades alone do not tell the kinds apart (R21). These are the bands of at least 100 topics that miss by more than 10 points:
+
+| Profile | Seed | Stated | Right |
+|---|---|---|---|
+| `core_only` | 1 | 65.2% | 77.6% |
+| `core_only` | 5 | 65.2% | 76.1% |
+| `core_only` | 6 | 65.2% | 76.0% |
+| `one_branch_deep` | 1 | 86.1% | 98.3% |
+| `one_branch_deep` | 5 | 86.0% | 97.2% |
+| `one_branch_deep` | 6 | 65.2% | 54.5% |
+| `misconception_prone` | 1 | 93.9% | 78.9% |
+| `random` | 1 | 65.2% | 46.4% |
+
+**Decision (Larry, 2026-12-27): T-3 is judged over all profiles together**, for the policy that real interviews use. A real interview does not know which kind of candidate it has. So these misses do not decide the exit, but they are listed.
+
+### What these results do not show
+
+- The candidates are made up, and the priors and the calibration were fitted on the same seven kinds. Real people can be harder to score.
+- The simulated grader is wrong 1 time in 10. That is an assumption until R55 measures it.
+- No profile gives unclear answers to things it knows. The numbers above for that come from the one-off script.

@@ -12,6 +12,9 @@ from interviewer.versions import saved_versions
 
 NOT_CALIBRATED = "none"
 
+# The scoring rule of the versions that do not name theirs: they are from before it had a name.
+UNNAMED_RULE = "skipped-is-left-out"
+
 
 @dataclass(frozen=True)
 class Step:
@@ -25,6 +28,7 @@ class Step:
 class Calibration:
     """The steps, and the settings of the chances they correct. Those of others they would not."""
 
+    rule: str
     method: str
     priors: str
     delta: float
@@ -41,6 +45,7 @@ def load_calibrations() -> dict[str, Calibration]:
     for name, saved in saved_versions("calibration"):
         snapshot = saved["source"]["snapshot"]
         versions[name] = Calibration(
+            rule=snapshot.get("rule", UNNAMED_RULE),
             method=snapshot["method"],
             priors=snapshot["priors"],
             delta=snapshot["delta"],

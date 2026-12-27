@@ -1,12 +1,13 @@
 import json
 import random
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import get_args
 
 import pytest
 
-from interviewer.accuracy import DEFAULT_SNAPSHOT, accuracy, sample_chance
+from interviewer.accuracy import CALIBRATIONS, ScoringSnapshot, accuracy, sample_chance
 from interviewer.cli import main
 from interviewer.policy import (
     BREADTH,
@@ -18,7 +19,7 @@ from interviewer.policy import (
     adaptive,
     goal_default,
 )
-from interviewer.score import Grade, topic_scores
+from interviewer.score import SCORING_RULE, Grade, counted, topic_scores
 from interviewer.simulate import PROFILES, simulate
 from interviewer.tree import (
     Claim,
@@ -171,9 +172,10 @@ def test_two_partially_met_in_a_row_are_a_breakdown_and_one_is_not() -> None:
     assert (LEVELS[after.topic_id], after.reason) == (1, "new round")
 
 
-def test_not_answered_is_no_breakdown_and_starts_a_new_round() -> None:
-    *_, after = _interview(goal_default, ["Met", "Not answered"], SEED)
-    assert (LEVELS[after.topic_id], after.reason) == (1, "new round")
+def test_not_answered_is_a_breakdown_like_not_met() -> None:
+    skipped = _interview(goal_default, ["Met", "Not answered"], SEED)
+    assert skipped == _interview(goal_default, ["Met", "Not met"], SEED)
+    assert skipped[-1].reason == BREADTH
 
 
 def test_a_topic_is_asked_about_only_after_the_one_above_was_answered_well() -> None:
@@ -187,11 +189,10 @@ def test_a_topic_is_asked_about_only_after_the_one_above_was_answered_well() -> 
 
 
 def _grades_by_topic(moves: list[Move], grades: list[Grade]) -> dict[str, list[Grade]]:
-    """Without Not answered."""
+    """As they count: Not answered is Not met."""
     given: dict[str, list[Grade]] = {}
     for move, grade in zip(moves, grades, strict=False):
-        if grade != "Not answered":
-            given.setdefault(move.topic_id, []).append(grade)
+        given.setdefault(move.topic_id, []).append(counted(grade))
     return given
 
 
@@ -287,16 +288,31 @@ def test_adaptive_moves_on_to_another_topic_after_not_answered() -> None:
         assert after.topic_id != first.topic_id
 
 
-def test_adaptive_keeps_two_partial_answers_in_a_row_across_a_not_answered() -> None:
-    """Not answered is no breakdown, and does not hide one."""
-    topic = TREE.topics[0]
-    questions = Questions(random.Random(1))
-    for grade in ("Partially met", "Not answered", "Partially met"):
-        asking = questions.ask(topic, "")
-        next(asking)
-        with pytest.raises(StopIteration):
-            asking.send(grade)
-    assert questions.grades(topic) == ["Partially met", "Partially met"]
+def test_a_skipped_question_counts_as_wrong_but_the_next_round_goes_elsewhere() -> None:
+    """Codex's example: the grades count the same, and only a skip moves on to another topic."""
+    topics = tuple(topic.model_copy(update={"subtopics": ()}) for topic in _small_tree().topics)
+    claims = topics[0].claims
+    tree = TopicTree(
+        topics=tuple(
+            topic.model_copy(
+                update={
+                    "claims": tuple(
+                        claims[0].model_copy(update={"id": f"{topic.id}-c{n}"}) for n in range(1, 7)
+                    )
+                }
+            )
+            for topic in topics
+        )
+    )
+    differs = 0
+    for seed in range(20):
+        answers: list[Grade] = ["Met", "Not met", "Not met"]
+        *_, last, wrong = _interview(adaptive, [*answers, "Not met"], seed, tree=tree)
+        *_, same, skipped = _interview(adaptive, [*answers, "Not answered"], seed, tree=tree)
+        assert last == same
+        assert skipped.topic_id != last.topic_id
+        differs += wrong != skipped
+    assert differs
 
 
 def test_adaptive_starts_with_the_main_topics_that_the_floor_had_no_room_for() -> None:
@@ -390,8 +406,8 @@ def _small_tree() -> TopicTree:
     return TopicTree(topics=(topic("A", 5, below), topic("B", 5), topic("C", 5)))
 
 
-def test_adaptive_does_not_go_below_a_topic_with_no_claims_left_that_is_not_covered() -> None:
-    """One Met and 4 Not answered: nothing is left to ask of A, but it is only 26% sure."""
+def test_adaptive_does_not_go_below_a_topic_with_no_claims_left_that_broke_down() -> None:
+    """One Met and 4 Not answered: nothing is left to ask of A, and it was not answered well."""
     for seed in range(20):
         run = PolicyRun(adaptive, _small_tree(), seed, 30)
         asked: list[str] = []
@@ -476,9 +492,14 @@ def test_replay_stops_when_the_policy_does(
     assert 4 < asked < sum(len(topic.claims) for topic in TOPICS.values())
 
 
-def test_adaptive_does_not_end_while_the_accuracy_shown_is_below_the_target() -> None:
-    """5 of 6 claims Met are 90.3 before the calibration, but 89.9 with it, as it is shown."""
-    assert sample_chance((0, 0, 5), 6, 1, DEFAULT_SNAPSHOT) > 0.9
+def test_adaptive_does_not_end_while_the_accuracy_shown_is_below_the_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With v1, 5 of 6 claims Met are 90.3 before the calibration, but 89.9 with it, as shown."""
+    steps = replace(CALIBRATIONS["v1"], rule=SCORING_RULE)
+    monkeypatch.setitem(CALIBRATIONS, "steps of v1", steps)
+    snapshot = ScoringSnapshot(priors="v1", calibration="steps of v1")
+    assert sample_chance((0, 0, 5), 6, 1, snapshot) > 0.9
     claim = {"text": "It is so.", "source": {"file": "a.md", "page": 1}, "difficulty": "easy"}
     topics = [
         {
@@ -490,11 +511,11 @@ def test_adaptive_does_not_end_while_the_accuracy_shown_is_below_the_target() ->
         for id_ in "ABC"
     ]
     tree = TopicTree.model_validate_json(json.dumps({"topics": topics}))
-    run = PolicyRun(POLICIES["adaptive"], tree, seed=1, expected=30)
+    run = PolicyRun(POLICIES["adaptive"], tree, seed=1, expected=30, snapshot=snapshot)
     asked: dict[str, Grade] = {}
     while run.move is not None:
         asked[run.move.claim_id] = "Met"
         run.answer("Met")
-    result = accuracy(topic_scores(tree, asked))
+    result = accuracy(topic_scores(tree, asked), snapshot)
     assert all(topic.reported() >= 90 for topic in result.topics)
     assert len(asked) == 18

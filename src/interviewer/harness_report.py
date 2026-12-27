@@ -84,10 +84,13 @@ def _guide(questions: int) -> str:
 <h2>What is measured</h2>
 <ul>
 <li><b>Bias</b> and <b>error</b>: how far the Mastery Score is from M*, the score if every claim of
-the topics that were reached had a grade. Bias is the average difference (above 0 means the score is
+the topics that were reached had been asked. A question that got no usable answer counts as wrong in
+both. Bias is the average difference (above 0 means the score is
 too high), error the average distance. Target T-2, for interviews of about 30 minutes (25 to 40
 questions): a bias of at most {MAX_BIAS} points either way and an error of at most {MAX_ERROR},
-for each kind of candidate by itself.{scope}</li>
+for each kind of candidate by itself.{scope} <b>Bias if all answered</b> compares the score with
+what it would be if the candidate had answered all those claims. Skipping a question lowers the
+score by design, and this shows by how much. It has no target.</li>
 <li><b>Questions to {TARGET_ACCURACY}</b>: the median number of questions until the Accuracy Score
 first was {TARGET_ACCURACY}, or a dash if it never was in most interviews. <b>Reached
 {TARGET_ACCURACY}</b> is the share of interviews in which it was.</li>
@@ -201,6 +204,7 @@ def _summary_table(groups: Sequence[Metrics], judge_t2: bool) -> str:
                 _cell(group.interviews),
                 _verdict(bias, group.bias_meets_target) if judged_alone else _cell(bias),
                 _verdict(error, group.error_meets_target) if judged_alone else _cell(error),
+                _cell(f"{group.answered_bias:+.2f}"),
                 _cell("–" if median is None else median),
                 _cell(f"{reached:.0f}%"),
                 _cell(_on_target(group.uncalibrated_bands)),
@@ -217,6 +221,7 @@ def _summary_table(groups: Sequence[Metrics], judge_t2: bool) -> str:
         "Interviews",
         "Bias (T-2)",
         "Error (T-2)",
+        "Bias if all answered",
         f"Questions to {TARGET_ACCURACY}",
         f"Reached {TARGET_ACCURACY}",
         "Judged bands on target, not calibrated",

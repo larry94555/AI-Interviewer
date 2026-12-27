@@ -81,10 +81,7 @@ def check_pool(topic: Topic) -> None:
 def pool_chances(
     counts: tuple[int, int, int], prior: GradePrior, pool_size: int
 ) -> tuple[float, ...]:
-    """Exact: adds up every way the claims without a grade could still be graded.
-
-    A Not answered claim is one of them: it says nothing about the topic.
-    """
+    """Exact: adds up every way the claims not asked could still be graded."""
     unasked = pool_size - sum(counts)
     not_met, partially_met, met = (
         _ways(value + count, unasked) for value, count in zip(astuple(prior), counts, strict=True)

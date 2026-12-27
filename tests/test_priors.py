@@ -88,17 +88,22 @@ def test_a_fit_without_a_best_prior_is_refused(topics: list[Counts], reason: str
 
 
 def test_the_latest_version_is_the_default_and_uniform_stays() -> None:
-    assert list(PRIORS)[:2] == ["uniform", "v1"]
+    assert list(PRIORS)[:3] == ["uniform", "v1", "v2"]
     assert ScoringSnapshot().priors == LATEST_PRIORS == list(PRIORS)[-1]
     assert PRIORS["uniform"] == {}
 
 
-def test_v1_never_changes() -> None:
+def test_a_version_never_changes() -> None:
     """Scores that name it must be the same when they are worked out again."""
     assert PRIORS["v1"] == {
         1: GradePrior(0.6514, 0.4511, 0.6238),
         2: GradePrior(0.7054, 0.3058, 0.4314),
         3: GradePrior(0.5118, 0.4527, 1.2977),
+    }
+    assert PRIORS["v2"] == {
+        1: GradePrior(0.8615, 0.4645, 0.6489),
+        2: GradePrior(0.8736, 0.3374, 0.4719),
+        3: GradePrior(0.5798, 0.425, 1.1763),
     }
 
 
@@ -249,6 +254,7 @@ def test_a_file_that_cannot_be_used_is_named(
     [
         {},
         *({name: value for name, value in UNIFORM.items() if name != left} for left in UNIFORM),
+        UNIFORM | {"rule": "skipped-is-left-out"},
         UNIFORM | {"method": "other"},
         UNIFORM | {"priors": "v999"},
         UNIFORM | {"calibration": "v999"},

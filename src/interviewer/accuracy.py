@@ -15,7 +15,7 @@ from interviewer.estimate import (
     pool_chances,
 )
 from interviewer.priors import LevelPriors, load_versions
-from interviewer.score import Grade, TopicScore, reported_points
+from interviewer.score import SCORING_RULE, Grade, TopicScore, counted, reported_points
 from interviewer.tree import TopicTree, topic_weights
 
 METHOD = "dirichlet-multinomial"
@@ -32,8 +32,9 @@ CALIBRATIONS: dict[str, Calibration] = load_calibrations()
 
 @dataclass(frozen=True)
 class ScoringSnapshot:
-    """Everything besides the tree and the grades that the Accuracy Score depends on."""
+    """Everything besides the tree and the grades that the scores depend on."""
 
+    rule: str = SCORING_RULE
     method: str = METHOD
     priors: str = LATEST_PRIORS
     calibration: str = NOT_CALIBRATED
@@ -41,6 +42,7 @@ class ScoringSnapshot:
 
     def __post_init__(self) -> None:
         known = {
+            "rule": (SCORING_RULE,),
             "method": (METHOD,),
             "priors": tuple(PRIORS),
             "calibration": (NOT_CALIBRATED, *CALIBRATIONS),
@@ -53,22 +55,27 @@ class ScoringSnapshot:
             raise ValueError(f"delta must be above 0 and at most 100, not {self.delta}")
         if self.calibration != NOT_CALIBRATED:
             fitted = CALIBRATIONS[self.calibration]
-            if (self.method, self.priors, self.delta) != (
-                fitted.method,
-                fitted.priors,
-                fitted.delta,
-            ):
+            if not _fits(fitted, self):
                 raise ValueError(
-                    f"calibration {self.calibration} is only for method {fitted.method}, "
-                    f"priors {fitted.priors} and delta {fitted.delta:g}"
+                    f"calibration {self.calibration} is only for scoring rule {fitted.rule}, "
+                    f"method {fitted.method}, priors {fitted.priors} and delta {fitted.delta:g}"
                 )
+
+
+def _fits(calibration: Calibration, snapshot: ScoringSnapshot) -> bool:
+    """Whether it was fitted on chances worked out with the same settings."""
+    return (calibration.rule, calibration.method, calibration.priors, calibration.delta) == (
+        snapshot.rule,
+        snapshot.method,
+        snapshot.priors,
+        snapshot.delta,
+    )
 
 
 def latest_calibration(priors: str) -> str:
     """The latest one for these priors, with the default of all else, or none if there is none."""
     default = ScoringSnapshot(priors=priors)
-    settings = (default.method, default.priors, default.delta)
-    fitting = [n for n, c in CALIBRATIONS.items() if (c.method, c.priors, c.delta) == settings]
+    fitting = [name for name, version in CALIBRATIONS.items() if _fits(version, default)]
     return fitting[-1] if fitting else NOT_CALIBRATED
 
 
@@ -197,7 +204,8 @@ class RunningAccuracy:
     def __init__(self, tree: TopicTree, snapshot: ScoringSnapshot = DEFAULT_SNAPSHOT) -> None:
         self.snapshot = snapshot
         self.answers = 0
-        self.unanswered = 0  # those of them graded Not answered
+        self.wrong = 0  # those of them that count as Not met
+        self.unanswered = 0  # those of the wrong ones graded Not answered
         self._weights = {weight.topic.id: weight for weight in topic_weights(tree)}
         self._counts: dict[str, tuple[int, int, int]] = {}
         self._topics: dict[str, tuple[float, float]] = {}  # the points and P_t of those reached
@@ -211,11 +219,10 @@ class RunningAccuracy:
 
     def add(self, topic_id: str, grade: Grade) -> None:
         self.answers += 1
-        if grade == "Not answered":
-            self.unanswered += 1
-            return
+        self.wrong += counted(grade) == "Not met"
+        self.unanswered += grade == "Not answered"
         not_met, partially_met, met = (
-            count + (grade == name)
+            count + (counted(grade) == name)
             for name, count in zip(GRADE_ORDER, self.counts(topic_id), strict=True)
         )
         counts = self._counts[topic_id] = (not_met, partially_met, met)

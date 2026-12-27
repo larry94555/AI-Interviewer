@@ -76,6 +76,8 @@ class Metrics:
     interviews: int
     bias: float  # the average of the Mastery Score minus M*
     error: float  # the average distance between the two
+    # The bias against M* if the candidate had answered every question. Skipping lowers it.
+    answered_bias: float
     reached_target: int  # the interviews whose Accuracy Score reached the target
     # The median number of questions that took, over all interviews. None if fewer than half did.
     questions_to_target: int | None
@@ -171,6 +173,7 @@ def _metrics(policy: str, profile: str, results: Sequence[RunResult]) -> Metrics
         interviews=len(results),
         bias=fmean(gaps),
         error=fmean(map(abs, gaps)),
+        answered_bias=fmean(result.mastery - result.answered_reference for result in results),
         reached_target=sum(map(math.isfinite, needed)),
         questions_to_target=_median(needed),
         bands=_bands(chances),

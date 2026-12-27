@@ -106,7 +106,7 @@ def test_two_answers_worked_out_by_hand() -> None:
 
 
 def test_no_answers_give_0() -> None:
-    scores = topic_scores(_tree(_topic("A", 5)), {"A-c1": "Not answered"})
+    scores = topic_scores(_tree(_topic("A", 5)), {})
     result = accuracy(scores)
     assert (result.topics, result.score, result.reported()) == ((), 0, 0)
 
@@ -123,9 +123,9 @@ def test_a_grade_for_every_claim_gives_exactly_100(grades: tuple[Grade, ...]) ->
     assert (result.topics[0].chance, result.score, result.reported()) == (1, 100, 100)
 
 
-def test_a_claim_not_answered_leaves_the_topic_open() -> None:
-    assert _one_topic(5, M, M, M, M, "Not answered") == _one_topic(5, M, M, M, M)
-    assert _one_topic(5, M, M, M, M, "Not answered").score == pytest.approx(100 * 6 / 7)
+def test_a_claim_not_answered_counts_as_not_met() -> None:
+    assert _one_topic(5, M, M, "Not answered") == _one_topic(5, M, M, N)
+    assert _one_topic(5, M, M, M, M, "Not answered").score == 100  # nothing is left open
 
 
 def test_a_claim_too_small_to_matter_need_not_be_asked() -> None:
@@ -197,8 +197,8 @@ def test_the_snapshot_is_kept_and_its_priors_are_used(monkeypatch: pytest.Monkey
     ("setting", "message"),
     [
         ({"method": "jackknife"}, "method must be one of dirichlet-multinomial, not 'jackknife'"),
-        ({"priors": "fitted"}, "priors must be one of uniform, v1, not 'fitted'"),
-        ({"calibration": "v9"}, "calibration must be one of none, v1, not 'v9'"),
+        ({"priors": "fitted"}, "priors must be one of uniform, v1, v2, not 'fitted'"),
+        ({"calibration": "v9"}, "calibration must be one of none, v1, v2, not 'v9'"),
         ({"delta": 0}, "delta must be above 0 and at most 100, not 0"),
         ({"delta": 101}, "not 101"),
         ({"delta": math.nan}, "not nan"),

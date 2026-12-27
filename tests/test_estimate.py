@@ -110,15 +110,15 @@ def test_a_pool_asked_in_full_has_one_possible_score() -> None:
     assert estimate.score.score == 7 / 10
 
 
-def test_a_claim_not_answered_is_predicted_like_one_not_asked() -> None:
-    answered = _estimate(5, [M, P], GradePrior())
-    assert _estimate(5, [M, P, "Not answered"], GradePrior()).pool_chances == answered.pool_chances
-    assert answered.score.counts == (0, 1, 1)
+def test_a_claim_not_answered_is_estimated_like_one_not_met() -> None:
+    skipped = _estimate(5, [M, P, "Not answered"], GradePrior())
+    assert skipped.pool_chances == _estimate(5, [M, P, N], GradePrior()).pool_chances
+    assert skipped.score.counts == (1, 1, 1)
 
 
 def test_only_reached_topics_are_estimated_each_from_its_own_answers() -> None:
     tree = _tree(5, 6, 7)
-    grades: dict[str, Grade] = {"A-c1": M, "B-c1": "Not answered", "C-c1": N}
+    grades: dict[str, Grade] = {"A-c1": M, "C-c1": N}
     estimates = estimate_topics(topic_scores(tree, grades))
     assert [estimate.score.weight.topic.id for estimate in estimates] == ["A", "C"]
     assert estimates[0].pool_chances == _estimate(5, [M], GradePrior()).pool_chances

@@ -18,7 +18,7 @@ from interviewer.accuracy import (
 )
 from interviewer.estimate import check_pool
 from interviewer.logs import log_event
-from interviewer.score import Grade
+from interviewer.score import Grade, counted
 from interviewer.tree import Claim, Topic, TopicTree, topic_weights
 
 # The most the breadth floor may use of the expected questions.
@@ -62,7 +62,7 @@ class Questions:
         return bool(self._open.get(topic.id, topic.claims))
 
     def grades(self, topic: Topic) -> Sequence[Grade]:
-        """In the order given, without Not answered, which says nothing about mastery."""
+        """In the order given, as they count: Not answered is Not met."""
         return self._grades.get(topic.id, ())
 
     def reachable(self, topic: Topic) -> bool:
@@ -72,13 +72,13 @@ class Questions:
         )
 
     def ask(self, topic: Topic, reason: str) -> Generator[Move, Grade, Grade]:
+        """Gives the grade as it counts."""
         claims = self._open.setdefault(topic.id, list(topic.claims))
         claim = claims.pop(self._rng.randrange(len(claims)))
         grade = yield Move(topic.id, claim.id, reason)
         self.unanswered = topic if grade == "Not answered" else None
-        if grade != "Not answered":
-            self._grades.setdefault(topic.id, []).append(grade)
-        return grade
+        self._grades.setdefault(topic.id, []).append(counted(grade))
+        return counted(grade)
 
 
 def adaptive(
@@ -97,7 +97,7 @@ def adaptive(
     yield from _breadth_floor(tree, questions, rng, expected)
     while topics := coverage.open_topics():
         new = [topic for topic in tree.topics if topic in topics and not questions.asked(topic)]
-        # After an answer that says nothing, move on to another topic if there is one.
+        # After a question that got no usable answer, move on to another topic if there is one.
         others = [topic for topic in topics if topic is not questions.unanswered]
         topic = coverage.most_useful(new or others or topics, rng)
         yield from _adaptive_round(topic, questions, coverage, rng)
@@ -192,9 +192,7 @@ def _adaptive_round(
     """Ask about a topic until it is covered, then go down, until mastery breaks down."""
     reason = "new round"
     while True:
-        grade = yield from questions.ask(topic, reason)
-        if grade == "Not answered":
-            return
+        yield from questions.ask(topic, reason)
         if _breaks_down(questions.grades(topic)):
             break
         if coverage.unsure(topic):
@@ -237,8 +235,6 @@ def _round(topic: Topic, questions: Questions, rng: random.Random) -> Moves:
             grade = yield from questions.ask(topic, reason)
             if grade == "Partially met" and questions.left(topic):
                 grade = yield from questions.ask(topic, "partly known, so asked again")
-            if grade == "Not answered":  # says nothing about mastery: on to the next round
-                return
             if grade != "Met":  # mastery broke down
                 break
         subtopics = [subtopic for subtopic in topic.subtopics if questions.reachable(subtopic)]
