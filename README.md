@@ -142,6 +142,25 @@ It measures Whisper `base.en` and the Kokoro voice alone, with Claude Code busy,
 
 The table is printed and saved in `voice\slowdown.md` in the data folder. For the voice it shows the seconds of work for each second of speech: above 1, the voice cannot keep up and pauses. `Processor` is its average speed, where 100% is its base speed; a laptop that gets hot or saves power drops. It is `unavailable` when Windows gave no valid number; the log then says why. `alone, again` is measured after the browser page has stopped. If it differs from `alone`, the laptop itself changed during the run, for example by heat, and the rows between are less comparable.
 
+### Voice loop prototype
+
+Talk with Claude in the browser and hear it answer (roadmap R25). This is throwaway code that measures how long an answer takes. It needs a microphone. Install the packages again first, because one is new:
+
+```
+python -m pip install -r spikes/voice/requirements.txt
+python spikes/voice/loop.py
+```
+
+A page opens at `http://127.0.0.1:8765`, in Chrome or Edge. Press Start, allow the microphone, and answer the interviewer's questions about a program you know. Let it finish first: it does not listen while it speaks and cannot be interrupted yet. Your turn ends after 0.7 seconds of silence. Press Stop or close the tab when you are done. Each answer is one call to the `interviewer` role's model. What you say is turned into text on this computer, and the text is sent to Claude, but no sound is. Neither is saved.
+
+| Option | Meaning |
+|---|---|
+| `--threads 4` | Threads for the voice. The default is one per core. |
+| `--full-speed` | Forbids Windows to save power on the script. |
+| `--silence 1.2` | Seconds of silence that end your turn, if it cuts you off while you think. The wait grows by as much. |
+
+The console then shows a table, also saved as `voice\loop-<date>-<time>.md` in the data folder. For each turn it has the seconds each stage took from the end of your speech to the first sound, and when the question was heard. `Work for 1 s of speech` above 1 means that the voice cannot keep up, and `Gaps` is the silence between sentences because of it.
+
 ## Settings
 
 Every setting has a default, so no settings file is needed. To change one, create `interviewer.toml` in the folder you run `interviewer` from (git ignores it), or set the environment variable, which wins over the file. `interviewer config show` prints the settings in effect and where each came from. A wrong value or a misspelled name stops the app with the reason.
