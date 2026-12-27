@@ -299,7 +299,7 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 - Measures end of speech to first audio.
 - Uses the voice setting that R24a finds. If Kokoro still cannot keep up with speech in the loop, tries Piper (VOICE-4).
 - **Can show:** Larry talks to the prototype and hears it answer; the measured end of speech times go in `planning/m0-results.md` (early read on T-11, T-12).
-- **Progress:** the prototype is written and held a simulated conversation with the real speech models in Claude's container. Left: Larry's conversation on his laptop, and its times. This PR also records the results of R24a, which was merged before its run.
+- **Progress:** in [PR #32](https://github.com/larry94555/ai-interviewer/pull/32), the prototype is written and held a simulated conversation with the real speech models in Claude's container. Left: Larry's conversation on his laptop, and its times. This PR also records the results of R24a, which was merged before its run.
 
 ### R25a. Barge in prototype and rating (Medium) · item SPIKE-2 (part 3)
 - Added from Codex's review, 2026-12-14.
