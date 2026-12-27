@@ -33,7 +33,7 @@ Ideally there is no limit on the form the content takes. To start, it is fine to
 
 - Mastery is evaluated **solely by asking questions** and judging how well the answers match the content being asked about.
 - The interviewer first works out the set of **topics** in the content, organized from high level categories down to details, then chooses questions that cover as many of them as the time allows.
-- If the person is **not responsive, or does not answer a question clearly**, the interviewer makes a reasonable effort (for example, rephrasing or asking a clarifying follow up) and then moves on to the next topic. That question is then scored **as if it had not been asked**, not as wrong, because the interview is meant to confirm mastery. The exception is an answer that suggests the person is **faking it, pretending, or does not know the answer**: that is scored as not mastered.
+- If the person is **not responsive, or does not answer a question clearly**, the interviewer makes a reasonable effort (for example, rephrasing or asking a clarifying follow up) and then moves on to the next topic. That question is then scored **as wrong**, the same as an answer that suggests the person is **faking it, pretending, or does not know the answer**: the interview is meant to confirm mastery, and nothing was confirmed.
 - The exact flow of the interview will follow the most effective approach that current best practice supports, to be settled by the state of the art analysis. The expectation is that it will be **depth first**: following a line of questioning down until it finds where the person's mastery breaks down. The starting point is the default strategy below.
 
 ## Defaults as a baseline

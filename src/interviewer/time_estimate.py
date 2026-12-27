@@ -69,27 +69,22 @@ def _whole(needed: float) -> int | None:
 
 def _play(run: PolicyRun, progress: RunningAccuracy, rng: random.Random, target: float) -> float:
     """One way the rest can go: the questions in all until the target, or infinity."""
-    # Counting one more answer that was usable, so that a first Not answered is not taken to mean
-    # that no answer will ever come.
-    silence = progress.unanswered / (progress.answers + 1)
     moves, move = run.ahead()
     while progress.score < target:
         if move is None:
             return math.inf
-        grade = _draw(progress, move.topic_id, silence, rng)
+        grade = _draw(progress, move.topic_id, rng)
         progress.add(move.topic_id, grade)
         move = send(moves, grade)
     return progress.answers
 
 
-def _draw(progress: RunningAccuracy, topic_id: str, silence: float, rng: random.Random) -> Grade:
+def _draw(progress: RunningAccuracy, topic_id: str, rng: random.Random) -> Grade:
     """A grade by its chance given the topic's grades so far, the drawn ones included.
 
     Drawn one after the other like this, they follow the Dirichlet multinomial that the Accuracy
     Score is based on (SCORE-6).
     """
-    if rng.random() < silence:
-        return "Not answered"
     prior = PRIORS[progress.snapshot.priors].get(progress.level(topic_id), UNIFORM_PRIOR)
     counts = progress.counts(topic_id)
     chances = [value + count for value, count in zip(astuple(prior), counts, strict=True)]

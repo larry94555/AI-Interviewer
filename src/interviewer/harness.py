@@ -60,7 +60,7 @@ class TopicResult:
     level: int
     points: float  # what the topic counts for
     counts: tuple[int, int, int]  # the answers graded Not met, Partially met and Met
-    pool_counts: tuple[int, int, int]  # the same, if every claim of the topic had a grade
+    pool_counts: tuple[int, int, int]  # the same, if every claim of the topic had been asked
     score: float
     pool_score: float
     accuracy: float  # P_t in percent: how sure it is that pool_score is close to score
@@ -87,8 +87,10 @@ class RunResult:
     # How many questions it took until the Accuracy Score first was TARGET_ACCURACY, if it ever was.
     questions_to_target: int | None
     mastery: float
-    # M*: the Mastery Score if every claim of the reached topics had a grade.
+    # M*: the Mastery Score if every claim of the reached topics had been asked.
     sampling_reference: float
+    # The same if the candidate had also answered every one of them.
+    answered_reference: float
     true_mastery: float  # M_true: over every topic, from what the candidate truly knows
     accuracy: float
     snapshot: ScoringSnapshot
@@ -163,15 +165,9 @@ def _interview(
         policy_run.answer(*answer.values())
     scores = topic_scores(tree, grades)
     result = accuracy(scores, snapshot)
-    # The claims asked have the same grade in full_grades, except those Not answered, which have
-    # none that counts. A topic with only such answers was not reached: it stays at 0.
-    pool_grades = {
-        claim.id: candidate.full_grades[claim.id]
-        for score in scores
-        if score.reached
-        for claim in score.weight.topic.claims
-    }
-    pools = topic_scores(tree, pool_grades)
+    pool_claims = [c.id for s in scores if s.reached for c in s.weight.topic.claims]
+    pools = topic_scores(tree, {claim: candidate.grades[claim] for claim in pool_claims})
+    if_answered = topic_scores(tree, {claim: candidate.full_grades[claim] for claim in pool_claims})
     check_estimate = (
         policy == INTERVIEW_POLICY and split_of(run) == "held_out" and run <= ESTIMATE_RUNS
     )
@@ -190,6 +186,7 @@ def _interview(
         questions_to_target=questions_to_target,
         mastery=mastery_score(scores),
         sampling_reference=mastery_score(pools),
+        answered_reference=mastery_score(if_answered),
         true_mastery=mastery_score(topic_scores(tree, candidate.truth)),
         accuracy=result.score,
         snapshot=result.snapshot,

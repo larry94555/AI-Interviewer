@@ -4,96 +4,87 @@ What milestone M0 measured, against its exit criteria. The two feasibility gates
 
 ## Harness exit
 
-**Result (2026-12-27): fail, on one point.** The Mastery Score is good enough for six of the seven kinds of simulated candidate. For `evasive`, who mostly does not answer when unsure, it is about 11 points too high, and the target is at most 5. The confidence in each topic is calibrated over all candidates together, but not for each kind by itself.
-
-No Milestone 6 PR starts until the method is revised and the harness passes, or Larry decides otherwise (R23). That decision is open: see [the choice](#the-choice-for-larry). R24 to R27 can go on.
+**Result (2026-12-27): pass, after one change to the method.** Milestone 6 is no longer held back by the harness. It still waits for the rest of the M0 exit (R27).
 
 | Exit criterion (HARNESS-0) | Target | Result |
 |---|---|---|
-| The Mastery Score is unbiased enough against M\* for every profile type | T-2: bias within 5 points either way, average error at most 8 | **Fail.** Pass for 6 of 7 profiles, fail for `evasive` |
-| Each topic's confidence (P_t) is calibrated | T-3: within 10 points of how often it was right, in every band | **Pass over all profiles together**, 6 of 6 bands. Not for each profile by itself |
+| The Mastery Score is unbiased enough against M\* for every profile type | T-2: bias within 5 points either way, average error at most 8 | **Pass** for all 7 profiles |
+| Each topic's confidence (P_t) is calibrated | T-3: within 10 points of how often it was right, in every band | **Pass over all profiles together**, 5 of 5 bands. Not for each profile by itself |
+
+### What was changed, and why
+
+At first the exit failed. A question that got no usable answer (Not answered) was left out of the score, so `evasive`, a simulated candidate who skips 70% of the claims they do not fully know, scored about 11 points too high. The other six profiles passed.
+
+**Decision (Larry, 2026-12-27): such a question counts as wrong.** The rephrase and the follow up of ASK-6 still come first. The rules that were tried, by their bias in points against what the candidate would score by answering everything (seed 1 / seed 5):
+
+| Rule for Not answered | `evasive` | `uniform_partial`, 1 in 10 answers unusable | `core_only`, 1 in 10 answers unusable |
+|---|---|---|---|
+| Left out (before) | +11.3 / +10.7 | -0.2 / +0.0 | -0.6 / -0.5 |
+| **Counts as wrong (chosen)** | -14.3 / -13.9 | -4.1 / -3.7 | -7.9 / -8.6 |
+| Counts as half right | +5.4 / +5.6 | +0.0 / -0.2 | -4.0 / -4.6 |
+| Up to 3 left out, the rest wrong | -10.6 / -10.6 | -0.9 / -0.7 | -1.8 / -2.3 |
+
+These comparisons come from a one-off script outside the app, before the priors and the calibration were fitted again. With the final ones, the chosen rule gives -14.6 / -14.1, -4.1 / -4.1 and -8.2 / -9.0.
+
+**What the change means for the pass.** M\* is the score if every claim of the topics that were reached had been asked. Under the new rule a claim that the candidate would skip is wrong in M\* as well, so `evasive` now passes because the yardstick follows the rule, not because its score got closer to what it knows. The score no longer rewards skipping. The price is that anyone who skips, or answers too unclearly to grade, scores lower than their knowledge. The report shows by how much under **Bias if all answered**.
+
+Priors `v2` and calibration `v2` were fitted for the new rule on the training interviews of seed 1. With the earlier versions, T-3 was missed on seed 5 (4 of 6 bands).
 
 ### How it was measured
 
-`interviewer harness run` with its default settings: 500 interviews of up to 30 questions for each policy and profile, priors `v1`, calibration `v1`. Only the 150 held out interviews of each group count. The numbers are for `adaptive`, the policy that real interviews will use. It was run twice:
+`interviewer harness run` with its default settings: 500 interviews of up to 30 questions for each policy and profile, priors `v2`, calibration `v2`. Only the 150 held out interviews of each group count. The numbers are for `adaptive`, the policy that real interviews will use. It was run three times:
 
 - **Seed 1**, the default. The priors and the calibration were fitted on its training interviews.
-- **Seed 5**, not used before in any roadmap PR: other trees and other candidates.
+- **Seed 5**: other trees and other candidates. It was also used to look at the rules above.
+- **Seed 6**, run once, after every choice was made.
 
-Both ran in Claude's cloud container, not on Larry's laptop. The SHA-256 of `results.jsonl` starts with `b29912231b1c` for seed 1 and `2ca68f94ea8a` for seed 5.
+All ran in Claude's cloud container, not on Larry's laptop. The SHA-256 of `results.jsonl` starts with `de03078061fc` for seed 1, `4e81a5f091fa` for seed 5 and `ce8e1b4991fd` for seed 6.
 
 ### Mastery Score against M\*
 
-M\* is the Mastery Score if every claim of the topics that were reached had a grade. Bias is the average difference (above 0 means the score is too high), error the average distance.
+Bias is the average difference (above 0 means the score is too high), error the average distance.
 
-| Profile | Bias, seed 1 | Bias, seed 5 | Error, seed 1 | Error, seed 5 | T-2 |
-|---|---|---|---|---|---|
-| `core_only` | -0.85 | -1.07 | 1.97 | 2.05 | Pass |
-| `one_branch_deep` | +0.24 | +0.57 | 1.83 | 1.79 | Pass |
-| `details_without_core` | +0.13 | +0.38 | 1.17 | 1.08 | Pass |
-| `uniform_partial` | -0.16 | -0.15 | 2.23 | 2.37 | Pass |
-| `misconception_prone` | -1.06 | -1.07 | 3.04 | 2.78 | Pass |
-| `evasive` | **+11.34** | **+10.69** | **11.79** | **10.92** | **Fail** |
-| `random` | +0.11 | -0.02 | 2.33 | 2.34 | Pass |
+| Profile | Bias, seed 1 / 5 / 6 | Error, seed 1 / 5 / 6 | T-2 | Bias if all answered, seed 1 / 5 / 6 |
+|---|---|---|---|---|
+| `core_only` | -1.05 / -1.02 / -1.54 | 1.91 / 2.00 / 2.24 | Pass | the same |
+| `one_branch_deep` | +0.42 / +0.56 / +0.75 | 1.70 / 1.78 / 1.75 | Pass | the same |
+| `details_without_core` | +0.16 / +0.41 / +0.13 | 1.19 / 1.10 / 1.14 | Pass | the same |
+| `uniform_partial` | -0.46 / -0.42 / -0.45 | 2.14 / 2.22 / 2.44 | Pass | the same |
+| `misconception_prone` | -1.42 / -1.28 / -0.50 | 3.13 / 2.72 / 2.49 | Pass | the same |
+| `evasive` | -0.50 / -0.37 / -0.10 | 2.40 / 2.27 / 2.27 | Pass | **-14.56 / -14.14 / -13.81** |
+| `random` | +0.17 / -0.17 / -0.61 | 2.31 / 2.46 / 2.43 | Pass | the same |
 
-The baseline policy `goal_default` gives the same picture: `evasive` misses with a bias of +14.00 and +13.58, and every other profile passes.
+The baseline policy `goal_default` also passes, except for `misconception_prone` with seed 6, where the average error is 8.09. Real interviews do not use that policy.
 
 ### Confidence in each topic
 
-Over all profiles together, every band is on target with both seeds. The largest difference is 5.3 points, and the average gap 1.2.
+Over all profiles together, every band is on target with all three seeds. The largest difference is 8.0 points, and the average gap 1.7, 0.9 and 0.3.
 
-| Stated, seed 1 | Right, seed 1 | Stated, seed 5 | Right, seed 5 |
-|---|---|---|---|
-| 43.6% | 38.3% | 43.6% | 48.6% |
-| 59.5% | 61.2% | 59.5% | 61.7% |
-| 62.8% | 62.0% | 62.7% | 64.1% |
-| 77.7% | 73.3% | 77.8% | 78.7% |
-| 84.7% | 83.1% | 84.3% | 84.6% |
-| 94.6% | 94.7% | 94.5% | 94.5% |
+| Seed 1: stated, right | Seed 5: stated, right | Seed 6: stated, right |
+|---|---|---|
+| 56.7%, 48.7% | 56.7%, 63.4% | 56.7%, 57.4% |
+| 65.2%, 69.2% | 65.2%, 65.8% | 65.2%, 65.5% |
+| 74.7%, 74.8% | 74.2%, 77.8% | 74.3%, 74.6% |
+| 86.3%, 87.2% | 86.3%, 84.4% | 86.2%, 85.8% |
+| 94.0%, 94.2% | 94.0%, 93.9% | 94.0%, 94.1% |
 
 For one kind of candidate the stated confidence can be well off, because the grades alone do not tell the kinds apart (R21). These are the bands of at least 100 topics that miss by more than 10 points:
 
 | Profile | Seed | Stated | Right |
 |---|---|---|---|
-| `core_only` | 1 | 59.5% | 77.8% |
-| `core_only` | 5 | 59.5% | 77.0% |
-| `uniform_partial` | 5 | 94.6% | 84.4% |
-| `misconception_prone` | 1 | 94.4% | 80.1% |
-| `evasive` | 1 | 59.5% | 28.7% |
-| `evasive` | 1 | 62.8% | 38.6% |
-| `evasive` | 5 | 59.5% | 36.1% |
-| `evasive` | 5 | 62.6% | 31.7% |
-| `random` | 1 | 59.5% | 42.1% |
+| `core_only` | 1 | 65.2% | 77.6% |
+| `core_only` | 5 | 65.2% | 76.1% |
+| `core_only` | 6 | 65.2% | 76.0% |
+| `one_branch_deep` | 1 | 86.1% | 98.3% |
+| `one_branch_deep` | 5 | 86.0% | 97.2% |
+| `one_branch_deep` | 6 | 65.2% | 54.5% |
+| `misconception_prone` | 1 | 93.9% | 78.9% |
+| `random` | 1 | 65.2% | 46.4% |
 
-HARNESS-0 and T-3 do not say whether the bands are judged together or per profile. Together is the reading used here, because a real interview does not know which kind of candidate it has. The large misses of `evasive` have the same cause as its bias.
-
-### Why `evasive` misses
-
-A question that gets no usable answer is graded Not answered and left out of the score (SCORE-4), as [Goal.md](Goal.md) asks. `evasive` answers whenever it knows the claim and skips 70% of the others, so what is left out is mostly what it does not know. On average it skips 15 of 29 questions and gets a Mastery Score of 48.8, where M\* is 37.4 (seed 1).
-
-- **It takes a lot of skipping.** With the same candidate skipping fewer of the claims it is unsure of, the bias is +0.9 and +0.4 (seeds 1 and 5) for 10%, +3.1 and +3.4 for 30%, +4.2 and +5.0 for 40%, and +6.1 and +6.2 for 50%. The target is missed once more than about 3 questions in 10 are skipped.
-- **Skipping that has nothing to do with knowledge does no harm.** If 1 or 2 in 10 of all answers of `uniform_partial` are unusable, such as unclear ones, the bias stays within 0.5.
-- **"I don't know" is not skipping.** It is graded Not met. Only silence, an answer beside the point or one too unclear to grade after a follow up counts as Not answered.
-
-### The choice for Larry
-
-**Open.** What should a Not answered claim count for? Each rule below was tried end to end on the same trees and candidates, held out interviews only, with the rest of the method unchanged. Bias in points, seed 1 / seed 5:
-
-| Rule for Not answered | `evasive` | `uniform_partial`, 1 in 10 answers unusable | `core_only`, 1 in 10 answers unusable |
-|---|---|---|---|
-| Left out (now) | +11.3 / +10.7 | -0.2 / +0.0 | -0.6 / -0.5 |
-| Counts as Not met | -14.3 / -13.9 | -4.1 / -3.7 | -7.9 / -8.6 |
-| Counts as Partially met | +5.4 / +5.6 | +0.0 / -0.2 | -4.0 / -4.6 |
-| Up to 3 left out, the rest Not met | -10.6 / -10.6 | -0.9 / -0.7 | -1.8 / -2.3 |
-
-No rule meets the target for `evasive`. Counting skipped questions as wrong only turns a score that is too high into one that is too low, and it takes points from people who gave an unclear answer to something they know.
-
-**Recommended: keep the rule and add a warning.** When many questions were skipped, the report also shows the Mastery Score with the skipped ones counted as Not met. For `evasive` that is 23.5 beside 48.8 on average (seed 1), and M\* was between the two in 94% (seed 1) and 97% (seed 5) of its interviews. This would extend the evasion flag already planned in R47 (GRADE-8). `evasive` would still miss T-2, so choosing this also means accepting that miss.
-
-These comparisons come from a one-off script outside the app, because no rule changes before Larry decides.
+HARNESS-0 and T-3 do not say whether the bands are judged together or per profile. Together is the reading used here, because a real interview does not know which kind of candidate it has.
 
 ### What these results do not show
 
 - The candidates are made up, and the priors and the calibration were fitted on the same seven kinds. Real people can be harder to score.
 - The simulated grader is wrong 1 time in 10. That is an assumption until R55 measures it.
-- The simulator has no candidate who skips only a few questions. The numbers above for those come from the one-off script.
+- No profile gives unclear answers to things it knows. The numbers above for that come from the one-off script.

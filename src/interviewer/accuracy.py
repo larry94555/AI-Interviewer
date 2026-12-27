@@ -15,7 +15,7 @@ from interviewer.estimate import (
     pool_chances,
 )
 from interviewer.priors import LevelPriors, load_versions
-from interviewer.score import Grade, TopicScore, reported_points
+from interviewer.score import Grade, TopicScore, counted, reported_points
 from interviewer.tree import TopicTree, topic_weights
 
 METHOD = "dirichlet-multinomial"
@@ -197,7 +197,6 @@ class RunningAccuracy:
     def __init__(self, tree: TopicTree, snapshot: ScoringSnapshot = DEFAULT_SNAPSHOT) -> None:
         self.snapshot = snapshot
         self.answers = 0
-        self.unanswered = 0  # those of them graded Not answered
         self._weights = {weight.topic.id: weight for weight in topic_weights(tree)}
         self._counts: dict[str, tuple[int, int, int]] = {}
         self._topics: dict[str, tuple[float, float]] = {}  # the points and P_t of those reached
@@ -211,11 +210,8 @@ class RunningAccuracy:
 
     def add(self, topic_id: str, grade: Grade) -> None:
         self.answers += 1
-        if grade == "Not answered":
-            self.unanswered += 1
-            return
         not_met, partially_met, met = (
-            count + (grade == name)
+            count + (counted(grade) == name)
             for name, count in zip(GRADE_ORDER, self.counts(topic_id), strict=True)
         )
         counts = self._counts[topic_id] = (not_met, partially_met, met)

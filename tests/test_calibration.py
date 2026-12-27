@@ -11,6 +11,7 @@ import pytest
 from interviewer.accuracy import (
     CALIBRATIONS,
     DEFAULT_SNAPSHOT,
+    METHOD,
     ScoringSnapshot,
     accuracy,
     calibrated_sample_chance,
@@ -27,6 +28,7 @@ from interviewer.simulate import PROFILES
 from interviewer.tree import TopicTree
 
 NOT_CALIBRATED = ScoringSnapshot()
+V1 = ScoringSnapshot(priors="v1", calibration="v1")
 
 
 def _topics(chance: float, right: int, wrong: int) -> list[tuple[float, bool]]:
@@ -128,7 +130,8 @@ def test_the_accuracy_score_uses_the_corrected_chances(monkeypatch: pytest.Monke
 
 
 def test_a_calibration_is_only_used_with_the_settings_it_was_fitted_for() -> None:
-    assert DEFAULT_SNAPSHOT.calibration == latest_calibration("v1") == list(CALIBRATIONS)[-1]
+    assert DEFAULT_SNAPSHOT.calibration == latest_calibration("v2") == list(CALIBRATIONS)[-1]
+    assert latest_calibration("v1") == "v1"
     assert latest_calibration("uniform") == "none"
     for other in ({"priors": "uniform"}, {"delta": 5}):
         settings: dict[str, Any] = {"calibration": "v1"} | other
@@ -136,11 +139,12 @@ def test_a_calibration_is_only_used_with_the_settings_it_was_fitted_for() -> Non
             ScoringSnapshot(**settings)
 
 
-def test_v1_never_changes() -> None:
+def test_a_version_never_changes() -> None:
     """Scores that name it must be the same when they are worked out again."""
-    v1 = CALIBRATIONS["v1"]
-    assert (v1.method, v1.priors, v1.delta) == ("dirichlet-multinomial", "v1", 10)
-    assert [(step.start, step.chance) for step in v1.steps] == STEPS_V1
+    for name, steps in (("v1", STEPS_V1), ("v2", STEPS_V2)):
+        version = CALIBRATIONS[name]
+        assert (version.method, version.priors, version.delta) == (METHOD, name, 10)
+        assert [(step.start, step.chance) for step in version.steps] == steps
 
 
 STEPS_V1 = [
@@ -160,6 +164,25 @@ STEPS_V1 = [
     (0.965241503, 0.970873786407767),
 ]
 
+STEPS_V2 = [
+    (0.0, 0.5672514619883041),
+    (0.3089542455, 0.652190332326284),
+    (0.5738305745000001, 0.7062706270627063),
+    (0.633702079, 0.7264957264957265),
+    (0.661287842, 0.75),
+    (0.6784576735, 0.7970297029702971),
+    (0.7316887944999999, 0.8333333333333334),
+    (0.7495655459999999, 0.8557692307692307),
+    (0.7735773115, 0.8558558558558559),
+    (0.8109429095, 0.8578199052132701),
+    (0.8427820425000001, 0.8754098360655738),
+    (0.8886344545, 0.8943661971830986),
+    (0.9000519745, 0.9360709286047597),
+    (0.925940529, 0.9413377192982456),
+    (0.9619441915, 0.9439252336448598),
+    (0.9665747665, 0.9629629629629629),
+]
+
 
 def test_on_held_out_runs_the_corrected_chances_are_closer() -> None:
     """With other trees and candidates than those of the fit, which had seed 1."""
@@ -175,8 +198,10 @@ def test_on_held_out_runs_the_corrected_chances_are_closer() -> None:
 def test_the_calibration_changes_the_questions_of_the_adaptive_policy_only() -> None:
     """That policy leaves a topic when the chance shown has reached its target."""
     for policy, same_questions in (("adaptive", False), ("goal_default", True)):
-        before = list(run_batch(policy, "core_only", 10, 30, 1, NOT_CALIBRATED))
-        after = list(run_batch(policy, "core_only", 10, 30, 1))
+        before, after = (
+            list(run_batch(policy, "core_only", 10, 30, 1, snapshot))
+            for snapshot in (ScoringSnapshot(priors="v1"), V1)
+        )
         assert all(a.accuracy != b.accuracy for a, b in zip(before, after, strict=True))
         counts = [[[t.counts for t in run.topics] for run in runs] for runs in (before, after)]
         assert (counts[0] == counts[1]) == same_questions
@@ -218,7 +243,7 @@ def test_calibrate_uses_the_training_runs_of_adaptive_and_saves_what_a_version_n
     assert main(["harness", "calibrate"]) == 0
     output = capsys.readouterr().out
     assert "Fitted on 1000 topics of 1 training interviews\nPolicy: adaptive\n" in output
-    source = "--runs 10 --questions 20 --seed 7 --priors v1 --calibration v1"
+    source = "--runs 10 --questions 20 --seed 7 --priors v2 --calibration v2"
     assert f"From harness run {source}\n" in output
     assert "from  0.00      59.98\n" in output
     assert f"The app still uses calibration {DEFAULT_SNAPSHOT.calibration}" in output
@@ -277,7 +302,7 @@ def test_run_takes_a_calibration_that_fits_the_priors(
     command = ["harness", "run", "--policy", "adaptive", "--profile", "random", "--runs", "1"]
     file = isolated_home / "ai-interviewer-data" / "harness" / "results.jsonl"
     for options, used in (
-        ([], "v1"),
+        ([], "v2"),
         (["--calibration", "none"], "none"),
         (["--priors", "uniform"], "none"),
     ):

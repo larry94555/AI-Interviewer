@@ -59,24 +59,26 @@ def test_a_result_holds_the_scores_and_both_references(policy: str, profile: str
         assert result.accuracy == accuracy(scores).score
         assert result.true_mastery == mastery_score(topic_scores(tree, candidate.truth))
 
-        values = {"Not met": 0, "Partially met": 50, "Met": 100}
+        values = {"Not met": 0, "Partially met": 50, "Met": 100, "Not answered": 0}
         reached = {
             topic.id: topic
             for _, topic in tree.walk()
-            if any(grades.get(claim.id, "Not answered") != "Not answered" for claim in topic.claims)
+            if any(claim.id in grades for claim in topic.claims)
         }
         assert [topic.topic for topic in result.topics] == list(reached)
         certain = [topic.certain for topic in accuracy(scores).topics]
         assert [topic.certain for topic in result.topics] == certain
         for topic in result.topics:
-            # Every claim has a grade in the reference, also one that was asked but evaded.
-            pool = [candidate.full_grades[claim.id] for claim in reached[topic.topic].claims]
+            pool = [candidate.grades[claim.id] for claim in reached[topic.topic].claims]
             assert topic.pool_score == pytest.approx(sum(values[g] for g in pool) / len(pool))
             assert sum(topic.pool_counts) == len(pool)
             assert all(a <= b for a, b in zip(topic.counts, topic.pool_counts, strict=True))
         # Topics that were not reached count 0 in the sampling reference.
         expected = sum(topic.points * topic.pool_score / 100 for topic in result.topics)
         assert result.sampling_reference == pytest.approx(expected)
+        answered = {c.id: candidate.full_grades[c.id] for t in reached.values() for c in t.claims}
+        assert result.answered_reference == mastery_score(topic_scores(tree, answered))
+        assert (result.answered_reference > result.sampling_reference) == (profile == "evasive")
 
 
 def test_an_interview_that_asks_everything_scores_its_sampling_reference() -> None:
@@ -89,14 +91,16 @@ def test_an_interview_that_asks_everything_scores_its_sampling_reference() -> No
             assert result.mastery == result.sampling_reference
 
 
-def test_an_interview_with_no_usable_answer_reaches_nothing() -> None:
-    results = run_batch("adaptive", "evasive", 20, 1, 1)
-    silent = [result for result in results if not result.topics]
-    assert silent
-    for result in silent:
-        assert result.asked == 1
-        assert (result.mastery, result.sampling_reference, result.accuracy) == (0, 0, 0)
-        assert result.true_mastery > 0
+def test_a_topic_with_no_usable_answer_was_reached_and_scores_0() -> None:
+    skipped = 0
+    for result in run_batch("adaptive", "evasive", 20, 1, 1):
+        [topic] = result.topics
+        _, _, grades = _again(result)
+        if list(grades.values()) == ["Not answered"]:
+            skipped += 1
+            assert (topic.counts, result.mastery) == ((1, 0, 0), 0)
+            assert result.accuracy > 0
+    assert skipped
 
 
 @pytest.mark.parametrize("policy", POLICIES)
@@ -201,7 +205,7 @@ def test_run_logs_each_batch_and_no_single_interview(isolated_home: Path) -> Non
 
 @pytest.mark.parametrize(
     ("questions", "priors", "calibration"),
-    [("8", "v1", "v1"), ("30", "v1", "v1"), ("30", "v1", "none"), ("30", "uniform", "none")],
+    [("8", "v2", "v2"), ("30", "v1", "v1"), ("30", "v2", "none"), ("30", "uniform", "none")],
 )
 def test_a_run_can_be_replayed_with_its_settings(
     questions: str,
@@ -219,7 +223,7 @@ def test_a_run_can_be_replayed_with_its_settings(
     assert main(["harness", "replay", *choice, "--seed", str(row["seed"])]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[-1] == f"Asked: {row['asked']} of {questions} questions"
-    asked = [line.split()[1].split("-")[0] for line in lines[3:-1] if "Not answered" not in line]
+    asked = [line.split()[1].split("-")[0] for line in lines[3:-1]]
     assert {topic["topic"]: sum(topic["counts"]) for topic in row["topics"]} == {
         topic: asked.count(topic) for topic in asked
     }

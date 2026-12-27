@@ -120,17 +120,17 @@ def test_larrys_example_of_topics_inside_subtopics() -> None:
         (["Met"], 1),  # claims that were not asked do not count against the topic
         (["Met", "Partially met", "Not met"], 0.5),
         (["Met", "Met", "Met", "Met", "Not met"], 0.8),
-        (["Met", "Not answered", "Not answered"], 1),
+        (["Met", "Not answered", "Not answered", "Met"], 0.5),  # skipped ones count as wrong
         (["Not answered", "Not answered"], 0),
     ],
 )
-def test_a_topic_score_is_the_average_of_its_answered_claims(
+def test_a_topic_score_is_the_average_of_its_asked_claims(
     grades: list[Grade], score: float
 ) -> None:
     given = {f"A-c{n}": grade for n, grade in enumerate(grades, start=1)}
     [topic] = topic_scores(_tree(_topic("A")), given)
     assert topic.score == score
-    assert topic.asked == len(grades) - grades.count("Not answered")
+    assert topic.asked == len(grades)
     assert topic.reached == (topic.asked > 0)
 
 
@@ -210,24 +210,24 @@ def test_score_prints_every_topic_and_the_mastery_score(
     assert capsys.readouterr().out.splitlines() == [
         "  Points   Score    Earned         Asked  Accuracy  Topic",
         " 40.0000  100.00   40.0000        5 of 5    100.00  A About A",
-        "  5.0000   75.00    3.7500        2 of 5     59.51    A.1 About A.1",
-        "  5.0000    0.00    0.0000   not reached         -    A.2 About A.2",
+        "  5.0000   50.00    2.5000        3 of 5     72.65    A.1 About A.1",
+        "  5.0000    0.00    0.0000        1 of 5     65.22    A.2 About A.2",
         " 50.0000    0.00    0.0000   not reached         -  B About B",
-        "100.0000           43.7500                          Total",
-        "Mastery Score: 43.75",
-        "Accuracy Score: 95.50",
-        "Weight reached: 45.00 of 100 points (2 of 4 topics)",
-        "Accuracy settings: within 10 points, method dirichlet-multinomial, priors v1, "
-        "calibration v1",
+        "100.0000           42.5000                          Total",
+        "Mastery Score: 42.50",
+        "Accuracy Score: 93.79",
+        "Weight reached: 50.00 of 100 points (3 of 4 topics)",
+        "Accuracy settings: within 10 points, method dirichlet-multinomial, priors v2, "
+        "calibration v2",
     ]
     loaded, _, end = _logged(tmp_path)[-3:]
     assert (loaded["event"], loaded["grades"]) == ("grades.loaded", 9)
-    assert (end["event"], end["topics"], end["mastery"]) == ("score.end", 4, 43.75)
-    assert (end["reached"], end["weight_reached"], end["accuracy"]) == (2, 45, 95.5012)
+    assert (end["event"], end["topics"], end["mastery"]) == ("score.end", 4, 42.5)
+    assert (end["reached"], end["weight_reached"], end["accuracy"]) == (3, 50, 93.7869)
     assert end["snapshot"] == {
         "method": "dirichlet-multinomial",
-        "priors": "v1",
-        "calibration": "v1",
+        "priors": "v2",
+        "calibration": "v2",
         "delta": 10,
     }
 

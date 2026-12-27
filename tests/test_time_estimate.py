@@ -16,7 +16,7 @@ from interviewer.accuracy import (
 from interviewer.cli import main
 from interviewer.estimate_check import check_estimates
 from interviewer.harness import ESTIMATE_RUNS, run_batch
-from interviewer.policy import INTERVIEW_POLICY, POLICIES, PolicyRun
+from interviewer.policy import INTERVIEW_POLICY, POLICIES, Move, Moves, PolicyRun
 from interviewer.score import Grade, topic_scores
 from interviewer.simulate import PROFILES, simulate
 from interviewer.time_estimate import estimate_questions
@@ -103,16 +103,11 @@ def test_at_the_target_no_more_questions_are_needed() -> None:
     assert astuple(estimate_questions(run, progress, random.Random(1))) == (7, 7, 7)
 
 
-def test_someone_who_answers_nothing_never_gets_there() -> None:
+def test_skipped_questions_do_not_mean_never() -> None:
+    """They count as wrong, so they too say something about a topic."""
     run, progress = _start(synthetic_tree(SEED))
     for _ in range(10):
         _answer(run, progress, "Not answered")
-    assert astuple(estimate_questions(run, progress, random.Random(1))) == (None, None, None)
-
-
-def test_a_first_question_not_answered_does_not_mean_never() -> None:
-    run, progress = _start(synthetic_tree(SEED))
-    _answer(run, progress, "Not answered", "Met", "Met", "Met", "Met", "Met", "Met", "Met")
     assert estimate_questions(run, progress, random.Random(1)).expected is not None
 
 
@@ -130,7 +125,6 @@ def test_the_running_accuracy_is_the_accuracy_score(profile: str) -> None:
         _answer(run, progress, grade)
         assert progress.score == pytest.approx(accuracy(topic_scores(tree, grades)).score)
         assert (earlier.score, earlier.answers) == (before, len(grades) - 1)
-    assert progress.unanswered == list(grades.values()).count("Not answered")
 
 
 def test_the_number_needed_can_be_more_than_an_interview_has() -> None:
@@ -160,17 +154,27 @@ def _checks(profile: str, seed: int) -> dict[int, int | None]:
 
 
 def test_an_estimate_made_after_falling_below_the_target_is_checked_too() -> None:
-    # Codex's example: at the target after 17 questions, below it after 20, there again after 21.
-    assert _checks("details_without_core", 1_000_001_067) == {0: 17, 10: 17, 20: 21}
+    # At the target after 19 questions, below it after 20, there again after 21.
+    assert _checks("details_without_core", 1_000_001_804) == {0: 19, 10: 19, 20: 21}
 
 
-def test_an_interview_that_never_gets_there_needs_no_number() -> None:
-    assert _checks("evasive", SEED) == {0: None, 10: None, 20: None}
+def _six_questions(tree: TopicTree, *_: object) -> Moves:
+    """A policy that runs out of questions early."""
+    topic = tree.topics[0]
+    for claim in topic.claims[:6]:
+        yield Move(topic.id, claim.id, "")
+
+
+def test_an_interview_that_never_gets_there_needs_no_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(POLICIES, INTERVIEW_POLICY, _six_questions)
+    assert _checks("random", SEED) == {0: None}
 
 
 def test_the_median_play_can_be_never_while_others_get_there() -> None:
-    run, progress = _start(synthetic_tree(1))
-    _answer(run, progress, "Not answered", "Met", "Met")
+    tree = _one_topic()
+    run, progress = PolicyRun(_six_questions, tree, 1, 30), RunningAccuracy(tree)
     estimate = estimate_questions(run, progress, random.Random(1))
     assert estimate.expected is None
     assert estimate.low is not None

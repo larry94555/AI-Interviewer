@@ -22,7 +22,7 @@ from interviewer.tree import (
 
 Grade = Literal["Met", "Partially met", "Not met", "Not answered"]
 
-# What an answer is worth (SCORE-4). Not answered has no value: it is left out of the sample.
+# What an answer is worth (SCORE-4). Not answered is worth what ``counted`` makes of it.
 GRADE_VALUES: dict[Grade, float] = {"Met": 1, "Partially met": 0.5, "Not met": 0}
 
 _GRADES = TypeAdapter(dict[str, Grade], config=ConfigDict(strict=True))
@@ -36,11 +36,12 @@ class GradesError(Exception):
 class TopicScore:
     weight: TopicWeight
     score: float  # 0 to 1
-    counts: tuple[int, int, int]  # its claims graded Not met, Partially met and Met
+    # Its claims graded Not met, Partially met and Met. Not answered counts as Not met.
+    counts: tuple[int, int, int]
 
     @property
     def asked(self) -> int:
-        """The claims that make up the score. Not answered ones are left out (SCORE-4)."""
+        """The claims that make up the score, those Not answered included (SCORE-4)."""
         return sum(self.counts)
 
     @property
@@ -51,6 +52,11 @@ class TopicScore:
     def earned(self) -> float:
         """The part of the topic's points that counts toward the Mastery Score."""
         return self.weight.points * self.score
+
+
+def counted(grade: Grade) -> Grade:
+    """The grade as it counts in the scores and for a question policy (SCORE-4)."""
+    return "Not met" if grade == "Not answered" else grade
 
 
 def load_grades(path: Path, tree: TopicTree) -> dict[str, Grade]:
@@ -114,15 +120,15 @@ def _check(grades: Mapping[str, Grade], tree: TopicTree) -> None:
 def topic_scores(tree: TopicTree, grades: Mapping[str, Grade]) -> list[TopicScore]:
     """The score of each topic, in the order of ``walk``.
 
-    It is the average grade of the topic's own claims that were asked and answered. A topic with
+    It is the average grade of the topic's own claims that were asked. A topic with
     none was never reached: it scores 0 and is not guessed from other topics.
     Grades that do not fit the tree raise ``GradesError``, wherever they come from.
     """
     _check(grades, tree)
     scores = []
     for weight in topic_weights(tree):
-        given = [grades[claim.id] for claim in weight.topic.claims if claim.id in grades]
-        sample = [GRADE_VALUES[grade] for grade in given if grade in GRADE_VALUES]
+        given = [counted(grades[claim.id]) for claim in weight.topic.claims if claim.id in grades]
+        sample = [GRADE_VALUES[grade] for grade in given]
         score = math.fsum(sample) / len(sample) if sample else 0
         counts = (given.count("Not met"), given.count("Partially met"), given.count("Met"))
         scores.append(TopicScore(weight, score, counts))

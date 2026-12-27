@@ -28,7 +28,7 @@ def _group(
 ) -> Metrics:
     other_bands = ((GOOD, GOOD), (BAD,))
     return Metrics(
-        "adaptive", profile, 40, bias, error, 30, median, bands, 7, *other_bands, estimates
+        "adaptive", profile, 40, bias, error, -9, 30, median, bands, 7, *other_bands, estimates
     )
 
 
@@ -76,11 +76,11 @@ def _page(tmp_path: Path, *groups: Metrics, questions: int = 30) -> str:
 def test_the_report_shows_each_value_against_its_target(tmp_path: Path) -> None:
     page = _page(tmp_path, _group((FEW, BAD, GOOD), bias=-6, error=7.5))
     cells = _Tables(page).cells
-    summary = ["random", "40", "-6.00 ✗ misses", "7.50 ✓", "21", "75%", "2 of 2"]
+    summary = ["random", "40", "-6.00 ✗ misses", "7.50 ✓", "-9.00", "21", "75%", "2 of 2"]
     summary += ["1 of 2 ✗ misses", "1"]
     summary += ["35.0", "5.0", "20.8", "7"]  # 5 topics 85 points off, 200 off by 35 and 200 by 5
-    assert cells[:13] == summary
-    assert cells[13:] == [
+    assert cells[:14] == summary
+    assert cells[14:] == [
         *("random", "15.0%", "100.0%", "5", "too few topics"),
         *("random", "45.0%", "80.0%", "200", "+35.0 ✗ misses"),
         *("random", "75.0%", "70.0%", "200", "-5.0 ✓"),
@@ -89,8 +89,8 @@ def test_the_report_shows_each_value_against_its_target(tmp_path: Path) -> None:
 
 def test_the_report_does_not_judge_what_it_cannot(tmp_path: Path) -> None:
     cells = _Tables(_page(tmp_path, _group((FEW,), median=None))).cells
-    assert cells[4] == "–"
-    assert cells[6:12] == ["2 of 2", "0 of 0, open", "1", "35.0", "5.0", "85.0"]
+    assert cells[5] == "–"
+    assert cells[7:13] == ["2 of 2", "0 of 0, open", "1", "35.0", "5.0", "85.0"]
 
 
 @pytest.mark.parametrize(
@@ -108,7 +108,7 @@ def test_the_report_compares_estimated_and_needed_questions(tmp_path: Path) -> N
     estimates = (EstimateMetrics(0, 9, 34, 24, 6, 58.4), EstimateMetrics(10, 8, None, 31, None, 0))
     page = _page(tmp_path, _group((GOOD,), estimates=estimates))
     assert "<h3>Estimated questions to 90</h3>" in page
-    assert _Tables(page).cells[13:27] == [
+    assert _Tables(page).cells[14:28] == [
         *("random", "0", "9", "34", "24", "6", "58%"),
         *("random", "10", "8", "never", "31", "–", "0%"),
     ]
@@ -135,7 +135,7 @@ def test_run_writes_a_report_that_needs_no_other_file(
     assert f"Report: {file}" in capsys.readouterr().out
     page = file.read_text("utf-8")
     assert "10 simulated interviews of up to 8 questions" in page
-    assert "scored with priors v1 and calibration v1." in page
+    assert "scored with priors v2 and calibration v2." in page
     assert page.count("<svg") == len(POLICIES) * (len(PROFILES) + 1)
     assert all(f"Policy: {policy}" in page for policy in POLICIES)
     assert not re.search(r"https?:|<script|<link|src=", page)

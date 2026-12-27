@@ -88,10 +88,11 @@ class SimulatedCandidate:
     """
 
     truth: Mapping[str, Grade]  # by claim id; never Not answered
-    # What the grader would say if every claim were answered; never Not answered. This is what the
-    # Accuracy Score predicts, so it is what that score is checked against (EVAL-3).
+    # What the grader would say if every claim were answered; never Not answered. It shows how far
+    # skipping lowers a score (EVAL-3).
     full_grades: Mapping[str, Grade]
-    # What asking gives: the same, but Not answered for the claims the candidate evades.
+    # What asking gives: the same, but Not answered for the claims the candidate evades. The
+    # scores are checked against these.
     grades: Mapping[str, Grade]
 
     def ask(self, *claim_ids: str) -> dict[str, Grade]:

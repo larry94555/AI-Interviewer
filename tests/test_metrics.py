@@ -54,6 +54,7 @@ def _run(mastery: float = 50, topics: tuple[TopicResult, ...] = (), **changes: A
         "questions_to_target": None,
         "mastery": mastery,
         "sampling_reference": 50,
+        "answered_reference": 60,
         "true_mastery": 50,
         "accuracy": 50,
         "snapshot": DEFAULT_SNAPSHOT,
@@ -73,6 +74,7 @@ def test_bias_has_a_sign_and_error_does_not() -> None:
     (group,) = _groups(_run(40), _run(56), _run(52))
     assert group.bias == pytest.approx(-2 / 3)
     assert group.error == pytest.approx(6)
+    assert group.answered_bias == pytest.approx(-2 / 3 - 10)
     assert group.interviews == 3
 
 
