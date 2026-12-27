@@ -285,7 +285,7 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 - `spikes/voice/bench.py` measures faster-whisper (`small.en` and `base.en`, int8) transcription latency and word error on Larry's recorded voice, and Kokoro time to first audio, with Claude Code and a browser running as load.
 - Picks the Whisper model size by measured latency and accuracy.
 - **Can show:** the benchmark table in `planning/m0-results.md`, with the chosen model size.
-- **Progress:** the benchmark is written, in PR_LINK: `spikes/voice/bench.py` records Larry reading 10 passages, then measures both Whisper sizes and Kokoro, alone and under load, and names the size to use by a rule fixed beforehand. Left: Larry's run on his laptop, and its table and the chosen size in `planning/m0-results.md`.
+- **Progress:** the benchmark is written, in [PR #30](https://github.com/larry94555/ai-interviewer/pull/30): `spikes/voice/bench.py` records Larry reading 10 passages, then measures both Whisper sizes and Kokoro, alone and under load, and names the size to use by a rule fixed beforehand. Left: Larry's run on his laptop, and its table and the chosen size in `planning/m0-results.md`.
 
 ### R25. Voice loop prototype (Medium) · item SPIKE-2 (part 2)
 - A throwaway browser page and local script: always on microphone with echo cancellation, Silero VAD, streaming STT and Kokoro speech, in a simple speak and answer loop.
