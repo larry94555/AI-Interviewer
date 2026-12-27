@@ -1,6 +1,7 @@
 """The voice benchmark without its speech models, a microphone, a browser or Claude."""
 
 import sys
+import textwrap
 import time
 import wave
 from array import array
@@ -114,6 +115,8 @@ def test_record_asks_again_until_a_recording_is_good(
     out = capsys.readouterr().out
     assert out.count("too short") == out.count("almost silent") == 1
     assert out.count("already recorded") == len(PASSAGES) - 2
+    shown = f"Read this aloud:\n{bench.RULER}\n{textwrap.fill(PASSAGES[1], 72)}\n{bench.RULER}\n"
+    assert out.count(shown) == 1
     with wave.open(str(folder / "01.wav")) as sound:
         assert (sound.getframerate(), sound.getnchannels()) == (16_000, 1)
         assert sound.readframes(sound.getnframes()) == LOUD

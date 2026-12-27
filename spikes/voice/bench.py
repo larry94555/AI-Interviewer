@@ -11,6 +11,7 @@ import logging
 import platform
 import re
 import sys
+import textwrap
 import threading
 import time
 import urllib.request
@@ -77,6 +78,7 @@ KOKORO_FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
 
 SAMPLE_RATE = 16_000  # what Whisper works with
 MIN_SECONDS = 2.0
+RULER = "-" * 72
 MIN_PEAK = 1_000  # of 32,767; a quieter recording is most likely the wrong microphone
 
 LOAD_PROMPT = "In at least 1000 words, explain another part of how a database works."
@@ -208,15 +210,16 @@ def record(folder: Path, again: bool) -> None:
     import sounddevice
 
     folder.mkdir(parents=True, exist_ok=True)
-    print("Read each passage aloud as you would say it in an interview.")
+    print("Each passage is shown between two lines. Read it aloud as in an interview.")
     for number, passage in enumerate(PASSAGES, 1):
         file = _recording(folder, number)
         if file.exists() and not again:
             print(f"{number} of {len(PASSAGES)}: already recorded")
             continue
         while True:
-            print(f"\n{number} of {len(PASSAGES)}:\n\n  {passage}\n")
-            input("Press Enter, then read it. ")
+            print(f"\nPassage {number} of {len(PASSAGES)}. Read this aloud:\n{RULER}")
+            print(f"{textwrap.fill(passage, len(RULER))}\n{RULER}")
+            input("Press Enter to start recording, then read the passage above. ")
             sound = bytearray()
             try:
                 with sounddevice.RawInputStream(
@@ -225,7 +228,7 @@ def record(folder: Path, again: bool) -> None:
                     dtype="int16",
                     callback=lambda data, *_, sound=sound: sound.extend(data),
                 ):
-                    input("Recording. Press Enter when you are done. ")
+                    input("RECORDING: read it now. Press Enter when you are done. ")
             except sounddevice.PortAudioError as error:
                 raise BenchError(f"cannot record from the microphone: {error}") from error
             samples = array("h", bytes(sound))
