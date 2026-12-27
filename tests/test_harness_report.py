@@ -9,7 +9,7 @@ import pytest
 from interviewer.accuracy import DEFAULT_SNAPSHOT
 from interviewer.cli import main
 from interviewer.harness_report import write_report
-from interviewer.metrics import ALL_PROFILES, Band, Metrics
+from interviewer.metrics import ALL_PROFILES, Band, EstimateMetrics, Metrics
 from interviewer.policy import POLICIES
 from interviewer.simulate import PROFILES
 
@@ -24,8 +24,12 @@ def _group(
     error: float = 2,
     median: int | None = 21,
     profile: str = "random",
+    estimates: tuple[EstimateMetrics, ...] = (),
 ) -> Metrics:
-    return Metrics("adaptive", profile, 40, bias, error, 30, median, bands, 7, (GOOD, GOOD), (BAD,))
+    other_bands = ((GOOD, GOOD), (BAD,))
+    return Metrics(
+        "adaptive", profile, 40, bias, error, 30, median, bands, 7, *other_bands, estimates
+    )
 
 
 class _Tables(HTMLParser):
@@ -98,6 +102,17 @@ def test_only_interviews_of_about_30_minutes_are_judged_against_t2(
     page = _page(tmp_path, _group((GOOD,)), questions=questions)
     assert _Tables(page).cells[2:4] == (["+1.00 ✓", "2.00 ✓"] if judged else ["+1.00", "2.00"])
     assert ("Not evaluated here" in page) != judged
+
+
+def test_the_report_compares_estimated_and_needed_questions(tmp_path: Path) -> None:
+    estimates = (EstimateMetrics(0, 9, 34, 24, 6, 58.4), EstimateMetrics(10, 8, None, 31, None, 0))
+    page = _page(tmp_path, _group((GOOD,), estimates=estimates))
+    assert "<h3>Estimated questions to 90</h3>" in page
+    assert _Tables(page).cells[13:27] == [
+        *("random", "0", "9", "34", "24", "6", "58%"),
+        *("random", "10", "8", "never", "31", "–", "0%"),
+    ]
+    assert "<h3>Estimated questions" not in _page(tmp_path, _group((GOOD,)))
 
 
 def test_all_profiles_together_are_not_judged_against_t2(tmp_path: Path) -> None:

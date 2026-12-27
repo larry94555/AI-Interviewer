@@ -2,8 +2,10 @@
 
 import math
 from collections.abc import Iterable, Sequence
+from copy import copy
 from dataclasses import astuple, dataclass
 from functools import cache
+from typing import Self
 
 from interviewer.calibration import NOT_CALIBRATED, Calibration, corrected, load_calibrations
 from interviewer.estimate import (
@@ -13,9 +15,13 @@ from interviewer.estimate import (
     pool_chances,
 )
 from interviewer.priors import LevelPriors, load_versions
-from interviewer.score import TopicScore, reported_points
+from interviewer.score import Grade, TopicScore, reported_points
+from interviewer.tree import TopicTree, topic_weights
 
 METHOD = "dirichlet-multinomial"
+
+# The grades that count, in the order that every triple of counts has them.
+GRADE_ORDER: tuple[Grade, ...] = ("Not met", "Partially met", "Met")
 
 # A version is never changed once used, so that an old score can be worked out again.
 PRIORS: dict[str, LevelPriors] = load_versions()
@@ -183,6 +189,50 @@ def next_sample_chance(
     likely = [value + count for value, count in zip(astuple(prior), counts, strict=True)]
     chances = [sample_chance(grades, pool_size, level, snapshot) for grades in after]
     return math.sumprod(likely, chances) / math.fsum(likely)
+
+
+class RunningAccuracy:
+    """The Accuracy Score after each answer. ``accuracy`` gives the same, but far more slowly."""
+
+    def __init__(self, tree: TopicTree, snapshot: ScoringSnapshot = DEFAULT_SNAPSHOT) -> None:
+        self.snapshot = snapshot
+        self.answers = 0
+        self.unanswered = 0  # those of them graded Not answered
+        self._weights = {weight.topic.id: weight for weight in topic_weights(tree)}
+        self._counts: dict[str, tuple[int, int, int]] = {}
+        self._topics: dict[str, tuple[float, float]] = {}  # the points and P_t of those reached
+
+    def copy(self) -> Self:
+        """One that can go on by itself."""
+        other = copy(self)
+        other._counts = dict(self._counts)
+        other._topics = dict(self._topics)
+        return other
+
+    def add(self, topic_id: str, grade: Grade) -> None:
+        self.answers += 1
+        if grade == "Not answered":
+            self.unanswered += 1
+            return
+        not_met, partially_met, met = (
+            count + (grade == name)
+            for name, count in zip(GRADE_ORDER, self.counts(topic_id), strict=True)
+        )
+        counts = self._counts[topic_id] = (not_met, partially_met, met)
+        weight = self._weights[topic_id]
+        size = len(weight.topic.claims)
+        chance = calibrated_sample_chance(counts, size, weight.level, self.snapshot)
+        self._topics[topic_id] = (weight.points, chance)
+
+    def counts(self, topic_id: str) -> tuple[int, int, int]:
+        return self._counts.get(topic_id, (0, 0, 0))
+
+    def level(self, topic_id: str) -> int:
+        return self._weights[topic_id].level
+
+    @property
+    def score(self) -> float:
+        return average_chance(self._topics.values())
 
 
 def within_delta(

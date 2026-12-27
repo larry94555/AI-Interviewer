@@ -259,6 +259,9 @@ Policy = Callable[[TopicTree, random.Random, int, ScoringSnapshot], Moves]
 
 POLICIES: dict[str, Policy] = {"adaptive": adaptive, "goal_default": goal_default}
 
+# The one that real interviews use.
+INTERVIEW_POLICY = "adaptive"
+
 
 class PolicyRun:
     """One interview's moves. The same seed and grades give the same moves again."""
@@ -295,7 +298,7 @@ class PolicyRun:
             claims=[self.move.claim_id],
             reason=self.move.reason,
         )
-        self.move = _send(self._moves, grade)
+        self.move = send(self._moves, grade)
 
     def next_moves(self) -> dict[Grade, Move | None]:
         """The move that each possible grade of the current question would lead to."""
@@ -303,17 +306,25 @@ class PolicyRun:
             return {}
         return {grade: self._replay([*self._grades, grade])[1] for grade in get_args(Grade)}
 
+    def ahead(self) -> tuple[Moves, Move | None]:
+        """The moves from here on and the current one, to try answers out with ``send``.
+
+        This run stays where it is, and nothing is logged.
+        """
+        return self._replay(self._grades)
+
     def _replay(self, grades: Sequence[Grade]) -> tuple[Moves, Move | None]:
         """From the start, because a generator cannot be copied."""
         rng = random.Random(f"policy/{self._seed}")
         moves = self._policy(self._tree, rng, self._expected, self._snapshot)
         move = next(moves, None)
         for grade in grades:
-            move = _send(moves, grade)
+            move = send(moves, grade)
         return moves, move
 
 
-def _send(moves: Moves, grade: Grade) -> Move | None:
+def send(moves: Moves, grade: Grade) -> Move | None:
+    """The move after this grade, None at the end."""
     try:
         return moves.send(grade)
     except StopIteration:
