@@ -66,7 +66,7 @@ def test_each_load_is_measured_by_itself_and_with_the_other(
         ["| alone, again", "no"],
     ]
     assert full_speed == [False, False, False, True, False, True, False, False]
-    assert text.count("was busy") == 7
+    assert text.count("was busy") == 7 * 3  # for each model
     assert "with 4 threads and full speed" in text
 
 
@@ -91,10 +91,89 @@ def test_the_fastest_voice_under_both_loads_is_named() -> None:
     ]
     text = slowdown.report(rows, ["- sign"])
     assert "| alone | no | 0.50 s | 0.10 s | 0.10 s | 180% |" in text
-    assert f"| {BOTH} | no | 1.50 s | 1.40 s | 1.20 s | - |" in text
+    assert f"| {BOTH} | no | 1.50 s | 1.40 s | 1.20 s | unavailable |" in text
     assert "with 4 threads and full speed on" in text
     assert "No setting keeps up" not in text
     assert "No setting keeps up" in slowdown.report(rows[:2], [])
+
+
+@pytest.mark.usefixtures("fakes", "full_speed")
+def test_a_load_that_was_missing_for_one_model_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whisper from 0 to 6 s without a sign of Claude, though it was busy from 7 s on."""
+    clock = [0.0]
+    claude = bench.Activity("Claude")
+
+    def whisper(*_: object, **__: object) -> list[bench.Run]:
+        clock[0] += 6
+        return [bench.Run(6, 5)]
+
+    def kokoro(*_: object, **__: object) -> list[bench.Run]:
+        for _second in range(3):
+            claude.mark()
+            clock[0] += 1
+        return [bench.Run(3, 5)]
+
+    @contextmanager
+    def busy(client: object) -> Iterator[bench.Activity]:
+        yield claude
+
+    monkeypatch.setattr("time.perf_counter", lambda: clock[0])
+    monkeypatch.setattr(bench, "time_whisper", whisper)
+    monkeypatch.setattr(bench, "time_kokoro", kokoro)
+    monkeypatch.setattr(bench, "claude_answering", busy)
+    with pytest.raises(bench.BenchError, match="Claude was not busy for 6.0 s"):
+        slowdown.measure(FakeModelClient({}), tmp_path)
+
+
+class FakePdh:
+    """Windows' counters: 120% of the base speed, unless a step fails."""
+
+    def __init__(self, failing: str = "", value_status: int = 0) -> None:
+        self._failing = failing
+        self._value_status = value_status
+        self.calls: list[str] = []
+
+    def __getattr__(self, name: str) -> Any:
+        def call(*args: Any) -> int:
+            self.calls.append(name)
+            if name == "PdhGetFormattedCounterValue":
+                args[3]._obj.status, args[3]._obj.value = self._value_status, 120.0
+            step = f"{name} {self.calls.count(name)}"
+            return -1073738824 if step == self._failing else 0  # 0xC0000BB8 as a signed number
+
+        return call
+
+
+@pytest.mark.parametrize("value_status", [0, 1])
+def test_the_processor_speed_is_read(value_status: int) -> None:
+    pdh = FakePdh(value_status=value_status)
+    with slowdown.counted_speed(pdh) as average:
+        assert average() == 120
+    assert pdh.calls.count("PdhCloseQuery") == 1
+
+
+@pytest.mark.parametrize(
+    ("pdh", "step"),
+    [
+        (FakePdh("PdhOpenQueryW 1"), "open"),
+        (FakePdh("PdhAddEnglishCounterW 1"), "add"),
+        (FakePdh("PdhCollectQueryData 1"), "collect"),
+        (FakePdh("PdhCollectQueryData 2"), "collect"),
+        (FakePdh("PdhGetFormattedCounterValue 1"), "format"),
+        (FakePdh(value_status=0xC0000BBA), "value"),
+    ],
+)
+def test_a_failed_counter_gives_no_speed(
+    pdh: FakePdh, step: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with slowdown.counted_speed(pdh) as average:
+        assert average() is None
+    assert pdh.calls.count("PdhCloseQuery") == (step != "open")
+    (record,) = caplog.records
+    fields = record.__dict__["fields"]
+    assert fields["step"] == step and fields["status"].startswith("0xC0000BB")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="asks Windows")

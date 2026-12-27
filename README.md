@@ -140,7 +140,7 @@ python spikes/voice/slowdown.py
 
 It measures Whisper `base.en` and the Kokoro voice alone, with Claude Code busy, with the browser busy, and with both. With the browser it measures twice: `Full speed` is `yes` where the script forbids Windows to save power on it, which Windows may do to a program in the background. The voice runs with its default number of threads and with 4. Keep the browser tab in view and leave the laptop alone while it runs, plugged in, for roughly 10 minutes. It uses Claude like `bench.py run` does.
 
-The table is printed and saved in `voice\slowdown.md` in the data folder. For the voice it shows the seconds of work for each second of speech: above 1, the voice cannot keep up and pauses. `Processor` is its average speed, where 100% is its base speed; a laptop that gets hot or saves power drops. `alone, again` shows whether the laptop was slower at the end than at the start.
+The table is printed and saved in `voice\slowdown.md` in the data folder. For the voice it shows the seconds of work for each second of speech: above 1, the voice cannot keep up and pauses. `Processor` is its average speed, where 100% is its base speed; a laptop that gets hot or saves power drops. It is `unavailable` when Windows gave no valid number; the log then says why. `alone, again` is measured after the browser page has stopped. If it differs from `alone`, the laptop itself changed during the run, for example by heat, and the rows between are less comparable.
 
 ## Settings
 

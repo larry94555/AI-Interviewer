@@ -86,6 +86,7 @@ MIN_PEAK = 1_000  # of 32,767; a quieter recording is most likely the wrong micr
 MAX_PAUSE = 10.0  # seconds without a sign of the load before a measurement does not count
 START_SECONDS = 60.0  # for Claude's first words, with the start of Claude Code
 STOP_SECONDS = 15.0
+PAGE_STOP_SECONDS = 5.0
 LOAD_PROMPT = "In at least 1000 words, explain another part of how a database works."
 
 
@@ -198,19 +199,28 @@ class Activity:
 
 @contextmanager
 def browser_busy() -> Iterator[Activity]:
-    """Open load.html in the browser. The page reports that it is in view and adding text."""
+    """Open load.html in the browser. The page reports that it is in view and adding text.
+
+    The page stops when the block ends, so that a measurement after it is without this load.
+    """
     activity = Activity("The browser tab")
+    stop, stopped = threading.Event(), threading.Event()
     page = (Path(__file__).parent / "load.html").read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            if self.path == "/stop":
+                stop.wait()  # each request has its own thread
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             self.wfile.write(page)
 
         def do_POST(self) -> None:
-            activity.mark()
+            if self.path == "/stopped":
+                stopped.set()
+            else:
+                activity.mark()
             self.send_response(204)
             self.end_headers()
 
@@ -229,7 +239,12 @@ def browser_busy() -> Iterator[Activity]:
             if not activity.first.wait(MAX_PAUSE):
                 raise BenchError("the browser tab does not report moving text. Was it in view?")
             yield activity
+            stop.set()
+            if not stopped.wait(PAGE_STOP_SECONDS):
+                raise BenchError("the browser tab did not say that it stopped. Was it closed?")
         finally:
+            stop.set()  # also after a failure
+            stopped.wait(PAGE_STOP_SECONDS)
             server.shutdown()
 
 

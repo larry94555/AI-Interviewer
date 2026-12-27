@@ -6,18 +6,22 @@ fastest setting of the voice. Needs the recordings of ``bench.py record``.
 """
 
 import ctypes
+import logging
 import platform
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from statistics import median
+from typing import Any
 
 import bench
 from bench import Activity, BenchError
 
+from interviewer.logs import log_event
 from interviewer.model import ModelClient
 
 WHISPER = "base.en"  # chosen in R24
@@ -33,7 +37,7 @@ class Row:
     full_speed: bool
     whisper: float  # median seconds for a passage
     paces: tuple[float, ...]  # seconds of work for a second of speech, for each of THREADS
-    processor: float | None  # average speed, in percent of the processor's base speed
+    processor: float | None  # average speed, in percent of its base speed; None: unavailable
 
 
 def set_full_speed(on: bool) -> None:
@@ -54,34 +58,62 @@ def set_full_speed(on: bool) -> None:
         raise BenchError(f"Windows refused full speed: error {ctypes.get_last_error()}")
 
 
+class CounterValue(ctypes.Structure):  # PDH_FMT_COUNTERVALUE
+    _fields_ = [("status", ctypes.c_ulong), ("value", ctypes.c_double)]
+
+
 @contextmanager
 def processor_speed() -> Iterator[Callable[[], float | None]]:
-    """A function that gives the processor's average speed since the block began."""
+    """A function that gives the processor's average speed since the block began, if known."""
     if sys.platform != "win32":
         yield lambda: None
         return
+    with counted_speed(ctypes.WinDLL("pdh")) as average:
+        yield average
 
-    class Value(ctypes.Structure):  # PDH_FMT_COUNTERVALUE
-        _fields_ = [("status", ctypes.c_ulong), ("value", ctypes.c_double)]
 
-    pdh = ctypes.WinDLL("pdh")
+@contextmanager
+def counted_speed(pdh: Any) -> Iterator[Callable[[], float | None]]:
+    """``processor_speed`` from Windows' performance counters. A failed step is logged."""
     query, counter = ctypes.c_void_p(), ctypes.c_void_p()
-    path = r"\Processor Information(_Total)\% Processor Performance"
-    pdh.PdhOpenQueryW(None, None, ctypes.byref(query))
-    pdh.PdhAddEnglishCounterW(query, path, None, ctypes.byref(counter))
-    pdh.PdhCollectQueryData(query)
+
+    def good(step: str, status: int) -> bool:
+        if status:
+            code = f"0x{status & 0xFFFFFFFF:08X}"
+            log_event(logging.WARNING, "voice.processor.unavailable", step=step, status=code)
+        return not status
+
+    def collect() -> bool:
+        return good("collect", pdh.PdhCollectQueryData(query))
 
     def average() -> float | None:
-        value = Value()
-        pdh.PdhCollectQueryData(query)
+        value = CounterValue()
         # A double (0x200) that may be over 100 (0x8000): a processor can exceed its base speed.
-        failed = pdh.PdhGetFormattedCounterValue(counter, 0x8200, None, ctypes.byref(value))
-        return None if failed else float(value.value)
+        if (
+            ready
+            and collect()
+            and good(
+                "format",
+                pdh.PdhGetFormattedCounterValue(counter, 0x8200, None, ctypes.byref(value)),
+            )
+            # 1 is new data, which is as valid as 0
+            and good("value", 0 if value.status == 1 else value.status)
+        ):
+            return float(value.value)
+        return None
 
+    path = r"\Processor Information(_Total)\% Processor Performance"
+    opened = good("open", pdh.PdhOpenQueryW(None, None, ctypes.byref(query)))
     try:
+        ready = (
+            opened
+            and good("add", pdh.PdhAddEnglishCounterW(query, path, None, ctypes.byref(counter)))
+            and collect()
+        )
         yield average
     finally:
-        pdh.PdhCloseQuery(query)
+        if opened:
+            pdh.PdhCloseQuery(query)
 
 
 def pace(runs: Sequence[bench.Run]) -> float:
@@ -94,7 +126,10 @@ def measure(client: ModelClient, folder: Path) -> tuple[list[Row], list[str]]:
     print("Loading the models (the first time they are downloaded)", flush=True)
     transcribe = bench.load_whisper(WHISPER)
     models = folder / "models"
-    voices = [bench.load_kokoro(models, threads) for threads in THREADS]
+    voices = {
+        f"Kokoro, {threads or 'default'} threads": bench.load_kokoro(models, threads)
+        for threads in THREADS
+    }
     rows: list[Row] = []
     evidence: list[str] = []
 
@@ -102,15 +137,25 @@ def measure(client: ModelClient, folder: Path) -> tuple[list[Row], list[str]]:
         name = f"{load}, full speed" if full_speed else load
         print(f"Measuring: {name}", flush=True)
         set_full_speed(full_speed)
-        start = time.perf_counter()
+
+        def checked(model: str, work: Callable[[], list[bench.Run]]) -> list[bench.Run]:
+            """Each model by itself: the load must be there for all of them."""
+            start = time.perf_counter()
+            runs = work()
+            end = time.perf_counter()
+            for activity in activities:
+                evidence.append(f"- {name}, {model}: {activity.check(start, end)}")
+            return runs
+
         with processor_speed() as speed:
-            heard = bench.time_whisper(transcribe, clips, repeats=1)
-            paces = tuple(pace(bench.time_kokoro(speak, repeats=2)) for speak in voices)
+            heard = checked("Whisper", lambda: bench.time_whisper(transcribe, clips, repeats=1))
+            paces = tuple(
+                pace(checked(voice, partial(bench.time_kokoro, speak, repeats=2)))
+                for voice, speak in voices.items()
+            )
             processor = speed()
-        end = time.perf_counter()
         whisper = median(run.seconds for run in heard)
         rows.append(Row(load, full_speed, whisper, paces, processor))
-        evidence.extend(f"- {name}: {activity.check(start, end)}" for activity in activities)
 
     try:
         add("alone")
@@ -122,7 +167,7 @@ def measure(client: ModelClient, folder: Path) -> tuple[list[Row], list[str]]:
             with bench.claude_answering(client) as claude:
                 add(BOTH, claude, browser)
                 add(BOTH, claude, browser, full_speed=True)
-        add("alone, again")  # slower than the first time: the laptop got hot
+        add("alone, again")  # shows whether the laptop drifted, though not why
     finally:
         set_full_speed(False)
     return rows, evidence
@@ -140,7 +185,7 @@ def report(rows: Sequence[Row], evidence: Sequence[str]) -> str:
     ]
     for row in rows:
         paces = " | ".join(f"{value:.2f} s" for value in row.paces)
-        processor = "-" if row.processor is None else f"{row.processor:.0f}%"
+        processor = "unavailable" if row.processor is None else f"{row.processor:.0f}%"
         lines.append(
             f"| {row.load} | {'yes' if row.full_speed else 'no'} | {row.whisper:.2f} s "
             f"| {paces} | {processor} |"
