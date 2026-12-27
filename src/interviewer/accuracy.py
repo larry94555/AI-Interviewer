@@ -55,22 +55,27 @@ class ScoringSnapshot:
             raise ValueError(f"delta must be above 0 and at most 100, not {self.delta}")
         if self.calibration != NOT_CALIBRATED:
             fitted = CALIBRATIONS[self.calibration]
-            if (self.method, self.priors, self.delta) != (
-                fitted.method,
-                fitted.priors,
-                fitted.delta,
-            ):
+            if not _fits(fitted, self):
                 raise ValueError(
-                    f"calibration {self.calibration} is only for method {fitted.method}, "
-                    f"priors {fitted.priors} and delta {fitted.delta:g}"
+                    f"calibration {self.calibration} is only for scoring rule {fitted.rule}, "
+                    f"method {fitted.method}, priors {fitted.priors} and delta {fitted.delta:g}"
                 )
+
+
+def _fits(calibration: Calibration, snapshot: ScoringSnapshot) -> bool:
+    """Whether it was fitted on chances worked out with the same settings."""
+    return (calibration.rule, calibration.method, calibration.priors, calibration.delta) == (
+        snapshot.rule,
+        snapshot.method,
+        snapshot.priors,
+        snapshot.delta,
+    )
 
 
 def latest_calibration(priors: str) -> str:
     """The latest one for these priors, with the default of all else, or none if there is none."""
     default = ScoringSnapshot(priors=priors)
-    settings = (default.method, default.priors, default.delta)
-    fitting = [n for n, c in CALIBRATIONS.items() if (c.method, c.priors, c.delta) == settings]
+    fitting = [name for name, version in CALIBRATIONS.items() if _fits(version, default)]
     return fitting[-1] if fitting else NOT_CALIBRATED
 
 

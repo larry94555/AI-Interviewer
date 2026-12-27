@@ -1,12 +1,13 @@
 import json
 import random
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import get_args
 
 import pytest
 
-from interviewer.accuracy import ScoringSnapshot, accuracy, sample_chance
+from interviewer.accuracy import CALIBRATIONS, ScoringSnapshot, accuracy, sample_chance
 from interviewer.cli import main
 from interviewer.policy import (
     BREADTH,
@@ -18,7 +19,7 @@ from interviewer.policy import (
     adaptive,
     goal_default,
 )
-from interviewer.score import Grade, counted, topic_scores
+from interviewer.score import SCORING_RULE, Grade, counted, topic_scores
 from interviewer.simulate import PROFILES, simulate
 from interviewer.tree import (
     Claim,
@@ -491,9 +492,13 @@ def test_replay_stops_when_the_policy_does(
     assert 4 < asked < sum(len(topic.claims) for topic in TOPICS.values())
 
 
-def test_adaptive_does_not_end_while_the_accuracy_shown_is_below_the_target() -> None:
+def test_adaptive_does_not_end_while_the_accuracy_shown_is_below_the_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """With v1, 5 of 6 claims Met are 90.3 before the calibration, but 89.9 with it, as shown."""
-    snapshot = ScoringSnapshot(priors="v1", calibration="v1")
+    steps = replace(CALIBRATIONS["v1"], rule=SCORING_RULE)
+    monkeypatch.setitem(CALIBRATIONS, "steps of v1", steps)
+    snapshot = ScoringSnapshot(priors="v1", calibration="steps of v1")
     assert sample_chance((0, 0, 5), 6, 1, snapshot) > 0.9
     claim = {"text": "It is so.", "source": {"file": "a.md", "page": 1}, "difficulty": "easy"}
     topics = [

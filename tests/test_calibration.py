@@ -1,7 +1,7 @@
 import hashlib
 import json
 import random
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -23,12 +23,11 @@ from interviewer.calibration_fit import fit_steps
 from interviewer.cli import main
 from interviewer.harness import run_batch
 from interviewer.metrics import GroupedMetrics, average_gap
-from interviewer.score import Grade, topic_scores
+from interviewer.score import SCORING_RULE, Grade, topic_scores
 from interviewer.simulate import PROFILES
 from interviewer.tree import TopicTree
 
 NOT_CALIBRATED = ScoringSnapshot()
-V1 = ScoringSnapshot(priors="v1", calibration="v1")
 
 
 def _topics(chance: float, right: int, wrong: int) -> list[tuple[float, bool]]:
@@ -111,7 +110,8 @@ def _tree(*ids: str) -> TopicTree:
 
 
 def test_the_accuracy_score_uses_the_corrected_chances(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = (NOT_CALIBRATED.method, NOT_CALIBRATED.priors, NOT_CALIBRATED.delta)
+    plain = NOT_CALIBRATED
+    settings = (plain.rule, plain.method, plain.priors, plain.delta)
     calibration = Calibration(*settings, steps=(Step(0, 0.25), Step(0.9999, 0.5)))
     monkeypatch.setitem(CALIBRATIONS, "test", calibration)
     snapshot = ScoringSnapshot(calibration="test")
@@ -131,12 +131,18 @@ def test_the_accuracy_score_uses_the_corrected_chances(monkeypatch: pytest.Monke
 
 def test_a_calibration_is_only_used_with_the_settings_it_was_fitted_for() -> None:
     assert DEFAULT_SNAPSHOT.calibration == latest_calibration("v2") == list(CALIBRATIONS)[-1]
-    assert latest_calibration("v1") == "v1"
     assert latest_calibration("uniform") == "none"
     for other in ({"priors": "uniform"}, {"delta": 5}):
-        settings: dict[str, Any] = {"calibration": "v1"} | other
-        with pytest.raises(ValueError, match="calibration v1 is only for method .*, priors v1"):
+        settings: dict[str, Any] = {"calibration": "v2"} | other
+        with pytest.raises(ValueError, match="calibration v2 is only for .*, priors v2"):
             ScoringSnapshot(**settings)
+
+
+def test_a_calibration_from_before_the_scoring_rule_changed_is_never_used() -> None:
+    assert CALIBRATIONS["v1"].rule == "skipped-is-left-out"
+    assert latest_calibration("v1") == "none"
+    with pytest.raises(ValueError, match="calibration v1 is only for scoring rule skipped-is-left"):
+        ScoringSnapshot(priors="v1", calibration="v1")
 
 
 def test_a_version_never_changes() -> None:
@@ -195,12 +201,18 @@ def test_on_held_out_runs_the_corrected_chances_are_closer() -> None:
     assert calibrated < before
 
 
-def test_the_calibration_changes_the_questions_of_the_adaptive_policy_only() -> None:
+def test_the_calibration_changes_the_questions_of_the_adaptive_policy_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """That policy leaves a topic when the chance shown has reached its target."""
+    # The steps of v1, because with those of v2 the same chances reach the target as without.
+    steps = replace(CALIBRATIONS["v1"], rule=SCORING_RULE)
+    monkeypatch.setitem(CALIBRATIONS, "steps of v1", steps)
+    calibrated = ScoringSnapshot(priors="v1", calibration="steps of v1")
     for policy, same_questions in (("adaptive", False), ("goal_default", True)):
         before, after = (
             list(run_batch(policy, "core_only", 10, 30, 1, snapshot))
-            for snapshot in (ScoringSnapshot(priors="v1"), V1)
+            for snapshot in (ScoringSnapshot(priors="v1"), calibrated)
         )
         assert all(a.accuracy != b.accuracy for a, b in zip(before, after, strict=True))
         counts = [[[t.counts for t in run.topics] for run in runs] for runs in (before, after)]
@@ -305,9 +317,12 @@ def test_run_takes_a_calibration_that_fits_the_priors(
         ([], "v2"),
         (["--calibration", "none"], "none"),
         (["--priors", "uniform"], "none"),
+        (["--priors", "v1"], "none"),
     ):
         assert main([*command, *options]) == 0
         assert json.loads(file.read_text("utf-8"))["snapshot"]["calibration"] == used
     capsys.readouterr()
-    assert main([*command, "--priors", "uniform", "--calibration", "v1"]) == 1
-    assert "calibration v1 is only for method" in capsys.readouterr().err
+    assert main([*command, "--priors", "uniform", "--calibration", "v2"]) == 1
+    assert "calibration v2 is only for" in capsys.readouterr().err
+    assert main([*command, "--priors", "v1", "--calibration", "v1"]) == 1
+    assert "calibration v1 is only for scoring rule" in capsys.readouterr().err

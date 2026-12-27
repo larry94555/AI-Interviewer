@@ -205,7 +205,7 @@ def test_run_logs_each_batch_and_no_single_interview(isolated_home: Path) -> Non
 
 @pytest.mark.parametrize(
     ("questions", "priors", "calibration"),
-    [("8", "v2", "v2"), ("30", "v1", "v1"), ("30", "v2", "none"), ("30", "uniform", "none")],
+    [("8", "v2", "v2"), ("30", "v1", "none"), ("30", "v2", "none"), ("30", "uniform", "none")],
 )
 def test_a_run_can_be_replayed_with_its_settings(
     questions: str,
