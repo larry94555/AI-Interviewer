@@ -21,6 +21,10 @@
     }
     line.textContent += words[count++ % words.length] + " ";
     line.scrollIntoView({ block: "end" });
+    // Tells bench.py twice a second that this tab is in view and really adding text.
+    if (count % 10 === 0 && document.visibilityState === "visible") {
+      fetch("/busy", { method: "POST" }).catch(() => {});  // bench.py has ended
+    }
   }, 50);
 </script>
 </html>

@@ -126,9 +126,9 @@ python spikes/voice/bench.py run
 
 `record` shows 10 short passages and records you reading each one aloud, about 2 minutes in all. If you stop halfway, run it again to go on where you left off; `--again` replaces all recordings. They stay on this computer, in `voice\recordings` in the data folder, and are never sent to Claude.
 
-`run` turns each recording into text 3 times with two sizes of Whisper, and compares the text with the passage. It also has the Kokoro voice speak 5 sentences 3 times. All of it is measured twice: alone, and while Claude Code writes long answers and a browser tab shows moving text. That uses about 10 to 30 calls to the `interviewer` role's model. If Claude stops answering before the end, the run fails, because the numbers would be wrong. Close heavy programs and plug the laptop in first, and leave it alone while it runs.
+`run` turns each recording into text 3 times with two sizes of Whisper, and compares the text with the passage. It also has the Kokoro voice speak 5 sentences 3 times. All of it is measured twice: alone, and while Claude Code writes long answers and a browser tab shows moving text. That uses about 10 to 30 calls to the `interviewer` role's model. While each model is measured, Claude must keep writing and the tab must stay in view: after 10 seconds without a sign of either, the run stops with the reason, because the numbers would not be under load. Close heavy programs and plug the laptop in first, and leave it alone while it runs.
 
-It prints a table and the Whisper size to use, and saves both in `voice\bench.md` in the data folder, with the text that was heard wrong. `Median` is the usual time to turn one whole passage into text, or until the first sentence can be heard. `Word errors` is the share of words that were changed, added or left out.
+It prints a table and the Whisper size to use, and saves both in `voice\bench.md` in the data folder, with the text that was heard wrong and the signs of the load. `Median` is the usual time to turn one whole passage into text, or until the first sentence can be heard. `Word errors` is the share of words that were changed, added or left out.
 
 ## Settings
 

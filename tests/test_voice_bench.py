@@ -1,11 +1,15 @@
 """The voice benchmark without its speech models, a microphone, a browser or Claude."""
 
+import asyncio
 import sys
 import textwrap
+import threading
 import time
+import urllib.request
 import wave
 from array import array
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -15,7 +19,7 @@ import pytest
 from bench import PASSAGES, SENTENCES, BenchError, Run
 from fake_model import FakeModelClient
 
-from interviewer.model import ModelError
+from interviewer.model import ModelError, Reply
 
 LOUD = array("h", [5_000, -5_000] * bench.SAMPLE_RATE).tobytes()  # 2 seconds
 QUIET = bytes(len(LOUD))
@@ -57,10 +61,39 @@ def test_choice_of_size(
     assert reason in why
 
 
-def test_claude_streams_during_the_block_and_is_then_interrupted() -> None:
+class StallingClient:
+    """Streams some text, then nothing more until its session is closed."""
+
+    def __init__(self, pieces: int, closes: bool = True) -> None:
+        self.pieces = pieces
+        self.closes = closes
+        self.closed = threading.Event()
+
+    @asynccontextmanager
+    async def open_session(
+        self, role: str, system_prompt: str, schema: dict[str, Any] | None = None
+    ) -> AsyncIterator["StallingClient"]:
+        try:
+            yield self
+        finally:
+            if not self.closes:
+                await asyncio.sleep(0.5)  # longer than the test waits
+            self.closed.set()
+
+    async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
+        for _ in range(self.pieces):
+            yield "word "
+        await asyncio.Event().wait()
+
+    async def interrupt(self) -> None: ...
+
+
+def test_claude_streams_during_the_block() -> None:
     client = FakeModelClient({"interviewer": [["word "] * 100_000]})
-    with bench.claude_answering(client):
-        time.sleep(0.01)
+    with bench.claude_answering(client) as activity:
+        start = time.perf_counter()
+        time.sleep(0.05)
+        assert "longest pause 0.0 s" in activity.check(start, time.perf_counter())
     assert client.prompts == [("interviewer", bench.LOAD_PROMPT)]
 
 
@@ -72,11 +105,67 @@ def test_a_load_that_never_started_is_an_error() -> None:
     assert not entered
 
 
-def test_a_load_that_stopped_early_is_an_error() -> None:
+def test_a_load_that_stopped_early_gives_its_reason() -> None:
     client = FakeModelClient({"interviewer": [["some text"], []]})
     with pytest.raises(ModelError, match="no load"):
+        with bench.claude_answering(client) as activity:
+            time.sleep(0.05)
+            start = time.perf_counter()
+            activity.check(start, start + 1)
+
+
+def test_a_stall_before_the_first_text_ends_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bench, "START_SECONDS", 0.05)
+    client = StallingClient(pieces=0)
+    with pytest.raises(BenchError, match="Claude wrote nothing"):
         with bench.claude_answering(client):
-            time.sleep(0.2)
+            pytest.fail("measured without load")
+    assert client.closed.is_set()
+
+
+def test_a_stall_after_the_first_text_is_noticed_and_stopped() -> None:
+    client = StallingClient(pieces=1)
+    with pytest.raises(BenchError, match="Claude was not busy"):
+        with bench.claude_answering(client) as activity:
+            start = time.perf_counter()
+            activity.check(start, start + 1)
+    assert client.closed.is_set()
+
+
+def test_a_session_that_does_not_close_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bench, "STOP_SECONDS", 0.05)
+    client = StallingClient(pieces=1, closes=False)
+    with pytest.raises(BenchError, match="did not stop"):
+        with bench.claude_answering(client):
+            pass
+    assert client.closed.wait(5)
+
+
+@pytest.mark.parametrize(
+    ("moments", "good"),
+    [([], False), ([5, 14], True), ([1, 12], False), ([12], False), ([2], False)],
+)
+def test_activity_needs_signs_without_a_long_pause(
+    moments: list[float], good: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    activity = bench.Activity("Claude")
+    for moment in moments:
+        monkeypatch.setattr("time.perf_counter", lambda moment=moment: moment)
+        activity.mark()
+    if good:
+        assert activity.check(0, 20) == "Claude 2 times, longest pause 9.0 s"
+    else:
+        with pytest.raises(BenchError, match="Claude was not busy"):
+            activity.check(0, 20)
+
+
+def test_a_browser_tab_that_reports_nothing_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bench, "MAX_PAUSE", 0.05)
+    monkeypatch.setattr("webbrowser.open", lambda url: False)
+    monkeypatch.setattr("builtins.input", lambda _: "")
+    with pytest.raises(BenchError, match="does not report moving text"):
+        with bench.browser_busy():
+            pytest.fail("measured without a browser")
 
 
 @pytest.fixture
@@ -137,7 +226,7 @@ def test_no_microphone_is_an_error(
 
 
 @pytest.fixture
-def fake_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+def fake_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
     """Speech models that know the passages; base.en gets the first word of each one wrong."""
     clips = [[0.0] * (number + 1) for number in range(len(PASSAGES))]
 
@@ -149,6 +238,7 @@ def fake_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
             text = PASSAGES[len(clip) - 1]
             if self.size == "base.en":
                 text = "Wrong " + text.split(" ", 1)[1]
+            time.sleep(0.002)  # time for the load to show itself
             return [SimpleNamespace(text=f" {text}")], None
 
     class Kokoro:
@@ -157,6 +247,7 @@ def fake_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
         def create(self, sentence: str, voice: str) -> tuple[list[float], int]:
             assert sentence in SENTENCES
+            time.sleep(0.002)
             return [0.0] * 24_000, 24_000
 
     def decode_audio(file: str, sampling_rate: int) -> list[float]:
@@ -168,19 +259,34 @@ def fake_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(
         "urllib.request.urlretrieve", lambda url, file: Path(file).write_bytes(b"model")
     )
-    monkeypatch.setattr("webbrowser.open", lambda url: None)
+    stop = threading.Event()
+
+    def browser(url: str) -> None:
+        """As load.html does: fetch the page, then report again and again."""
+        with urllib.request.urlopen(url) as page:
+            assert b'fetch("/busy", { method: "POST" })' in page.read()
+
+        def report() -> None:
+            with suppress(OSError):  # the benchmark has ended
+                while not stop.wait(0.001):
+                    urllib.request.urlopen(url + "busy", data=b"").close()
+
+        threading.Thread(target=report, daemon=True).start()
+
+    monkeypatch.setattr("webbrowser.open", browser)
     monkeypatch.setattr("builtins.input", lambda _: "")
 
     class EndlessClient(FakeModelClient):
         def next_answer(self, role: str, prompt: str) -> list[str]:
-            return ["word "] * 1000
+            return ["word "] * 100_000
 
     monkeypatch.setattr(bench, "AgentSdkClient", lambda models: EndlessClient({}))
     folder = tmp_path / "ai-interviewer-data" / "voice"
     (folder / "recordings").mkdir(parents=True)
     for number in range(1, len(PASSAGES) + 1):
         (folder / "recordings" / f"{number:02}.wav").touch()
-    return folder
+    yield folder
+    stop.set()
 
 
 def test_run_prints_and_saves_the_table(
@@ -198,6 +304,7 @@ def test_run_prints_and_saves_the_table(
     assert [row[-1] for row in rows] == ["0.0% |"] * 2 + [wrong] * 2 + ["- |"] * 2
     assert "Whisper size: **small.en** (the most accurate" in report
     assert report.count("- base.en, passage") == len(PASSAGES)
+    assert report.count("longest pause") == 6  # Claude and the browser, for each model
     log = (fake_models.parent / "logs" / "interviewer.log").read_text(encoding="utf-8")
     assert "voice.bench.start" in log and "voice.bench.end" in log
     assert "scheduler" not in log  # nothing of what was said

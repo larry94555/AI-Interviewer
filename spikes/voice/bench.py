@@ -19,8 +19,10 @@ import wave
 import webbrowser
 from array import array
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import pairwise
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -81,6 +83,9 @@ MIN_SECONDS = 2.0
 RULER = "-" * 72
 MIN_PEAK = 1_000  # of 32,767; a quieter recording is most likely the wrong microphone
 
+MAX_PAUSE = 10.0  # seconds without a sign of the load before a measurement does not count
+START_SECONDS = 60.0  # for Claude's first words, with the start of Claude Code
+STOP_SECONDS = 15.0
 LOAD_PROMPT = "In at least 1000 words, explain another part of how a database works."
 
 
@@ -165,44 +170,118 @@ def time_kokoro(speak: Callable[[str], float]) -> list[Run]:
     return runs
 
 
+class Activity:
+    """The moments at which a part of the load showed that it was working."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.first = threading.Event()
+        self._times: list[float] = []
+
+    def mark(self) -> None:
+        self._times.append(time.perf_counter())
+        self.first.set()
+
+    def check(self, start: float, end: float) -> str:
+        """Fails unless it was working from start to end. Returns the evidence."""
+        times = [moment for moment in list(self._times) if start <= moment <= end]
+        pause = max(b - a for a, b in pairwise([start, *times, end]))
+        if not times or pause > MAX_PAUSE:
+            raise BenchError(
+                f"{self.name} was not busy for {pause:.1f} s of the measurement, so its numbers "
+                "would not be under load. Keep the browser tab in view and run it again."
+            )
+        return f"{self.name} {len(times)} times, longest pause {pause:.1f} s"
+
+
 @contextmanager
-def claude_answering(client: ModelClient) -> Iterator[None]:
-    """Keep Claude Code streaming long answers. Fails if it stopped before the block ended."""
-    started, stop = threading.Event(), threading.Event()
+def browser_busy() -> Iterator[Activity]:
+    """Open load.html in the browser. The page reports that it is in view and adding text."""
+    activity = Activity("The browser tab")
+    page = (Path(__file__).parent / "load.html").read_bytes()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(page)
+
+        def do_POST(self) -> None:
+            activity.mark()
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *_: object) -> None:
+            """Nothing: the console is for the measurement."""
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/"
+            webbrowser.open(url)
+            input(
+                f"A browser tab with moving text has opened (if not, open {url}). Keep it in "
+                "view and press Enter here. "
+            )
+            if not activity.first.wait(MAX_PAUSE):
+                raise BenchError("the browser tab does not report moving text. Was it in view?")
+            yield activity
+        finally:
+            server.shutdown()
+
+
+@contextmanager
+def claude_answering(client: ModelClient) -> Iterator[Activity]:
+    """Keep Claude Code streaming long answers until the block ends."""
+    activity = Activity("Claude")
     failures: list[Exception] = []
 
-    async def answer_until_stopped() -> None:
+    async def answer() -> None:
         async with client.open_session("interviewer", "You explain how databases work.") as session:
-            while not stop.is_set():
+            while True:
                 got_text = False
                 async for item in session.send(LOAD_PROMPT):
                     if not isinstance(item, Reply):
                         got_text = True
-                        started.set()
-                        if stop.is_set():
-                            await session.interrupt()
+                        activity.mark()
                 if not got_text:
                     raise ModelError("Claude gave an empty answer, so there was no load")
 
+    loop = asyncio.new_event_loop()
+    task = loop.create_task(answer())
+
     def work() -> None:
         try:
-            asyncio.run(answer_until_stopped())
+            loop.run_until_complete(task)
+        except asyncio.CancelledError:
+            pass  # the normal end
         except Exception as error:  # raised again below, in the main thread
             failures.append(error)
         finally:
-            started.set()
+            loop.run_until_complete(loop.shutdown_asyncgens())
+            loop.close()
+            activity.first.set()
 
-    thread = threading.Thread(target=work)
+    # A daemon, so that a Claude Code that never stops cannot keep this process alive.
+    thread = threading.Thread(target=work, daemon=True)
     thread.start()
     try:
-        started.wait()
+        if not activity.first.wait(START_SECONDS):
+            raise BenchError(f"Claude wrote nothing for {START_SECONDS:.0f} s")
         if not failures:
-            yield
+            yield activity
     finally:
-        stop.set()
-        thread.join()
-    if failures:
-        raise failures[0]
+        with suppress(RuntimeError):  # the loop is closed: it had ended by itself
+            loop.call_soon_threadsafe(task.cancel)  # closes the session, also a stalled one
+        thread.join(STOP_SECONDS)
+        if thread.is_alive():
+            raise BenchError(
+                f"Claude Code did not stop within {STOP_SECONDS:.0f} s. "
+                "End it in the Task Manager if it is still running."
+            )
+        if failures:  # also the reason when the load was found missing
+            raise failures[0]
 
 
 def record(folder: Path, again: bool) -> None:
@@ -312,24 +391,30 @@ def run(client: ModelClient, folder: Path) -> str:
     whispers = {size: load_whisper(size) for size in SIZES}
     speak = load_kokoro(folder / "models")
 
-    def measure(load: str) -> dict[str, list[Run]]:
+    def measure(load: str, activities: Sequence[Activity] = ()) -> dict[str, list[Run]]:
         runs = {}
-        for size, transcribe in whispers.items():
-            print(f"Measuring Whisper {size}, {load}", flush=True)
-            runs[size] = time_whisper(transcribe, clips)
-        print(f"Measuring Kokoro, {load}", flush=True)
-        runs["Kokoro"] = time_kokoro(speak)
+        for name in (*SIZES, "Kokoro"):
+            print(f"Measuring {name}, {load}", flush=True)
+            start = time.perf_counter()
+            if name in SIZES:
+                runs[name] = time_whisper(whispers[name], clips)
+            else:
+                runs[name] = time_kokoro(speak)
+            end = time.perf_counter()
+            for activity in activities:
+                evidence.append(f"- {name}: {activity.check(start, end)}")
         return runs
 
+    evidence: list[str] = []
     alone = measure("alone")
-    webbrowser.open((Path(__file__).parent / "load.html").as_uri())
-    input("A browser tab with moving text has opened. Keep it in view and press Enter here. ")
-    with claude_answering(client):
-        loaded = measure("under load")
-    return report(alone, loaded)
+    with browser_busy() as browser, claude_answering(client) as claude:
+        loaded = measure("under load", (claude, browser))
+    return report(alone, loaded, evidence)
 
 
-def report(alone: dict[str, list[Run]], loaded: dict[str, list[Run]]) -> str:
+def report(
+    alone: dict[str, list[Run]], loaded: dict[str, list[Run]], evidence: Sequence[str]
+) -> str:
     """The results as Markdown, for planning/m0-results.md."""
     size, reason = choose_size({size: loaded[size] for size in SIZES})
     lines = [
@@ -352,6 +437,7 @@ def report(alone: dict[str, list[Run]], loaded: dict[str, list[Run]]) -> str:
         for number, run in enumerate(loaded[name][: len(PASSAGES)], 1):
             if run.errors:
                 lines.append(f"- {name}, passage {number}, {run.errors} wrong: {run.heard}")
+    lines += ["", "Signs of the load while each model was measured:", "", *evidence]
     return "\n".join(lines) + "\n"
 
 
