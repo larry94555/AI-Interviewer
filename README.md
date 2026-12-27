@@ -130,6 +130,18 @@ python spikes/voice/bench.py run
 
 It prints a table and the Whisper size to use, and saves both in `voice\bench.md` in the data folder, with the text that was heard wrong and the signs of the load. `Median` is the usual time to turn one whole passage into text, or until the first sentence can be heard. `Word errors` is the share of words that were changed, added or left out.
 
+### What slows speech down
+
+With the same setup and recordings, this finds out why speech gets slow while Claude Code and a browser are busy (roadmap R24a):
+
+```
+python spikes/voice/slowdown.py
+```
+
+It measures Whisper `base.en` and the Kokoro voice alone, with Claude Code busy, with the browser busy, and with both. With the browser it measures twice: `Full speed` is `yes` where the script forbids Windows to save power on it, which Windows may do to a program in the background. The voice runs with its default number of threads and with 4. Keep the browser tab in view and leave the laptop alone while it runs, plugged in, for roughly 10 minutes. It uses Claude like `bench.py run` does.
+
+The table is printed and saved in `voice\slowdown.md` in the data folder. For the voice it shows the seconds of work for each second of speech: above 1, the voice cannot keep up and pauses. `Processor` is its average speed, where 100% is its base speed; a laptop that gets hot or saves power drops. It is `unavailable` when Windows gave no valid number; the log then says why. `alone, again` is measured after the browser page has stopped. If it differs from `alone`, the laptop itself changed during the run, for example by heat, and the rows between are less comparable.
+
 ## Settings
 
 Every setting has a default, so no settings file is needed. To change one, create `interviewer.toml` in the folder you run `interviewer` from (git ignores it), or set the environment variable, which wins over the file. `interviewer config show` prints the settings in effect and where each came from. A wrong value or a misspelled name stops the app with the reason.

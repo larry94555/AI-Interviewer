@@ -161,6 +161,7 @@ def test_activity_needs_signs_without_a_long_pause(
 
 def test_a_browser_tab_that_reports_nothing_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bench, "MAX_PAUSE", 0.05)
+    monkeypatch.setattr(bench, "PAGE_STOP_SECONDS", 0.05)
     monkeypatch.setattr("webbrowser.open", lambda url: False)
     monkeypatch.setattr("builtins.input", lambda _: "")
     with pytest.raises(BenchError, match="does not report moving text"):
@@ -225,6 +226,57 @@ def test_no_microphone_is_an_error(
         bench.record(tmp_path, again=True)
 
 
+def fake_tab(stopped: threading.Event, confirms: bool = True) -> Callable[[str], None]:
+    """Opens a page that does as load.html: it reports until it is told to stop, and says so."""
+
+    def browser(url: str) -> None:
+        with urllib.request.urlopen(url) as page:
+            text = page.read()
+        assert b'fetch("/busy", { method: "POST" })' in text
+        assert b'fetch("/stop")' in text and b'fetch("/stopped", { method: "POST" })' in text
+
+        def report() -> None:
+            with suppress(OSError):  # the benchmark has ended
+                while not stopped.wait(0.001):
+                    urllib.request.urlopen(url + "busy", data=b"").close()
+
+        def wait_for_stop() -> None:
+            with suppress(OSError):
+                urllib.request.urlopen(url + "stop").close()
+                stopped.set()
+                if confirms:
+                    urllib.request.urlopen(url + "stopped", data=b"").close()
+
+        for work in (report, wait_for_stop):
+            threading.Thread(target=work, daemon=True).start()
+
+    return browser
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_browser_tab_has_stopped_after_the_block(
+    fails: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tab_stopped = threading.Event()
+    monkeypatch.setattr("webbrowser.open", fake_tab(tab_stopped))
+    monkeypatch.setattr("builtins.input", lambda _: "")
+    with suppress(ModelError):
+        with bench.browser_busy():
+            assert not tab_stopped.is_set()
+            if fails:
+                raise ModelError("no plan")
+    assert tab_stopped.is_set()
+
+
+def test_a_browser_tab_that_does_not_stop_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bench, "PAGE_STOP_SECONDS", 0.05)
+    monkeypatch.setattr("webbrowser.open", fake_tab(threading.Event(), confirms=False))
+    monkeypatch.setattr("builtins.input", lambda _: "")
+    with pytest.raises(BenchError, match="did not say that it stopped"):
+        with bench.browser_busy():
+            pass
+
+
 @pytest.fixture
 def fake_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
     """Speech models that know the passages; base.en gets the first word of each one wrong."""
@@ -260,20 +312,7 @@ def fake_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Pat
         "urllib.request.urlretrieve", lambda url, file: Path(file).write_bytes(b"model")
     )
     stop = threading.Event()
-
-    def browser(url: str) -> None:
-        """As load.html does: fetch the page, then report again and again."""
-        with urllib.request.urlopen(url) as page:
-            assert b'fetch("/busy", { method: "POST" })' in page.read()
-
-        def report() -> None:
-            with suppress(OSError):  # the benchmark has ended
-                while not stop.wait(0.001):
-                    urllib.request.urlopen(url + "busy", data=b"").close()
-
-        threading.Thread(target=report, daemon=True).start()
-
-    monkeypatch.setattr("webbrowser.open", browser)
+    monkeypatch.setattr("webbrowser.open", fake_tab(stop))
     monkeypatch.setattr("builtins.input", lambda _: "")
 
     class EndlessClient(FakeModelClient):

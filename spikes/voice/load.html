@@ -14,7 +14,7 @@
   const chat = document.getElementById("chat");
   let count = 0;
   let line;
-  setInterval(() => {
+  const adding = setInterval(() => {
     if (count % 60 === 0) {
       line = chat.appendChild(document.createElement("p"));
       if (chat.children.length > 50) chat.firstChild.remove();
@@ -26,5 +26,10 @@
       fetch("/busy", { method: "POST" }).catch(() => {});  // bench.py has ended
     }
   }, 50);
+  // bench.py answers this only when the load must end. It also ends when bench.py is gone.
+  fetch("/stop").catch(() => {}).finally(() => {
+    clearInterval(adding);
+    fetch("/stopped", { method: "POST" }).catch(() => {});
+  });
 </script>
 </html>
