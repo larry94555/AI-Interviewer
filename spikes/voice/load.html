@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Voice benchmark: browser load</title>
+<style>
+  body { font: 18px/1.5 system-ui, sans-serif; max-width: 45rem; margin: 2rem auto; padding: 0 1rem; }
+</style>
+<h1>Browser load</h1>
+<p>Keep this tab in view until the benchmark is done. Text keeps arriving below, as in the interview's chat.</p>
+<div id="chat"></div>
+<script>
+  // About 20 words a second: the pace of a streamed answer, laid out and painted each time.
+  const words = "the interviewer asks about one part of the content and listens to the answer".split(" ");
+  const chat = document.getElementById("chat");
+  let count = 0;
+  let line;
+  setInterval(() => {
+    if (count % 60 === 0) {
+      line = chat.appendChild(document.createElement("p"));
+      if (chat.children.length > 50) chat.firstChild.remove();
+    }
+    line.textContent += words[count++ % words.length] + " ";
+    line.scrollIntoView({ block: "end" });
+  }, 50);
+</script>
+</html>

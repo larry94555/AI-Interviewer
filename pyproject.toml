@@ -20,13 +20,14 @@ interviewer = ["accuracy_priors/*.json", "accuracy_calibration/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["spikes/voice"]
 addopts = "--strict-markers"
 markers = [
     "manual: needs Claude or a microphone; run by hand on Larry's laptop, never by check.bat",
 ]
 
 [tool.coverage.run]
-source = ["interviewer"]
+source = ["interviewer", "bench"]
 branch = true
 
 [tool.coverage.report]
@@ -43,4 +44,10 @@ select = ["E", "F", "W", "I", "B", "UP"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "spikes"]
+
+# The voice spike's own packages, which the check does not need.
+[[tool.mypy.overrides]]
+module = ["faster_whisper", "kokoro_onnx", "sounddevice"]
+ignore_missing_imports = true
+follow_imports = "skip"

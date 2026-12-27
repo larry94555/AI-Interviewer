@@ -114,6 +114,22 @@ It does not change the app. The versions the app knows are in `src/interviewer/a
 
 This does not change the app either. Its versions are in `src/interviewer/accuracy_calibration`, and a new one is added in the same way, such as `accuracy_calibration_v3.json`. A version is only used with the priors and the scoring rule it was fitted for, so new priors need a new calibration. `v2` is the fit of `harness run --calibration none` with priors `v2` and the other default settings. `v1` belongs to priors `v1` and to the rule from before a skipped question counted as wrong, so it is refused now, and priors `v1` have no calibration. The correction holds on average over all kinds of candidates together. For one kind alone the chances can still be too high or too low, as the report shows. The policy `adaptive` compares topics by the chances without the correction, because a step hides what one more answer adds, but a topic has reached 90 only when the corrected chance, the one that is shown, has.
 
+## Voice benchmark
+
+This measures how fast and how accurate the speech models are on this computer (roadmap R24). It is a test script, not part of the app. It needs a microphone and about 1 GB of downloads, and the virtual environment active. In either shell:
+
+```
+python -m pip install -r spikes/voice/requirements.txt
+python spikes/voice/bench.py record
+python spikes/voice/bench.py run
+```
+
+`record` shows 10 short passages and records you reading each one aloud, about 2 minutes in all. If you stop halfway, run it again to go on where you left off; `--again` replaces all recordings. They stay on this computer, in `voice\recordings` in the data folder, and are never sent to Claude.
+
+`run` turns each recording into text 3 times with two sizes of Whisper, and compares the text with the passage. It also has the Kokoro voice speak 5 sentences 3 times. All of it is measured twice: alone, and while Claude Code writes long answers and a browser tab shows moving text. That uses about 10 to 30 calls to the `interviewer` role's model. If Claude stops answering before the end, the run fails, because the numbers would be wrong. Close heavy programs and plug the laptop in first, and leave it alone while it runs.
+
+It prints a table and the Whisper size to use, and saves both in `voice\bench.md` in the data folder, with the text that was heard wrong. `Median` is the usual time to turn one whole passage into text, or until the first sentence can be heard. `Word errors` is the share of words that were changed, added or left out.
+
 ## Settings
 
 Every setting has a default, so no settings file is needed. To change one, create `interviewer.toml` in the folder you run `interviewer` from (git ignores it), or set the environment variable, which wins over the file. `interviewer config show` prints the settings in effect and where each came from. A wrong value or a misspelled name stops the app with the reason.

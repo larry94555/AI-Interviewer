@@ -1,6 +1,6 @@
 # M0 results
 
-What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23). The voice results (R24 to R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
+What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23) and how the speech models are measured (R24). The numbers of R24, the other voice results (R25, R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
 
 ## Harness exit
 
@@ -88,3 +88,17 @@ For one kind of candidate the stated confidence can be well off, because the gra
 - The candidates are made up, and the priors and the calibration were fitted on the same seven kinds. Real people can be harder to score.
 - The simulated grader is wrong 1 time in 10. That is an assumption until R55 measures it.
 - No profile gives unclear answers to things it knows. The numbers above for that come from the one-off script.
+
+## Speech models
+
+**Result: not measured yet.** The table and the chosen Whisper size come from Larry's run on his laptop, with his own voice.
+
+`spikes/voice/bench.py` measures them (the README says how to run it):
+
+- **Whisper** `small.en` and `base.en` (faster-whisper, int8, CPU): the time to turn a whole recorded passage into text, and the share of words it gets wrong, on 10 passages that Larry reads aloud.
+- **Kokoro** (ONNX, CPU): the time until the first sentence of a turn can be heard. Its sound comes all at once, so this is the time to make the whole sentence.
+- Each is measured alone, and while Claude Code streams answers and a browser shows moving text.
+
+**How the size is chosen**, fixed before the measurement: the size with the fewest word errors among those with a median of at most 1.0 s under load. Sizes within 1 point of each other count as equally accurate, and then the faster one is taken. If none is within 1.0 s, the faster one is taken and the table says so. The limit is about the 0.6 to 0.8 s of silence that ends a turn, during which Whisper can already work, plus 0.2 s.
+
+What it will not show: people speak less evenly in an interview than when they read aloud, and the app will transcribe while the person speaks, which R25 measures.
