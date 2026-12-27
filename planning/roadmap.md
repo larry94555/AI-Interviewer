@@ -292,7 +292,7 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 - `spikes/voice/slowdown.py` measures Whisper `base.en` and Kokoro again with the load checked (R24): Claude Code and the browser each by themselves and together, and with Windows kept from slowing the script down. It also reports how fast the processor ran.
 - Compares two settings of Kokoro: its default number of threads, and 4, one for each fast core of the laptop. The smaller Kokoro model (int8) is left out: in Claude's container it was about 3 times slower than the normal one.
 - **Can show:** the table in `planning/m0-results.md`, with the cause of the slowdown and the voice setting for R25.
-- **Progress:** the script is written and tried with the real speech models in Claude's container. Left: the run on Larry's laptop, and its table and conclusion.
+- **Progress:** in [PR #31](https://github.com/larry94555/ai-interviewer/pull/31), the script is written and tried with the real speech models in Claude's container. Left: the run on Larry's laptop, and its table and conclusion.
 
 ### R25. Voice loop prototype (Medium) · item SPIKE-2 (part 2)
 - A throwaway browser page and local script: always on microphone with echo cancellation, Silero VAD, streaming STT and Kokoro speech, in a simple speak and answer loop.
