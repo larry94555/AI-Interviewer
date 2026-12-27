@@ -25,6 +25,10 @@ Grade = Literal["Met", "Partially met", "Not met", "Not answered"]
 # What an answer is worth (SCORE-4). Not answered is worth what ``counted`` makes of it.
 GRADE_VALUES: dict[Grade, float] = {"Met": 1, "Partially met": 0.5, "Not met": 0}
 
+# The name of these rules, kept with every result. Change it when the same grades would score
+# differently, so that results from before cannot be taken for new ones.
+SCORING_RULE = "skipped-is-wrong"
+
 _GRADES = TypeAdapter(dict[str, Grade], config=ConfigDict(strict=True))
 
 

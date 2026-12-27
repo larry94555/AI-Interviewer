@@ -341,6 +341,7 @@ def _show_score(tree_file: Path, grades_file: Path) -> None:
     points = reported_reach(scores)
     print(f"Weight reached: {points:.2f} of 100 points ({reached} of {len(scores)} topics)")
     snapshot = result.snapshot
+    print(f"Scoring rule: {snapshot.rule}")
     print(
         f"Accuracy settings: within {snapshot.delta:g} points, method {snapshot.method}, "
         f"priors {snapshot.priors}, calibration {snapshot.calibration}"

@@ -41,11 +41,12 @@
     "questions": 30,
     "seed": 1,
     "snapshot": {
+      "rule": "skipped-is-wrong",
       "method": "dirichlet-multinomial",
       "priors": "uniform",
       "calibration": "none",
       "delta": 10.0
     }
   },
-  "results_sha256": "956570574a1dc82ae99be1e3185e284f0fb2bb78ca11cb7f21dbbb4c689a1f18"
+  "results_sha256": "9e7574ffbe128b8b9ffeac612efae62e36110ebe3002a73acd73bc6753df58cf"
 }

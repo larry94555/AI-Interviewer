@@ -15,7 +15,7 @@ from interviewer.estimate import (
     pool_chances,
 )
 from interviewer.priors import LevelPriors, load_versions
-from interviewer.score import Grade, TopicScore, counted, reported_points
+from interviewer.score import SCORING_RULE, Grade, TopicScore, counted, reported_points
 from interviewer.tree import TopicTree, topic_weights
 
 METHOD = "dirichlet-multinomial"
@@ -32,8 +32,9 @@ CALIBRATIONS: dict[str, Calibration] = load_calibrations()
 
 @dataclass(frozen=True)
 class ScoringSnapshot:
-    """Everything besides the tree and the grades that the Accuracy Score depends on."""
+    """Everything besides the tree and the grades that the scores depend on."""
 
+    rule: str = SCORING_RULE
     method: str = METHOD
     priors: str = LATEST_PRIORS
     calibration: str = NOT_CALIBRATED
@@ -41,6 +42,7 @@ class ScoringSnapshot:
 
     def __post_init__(self) -> None:
         known = {
+            "rule": (SCORING_RULE,),
             "method": (METHOD,),
             "priors": tuple(PRIORS),
             "calibration": (NOT_CALIBRATED, *CALIBRATIONS),
@@ -197,6 +199,8 @@ class RunningAccuracy:
     def __init__(self, tree: TopicTree, snapshot: ScoringSnapshot = DEFAULT_SNAPSHOT) -> None:
         self.snapshot = snapshot
         self.answers = 0
+        self.wrong = 0  # those of them that count as Not met
+        self.unanswered = 0  # those of the wrong ones graded Not answered
         self._weights = {weight.topic.id: weight for weight in topic_weights(tree)}
         self._counts: dict[str, tuple[int, int, int]] = {}
         self._topics: dict[str, tuple[float, float]] = {}  # the points and P_t of those reached
@@ -210,6 +214,8 @@ class RunningAccuracy:
 
     def add(self, topic_id: str, grade: Grade) -> None:
         self.answers += 1
+        self.wrong += counted(grade) == "Not met"
+        self.unanswered += grade == "Not answered"
         not_met, partially_met, met = (
             count + (counted(grade) == name)
             for name, count in zip(GRADE_ORDER, self.counts(topic_id), strict=True)

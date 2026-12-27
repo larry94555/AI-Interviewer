@@ -82,11 +82,12 @@
     "questions": 30,
     "seed": 1,
     "snapshot": {
+      "rule": "skipped-is-wrong",
       "method": "dirichlet-multinomial",
       "priors": "v2",
       "calibration": "none",
       "delta": 10.0
     }
   },
-  "results_sha256": "2ca674dda32ee0c8f1b6e05c6a4d145eef762a13faa40cda5bc65e9a62a6114a"
+  "results_sha256": "a9ee4f1d01d4abb0bcff57873734cf19df4ee8517e1cbead40083eb53a474523"
 }

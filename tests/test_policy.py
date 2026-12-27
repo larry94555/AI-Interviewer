@@ -287,6 +287,33 @@ def test_adaptive_moves_on_to_another_topic_after_not_answered() -> None:
         assert after.topic_id != first.topic_id
 
 
+def test_a_skipped_question_counts_as_wrong_but_the_next_round_goes_elsewhere() -> None:
+    """Codex's example: the grades count the same, and only a skip moves on to another topic."""
+    topics = tuple(topic.model_copy(update={"subtopics": ()}) for topic in _small_tree().topics)
+    claims = topics[0].claims
+    tree = TopicTree(
+        topics=tuple(
+            topic.model_copy(
+                update={
+                    "claims": tuple(
+                        claims[0].model_copy(update={"id": f"{topic.id}-c{n}"}) for n in range(1, 7)
+                    )
+                }
+            )
+            for topic in topics
+        )
+    )
+    differs = 0
+    for seed in range(20):
+        answers: list[Grade] = ["Met", "Not met", "Not met"]
+        *_, last, wrong = _interview(adaptive, [*answers, "Not met"], seed, tree=tree)
+        *_, same, skipped = _interview(adaptive, [*answers, "Not answered"], seed, tree=tree)
+        assert last == same
+        assert skipped.topic_id != last.topic_id
+        differs += wrong != skipped
+    assert differs
+
+
 def test_adaptive_starts_with_the_main_topics_that_the_floor_had_no_room_for() -> None:
     for seed in range(20):
         moves = _interview(adaptive, ["Not met"] * 6, seed, expected=8)

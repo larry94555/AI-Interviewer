@@ -9,7 +9,7 @@ What milestone M0 measured, against its exit criteria. The two feasibility gates
 | Exit criterion (HARNESS-0) | Target | Result |
 |---|---|---|
 | The Mastery Score is unbiased enough against M\* for every profile type | T-2: bias within 5 points either way, average error at most 8 | **Pass** for all 7 profiles |
-| Each topic's confidence (P_t) is calibrated | T-3: within 10 points of how often it was right, in every band | **Pass over all profiles together**, 5 of 5 bands. Not for each profile by itself |
+| Each topic's confidence (P_t) is calibrated | T-3: within 10 points of how often it was right, in every band | **Pass over all profiles together**, 5 of 5 bands, which is how T-3 is judged (Larry). Not for each profile by itself |
 
 ### What was changed, and why
 
@@ -38,7 +38,7 @@ Priors `v2` and calibration `v2` were fitted for the new rule on the training in
 - **Seed 5**: other trees and other candidates. It was also used to look at the rules above.
 - **Seed 6**, run once, after every choice was made.
 
-All ran in Claude's cloud container, not on Larry's laptop. The SHA-256 of `results.jsonl` starts with `de03078061fc` for seed 1, `4e81a5f091fa` for seed 5 and `ce8e1b4991fd` for seed 6.
+All ran in Claude's cloud container, not on Larry's laptop. The SHA-256 of `results.jsonl` starts with `d7cbc9af9d3b` for seed 1, `2935b45a62aa` for seed 5 and `fc197da2c6d9` for seed 6.
 
 ### Mastery Score against M\*
 
@@ -81,7 +81,7 @@ For one kind of candidate the stated confidence can be well off, because the gra
 | `misconception_prone` | 1 | 93.9% | 78.9% |
 | `random` | 1 | 65.2% | 46.4% |
 
-HARNESS-0 and T-3 do not say whether the bands are judged together or per profile. Together is the reading used here, because a real interview does not know which kind of candidate it has.
+**Decision (Larry, 2026-12-27): T-3 is judged over all profiles together**, for the policy that real interviews use. A real interview does not know which kind of candidate it has. So these misses do not decide the exit, but they are listed.
 
 ### What these results do not show
 

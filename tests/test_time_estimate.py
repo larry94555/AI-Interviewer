@@ -1,5 +1,6 @@
 import json
 import random
+from collections import Counter
 from dataclasses import astuple
 from itertools import product
 from pathlib import Path
@@ -156,6 +157,35 @@ def _checks(profile: str, seed: int) -> dict[int, int | None]:
 def test_an_estimate_made_after_falling_below_the_target_is_checked_too() -> None:
     # At the target after 19 questions, below it after 20, there again after 21.
     assert _checks("details_without_core", 1_000_001_804) == {0: 19, 10: 19, 20: 21}
+
+
+@pytest.mark.parametrize(
+    ("so_far", "least", "most"),
+    [
+        (("Not met", "Not met", "Met"), 0, 0),
+        (("Not met", "Not answered", "Met"), 0.4, 0.6),
+        (("Not answered", "Not answered", "Met"), 1, 1),
+    ],
+)
+def test_the_plays_skip_as_large_a_share_of_the_wrong_answers_as_so_far(
+    so_far: tuple[Grade, ...], least: float, most: float
+) -> None:
+    """The policy goes on differently after a skipped question, so the plays need them too."""
+    seen: Counter[Grade] = Counter()
+
+    def policy(tree: TopicTree, *_: object) -> Moves:
+        for number, claim in enumerate(tree.topics[0].claims):
+            grade = yield Move(tree.topics[0].id, claim.id, "")
+            if number >= len(so_far):
+                seen[grade] += 1
+
+    tree = _one_topic()
+    run, progress = PolicyRun(policy, tree, 1, 30), RunningAccuracy(tree)
+    _answer(run, progress, *so_far)
+    estimate_questions(run, progress, random.Random(1), plays=400)
+    wrong = seen["Not met"] + seen["Not answered"]
+    assert wrong > 100
+    assert least <= seen["Not answered"] / wrong <= most
 
 
 def _six_questions(tree: TopicTree, *_: object) -> Moves:

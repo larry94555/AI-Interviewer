@@ -217,6 +217,7 @@ def test_score_prints_every_topic_and_the_mastery_score(
         "Mastery Score: 42.50",
         "Accuracy Score: 93.79",
         "Weight reached: 50.00 of 100 points (3 of 4 topics)",
+        "Scoring rule: skipped-is-wrong",
         "Accuracy settings: within 10 points, method dirichlet-multinomial, priors v2, "
         "calibration v2",
     ]
@@ -225,6 +226,7 @@ def test_score_prints_every_topic_and_the_mastery_score(
     assert (end["event"], end["topics"], end["mastery"]) == ("score.end", 4, 42.5)
     assert (end["reached"], end["weight_reached"], end["accuracy"]) == (3, 50, 93.7869)
     assert end["snapshot"] == {
+        "rule": "skipped-is-wrong",
         "method": "dirichlet-multinomial",
         "priors": "v2",
         "calibration": "v2",

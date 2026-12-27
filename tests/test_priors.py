@@ -254,6 +254,7 @@ def test_a_file_that_cannot_be_used_is_named(
     [
         {},
         *({name: value for name, value in UNIFORM.items() if name != left} for left in UNIFORM),
+        UNIFORM | {"rule": "skipped-is-left-out"},
         UNIFORM | {"method": "other"},
         UNIFORM | {"priors": "v999"},
         UNIFORM | {"calibration": "v999"},
