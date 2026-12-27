@@ -22,10 +22,14 @@ PLAYS = 40
 
 @dataclass(frozen=True)
 class QuestionsEstimate:
-    """In all, those asked so far included. None: the target is not reached, however many."""
+    """In all, those asked so far included.
 
-    expected: int | None  # the median
-    # 8 in 10 of the plays needed a number from low to high.
+    None is a forecast, not a proof: that play, in order of the questions needed, ran out of
+    questions before the target. Others can still have reached it.
+    """
+
+    expected: int | None  # the median play
+    # The plays from low to high are the middle 8 in 10.
     low: int | None
     high: int | None
 

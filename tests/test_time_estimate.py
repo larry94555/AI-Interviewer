@@ -137,12 +137,11 @@ def test_the_number_needed_can_be_more_than_an_interview_has() -> None:
     longer = 0
     for result in run_batch(INTERVIEW_POLICY, "core_only", 10, 12, 1):
         if result.split == "training":
-            assert result.estimate_check is None
+            assert result.estimate_checks == ()
             continue
-        assert result.estimate_check is not None
-        needed = result.estimate_check.needed
         # Not one after 20 questions, because these interviews have only 12.
-        assert [after.asked for after in result.estimate_check.estimates] == [0, 10]
+        assert [check.asked for check in result.estimate_checks] == [0, 10]
+        needed = result.estimate_checks[0].needed
         assert needed is not None
         if result.questions_to_target is None:
             assert needed > 12
@@ -152,24 +151,41 @@ def test_the_number_needed_can_be_more_than_an_interview_has() -> None:
     assert longer > 0
 
 
+def _checks(profile: str, seed: int) -> dict[int, int | None]:
+    """The number needed after each estimate."""
+    tree = synthetic_tree(seed)
+    (candidate,) = simulate(tree, profile, 1, seed)
+    checks = check_estimates(INTERVIEW_POLICY, tree, candidate, seed, 30, DEFAULT_SNAPSHOT)
+    return {check.asked: check.needed for check in checks}
+
+
+def test_an_estimate_made_after_falling_below_the_target_is_checked_too() -> None:
+    # Codex's example: at the target after 17 questions, below it after 20, there again after 21.
+    assert _checks("details_without_core", 1_000_001_067) == {0: 17, 10: 17, 20: 21}
+
+
 def test_an_interview_that_never_gets_there_needs_no_number() -> None:
-    tree = synthetic_tree(SEED)
-    (candidate,) = simulate(tree, "evasive", 1, SEED)
-    check = check_estimates(INTERVIEW_POLICY, tree, candidate, SEED, 30, DEFAULT_SNAPSHOT)
-    assert check.needed is None
-    assert [after.asked for after in check.estimates] == [0, 10, 20]
+    assert _checks("evasive", SEED) == {0: None, 10: None, 20: None}
+
+
+def test_the_median_play_can_be_never_while_others_get_there() -> None:
+    run, progress = _start(synthetic_tree(1))
+    _answer(run, progress, "Not answered", "Met", "Met")
+    estimate = estimate_questions(run, progress, random.Random(1))
+    assert estimate.expected is None
+    assert estimate.low is not None
 
 
 def test_only_the_policy_of_real_interviews_is_checked() -> None:
     results = list(run_batch("goal_default", "random", 10, 5, 1))
-    assert [result.estimate_check for result in results] == [None] * 10
+    assert [result.estimate_checks for result in results] == [()] * 10
 
 
 def test_only_the_first_runs_are_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ESTIMATE_RUNS == 200
     monkeypatch.setattr("interviewer.harness.ESTIMATE_RUNS", 9)
     results = run_batch(INTERVIEW_POLICY, "random", 20, 5, 1)
-    assert [result.run for result in results if result.estimate_check] == [8, 9]
+    assert [result.run for result in results if result.estimate_checks] == [8, 9]
 
 
 def test_an_estimate_is_logged_but_not_those_of_the_harness(

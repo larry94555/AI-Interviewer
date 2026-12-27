@@ -94,7 +94,8 @@ class RunResult:
     snapshot: ScoringSnapshot
     topics: tuple[TopicResult, ...]
     # Only for the policy of real interviews, and the held out ones of the first ESTIMATE_RUNS.
-    estimate_check: EstimateCheck | None
+    # Else empty.
+    estimate_checks: tuple[EstimateCheck, ...]
 
 
 def split_of(run: int) -> Split:
@@ -206,9 +207,9 @@ def _interview(
             )
             for topic, pool in zip(result.topics, reached_pools, strict=True)
         ),
-        estimate_check=check_estimates(policy, tree, candidate, seed, questions, snapshot)
+        estimate_checks=check_estimates(policy, tree, candidate, seed, questions, snapshot)
         if check_estimate
-        else None,
+        else (),
     )
 
 

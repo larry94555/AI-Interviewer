@@ -18,17 +18,14 @@ CHECKPOINTS = (0, 10, 20)
 
 
 @dataclass(frozen=True)
-class EstimateAfter:
-    asked: int
-    estimate: QuestionsEstimate
-
-
-@dataclass(frozen=True)
 class EstimateCheck:
-    # The questions until the Accuracy Score first was TARGET_ACCURACY. None if it never was, even
-    # with every question that the policy had.
+    """An estimate made while the Accuracy Score was below the target, and what came true."""
+
+    asked: int  # the questions asked by then
+    estimate: QuestionsEstimate
+    # The questions, in all, until the score was next at TARGET_ACCURACY. None if it no longer was,
+    # even with every question that the policy had.
     needed: int | None
-    estimates: tuple[EstimateAfter, ...]  # those made before that
 
 
 def check_estimates(
@@ -38,20 +35,27 @@ def check_estimates(
     seed: int,
     questions: int,
     snapshot: ScoringSnapshot,
-) -> EstimateCheck:
-    """``questions`` is the usual length of the interview, which the policy plans with."""
+) -> tuple[EstimateCheck, ...]:
+    """``questions`` is the usual length of the interview, which the policy plans with.
+
+    The score can fall below the target again when a new topic is opened. So an interview that was
+    there before a checkpoint can still get an estimate at it.
+    """
     run = PolicyRun(POLICIES[policy], tree, seed, questions, snapshot)
     progress = RunningAccuracy(tree, snapshot)
-    estimates: list[EstimateAfter] = []
-    while progress.score < TARGET_ACCURACY:
-        if run.move is None:
-            return EstimateCheck(None, tuple(estimates))
+    checkpoints = [asked for asked in CHECKPOINTS if asked < questions]
+    checks: list[EstimateCheck] = []
+    waiting: list[tuple[int, QuestionsEstimate]] = []  # made, and not at the target since
+    while run.move is not None and (waiting or progress.answers <= checkpoints[-1]):
         asked = progress.answers
-        if asked in CHECKPOINTS and asked < questions:
+        if asked in checkpoints and progress.score < TARGET_ACCURACY:
             rng = random.Random(f"estimate/{seed}/{asked}")
-            estimates.append(EstimateAfter(asked, estimate_questions(run, progress, rng)))
+            waiting.append((asked, estimate_questions(run, progress, rng)))
         move = run.move
         grade = candidate.ask(move.claim_id)[move.claim_id]
         progress.add(move.topic_id, grade)
         run.answer(grade)
-    return EstimateCheck(progress.answers, tuple(estimates))
+        if progress.score >= TARGET_ACCURACY:
+            checks += [EstimateCheck(*made, progress.answers) for made in waiting]
+            waiting = []
+    return (*checks, *(EstimateCheck(*made, None) for made in waiting))

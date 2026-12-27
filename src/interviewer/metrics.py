@@ -54,11 +54,11 @@ class Band:
 class EstimateMetrics:
     """The estimates of the questions needed, made after the same number of questions.
 
-    The numbers are medians, None if the target is never reached in most interviews.
+    The numbers are medians over the interviews, and None if that is None in most of them.
     """
 
     asked: int
-    interviews: int  # those that had not reached the target yet
+    interviews: int  # those below the target at that point
     needed: int | None
     estimated: int | None
     # The median distance between the two, 0 if both are never. None if in most interviews only
@@ -192,10 +192,9 @@ def _median(questions: Iterable[float]) -> int | None:
 
 def _estimates(results: Iterable[RunResult]) -> tuple[EstimateMetrics, ...]:
     made = [
-        (after.asked, _or_never(result.estimate_check.needed), after.estimate)
+        (check.asked, _or_never(check.needed), check.estimate)
         for result in results
-        if result.estimate_check
-        for after in result.estimate_check.estimates
+        for check in result.estimate_checks
     ]
     made.sort(key=lambda one: one[0])
     metrics = []

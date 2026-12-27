@@ -104,9 +104,9 @@ open claim could move them, are left out. A calibration is fitted on the intervi
 <code>adaptive</code>, which real interviews use, and can make the chances of another policy
 worse.</li>
 <li><b>Estimated questions</b>: after 0, 10 and 20 questions, the app estimates how many the
-interview needs in all until the Accuracy Score is {TARGET_ACCURACY}. It plays the rest many times,
-with answers drawn from what it knows by then. <b>Needed</b> is how many it really took: these
-interviews went on past their usual end to find out. No target is set for it yet.</li>
+interview needs in all until the Accuracy Score is next {TARGET_ACCURACY}. It plays the rest many
+times, with answers drawn from what it knows by then. <b>Needed</b> is how many it really took:
+these interviews went on past their usual end to find out. No target is set for it yet.</li>
 </ul>
 </section>
 """
@@ -157,9 +157,11 @@ def _estimate_part(groups: Sequence[Metrics]) -> str:
         "Within the range",
     )
     return f"""<h3>Estimated questions to {TARGET_ACCURACY}</h3>
-<p class="note">Medians, over the interviews that had not reached {TARGET_ACCURACY} by then, so a
-later row can have fewer. "Never" means not even with every question the policy had. A dash means
-that in most interviews only one of the two was never. Each estimate comes with a range meant to
+<p class="note">Medians, over the interviews that were below {TARGET_ACCURACY} at that point, also
+those that had been there before: a new topic can lower the score again. Under Needed, "never" means
+that the policy ran out of questions first. Under Estimated, it is a forecast: at least half of the
+plays ran out, though others may have got there. A dash means that in most interviews only one of
+the two was never. Each estimate comes with a range meant to
 hold 8 times in 10.</p>
 <div class="scroll">{_table(headings, rows)}</div>
 """
