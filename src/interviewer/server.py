@@ -3,7 +3,8 @@
 It is for one user on one computer. It listens on 127.0.0.1 only, which other computers cannot
 reach, and it turns away other web sites that are open in the same browser, which could.
 
-The page reads and changes the topic trees over HTTP, under /api.
+The page reads and changes the topic trees over HTTP, under /api. Claude writes a part of one again
+in the background, and the page asks how far it is.
 """
 
 import logging
@@ -11,7 +12,8 @@ import mimetypes
 import socket
 import time
 import webbrowser
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
 from typing import Annotated
@@ -28,14 +30,17 @@ from interviewer import __version__
 from interviewer.config import Settings
 from interviewer.ingest import ContentError
 from interviewer.logs import log_event
+from interviewer.model import ModelClient
+from interviewer.model_config import ModelConfig
 from interviewer.protocol import Error, Hello, ServerMessage, client_message
+from interviewer.regenerate import Regeneration, RegenerationRequest, Regenerator
 from interviewer.tree import TreeError
 from interviewer.tree_edit import (
     EditRefused,
     NoTree,
     TreeEdit,
     TreeView,
-    read_edit,
+    read_request,
     read_tree,
     save_edit,
     tree_names,
@@ -51,25 +56,35 @@ class ServerError(Exception):
     """The server cannot start. The message is written for the user."""
 
 
-def create_app(content_dir: Path) -> FastAPI:
+def create_app(
+    settings: Settings, models: ModelConfig, new_client: Callable[[], ModelClient]
+) -> FastAPI:
+    """``new_client`` gives a client for one run, as the usage caps per run count it."""
     # Windows takes these from the registry, where another program may have changed them. The
     # browser runs no script that is served as another type.
     mimetypes.add_type("text/javascript", ".js")
     mimetypes.add_type("text/css", ".css")
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    regenerator = Regenerator(settings, models, new_client)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        await regenerator.stop()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     # A web site can point its own name at 127.0.0.1, but the browser still sends that name.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[HOST, "localhost"])
     app.middleware("http")(_only_the_page_changes_things)
     app.middleware("http")(_always_check_for_a_new_version)
     for error, status in ((NoTree, 404), (EditRefused, 422), (TreeError, 409), (ContentError, 409)):
         app.add_exception_handler(error, partial(_explain, status))
-    _add_tree_api(app, content_dir)
+    _add_tree_api(app, settings.content_dir, regenerator)
     app.add_api_websocket_route("/ws", _talk)
     app.mount("/", StaticFiles(directory=STATIC, html=True))
     return app
 
 
-def _add_tree_api(app: FastAPI, content_dir: Path) -> None:
+def _add_tree_api(app: FastAPI, content_dir: Path, regenerator: Regenerator) -> None:
     # Not async: they read files, and wait for an ingest that is replacing them.
     @app.get("/api/trees")
     def names() -> list[str]:
@@ -83,9 +98,24 @@ def _add_tree_api(app: FastAPI, content_dir: Path) -> None:
     def save(name: str, edit: Annotated[TreeEdit, Depends(_edit)]) -> TreeView:
         return save_edit(content_dir, name, edit)
 
+    # Async: what they start and look at runs in the server's event loop.
+    @app.post("/api/trees/{name}/regeneration", status_code=202)
+    async def regenerate(
+        name: str, wanted: Annotated[RegenerationRequest, Depends(_regeneration)]
+    ) -> Regeneration:
+        return await regenerator.start(name, wanted)
+
+    @app.get("/api/trees/{name}/regeneration")
+    async def regeneration(name: str) -> Regeneration | None:
+        return regenerator.latest(name)
+
 
 async def _edit(request: Request) -> TreeEdit:
-    return read_edit(await request.body())
+    return read_request(TreeEdit, "a topic tree", await request.body())
+
+
+async def _regeneration(request: Request) -> RegenerationRequest:
+    return read_request(RegenerationRequest, "a topic to write again", await request.body())
 
 
 def _explain(status: int, request: Request, error: Exception) -> Response:
@@ -157,7 +187,7 @@ def _answer(data: str | bytes) -> ServerMessage:
     return Error(message=f"The app cannot do anything with {message.type} yet.")
 
 
-def serve(settings: Settings) -> None:
+def serve(settings: Settings, models: ModelConfig, new_client: Callable[[], ModelClient]) -> None:
     """Run the app until Ctrl+C, and open it in the browser."""
     port = settings.port
     url = f"http://{HOST}:{port}"
@@ -176,7 +206,7 @@ def serve(settings: Settings) -> None:
         # The port is open, so the browser waits for the server if it is the faster one.
         webbrowser.open(url)
         config = uvicorn.Config(
-            create_app(settings.content_dir),
+            create_app(settings, models, new_client),
             log_config=None,
             access_log=False,
             timeout_graceful_shutdown=STOP_SECONDS,

@@ -60,7 +60,7 @@ interviewer harness fit
 interviewer harness calibrate
 ```
 
-`serve` starts the app and opens it in your browser, at `http://127.0.0.1:8760`. For now the page only shows whether it is connected; the pages for the topic tree, the chat and the settings follow. The server can already read and change the topic trees (see below). The app runs until you press Ctrl+C in the console. Start it again and an open page connects by itself. Only this computer can reach it: it refuses other computers, and other web sites that are open in your browser. If another program uses the port, change `port` (see Settings).
+`serve` starts the app and opens it in your browser, at `http://127.0.0.1:8760`. For now the page only shows whether it is connected; the pages for the topic tree, the chat and the settings follow. The server can already read and change the topic trees, and have Claude write a part of one again (see below). The app runs until you press Ctrl+C in the console. Start it again and an open page connects by itself. Only this computer can reach it: it refuses other computers, and other web sites that are open in your browser. If another program uses the port, change `port` (see Settings).
 
 `ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
 
@@ -109,8 +109,16 @@ While `serve` runs, the app can read and change the topic trees at `/api/trees`.
 - `GET /api/trees` lists the workspaces that have a tree. A workspace that is a link to another folder is left out.
 - `GET /api/trees/<name>` gives the tree, the points of each topic (`weights`), the rules it breaks (`problems`, normally none) and its `version`.
 - `PUT /api/trees/<name>` saves a changed tree, sent whole as `{"version": ..., "tree": ...}`. Only the app's own page may do this.
+- `POST /api/trees/<name>/regeneration` has Claude write one topic again, with all that is below it. It gets `{"version": ..., "topic": "A.1"}` and goes on in the background. Only the app's own page may do this.
+- `GET /api/trees/<name>/regeneration` says how far that is: `step` is `reading`, `summarizing`, `writing`, `saving`, `done` or `failed`, with the reason as `error`. It is `null` if there was none since the app was started.
 
 A change is saved only if the tree keeps the rules of `tree check`, each claim leads to lines that exist and are not empty, and no two claims say the same, word for word; otherwise the answer names what is wrong. It is also refused when the tree was changed elsewhere after it was read, or when `ingest` has read other content since. If the number of levels changes and the level shares do not, the default shares for the new number are filled in. Each earlier tree is kept in the folder `topic_versions` in the workspace, as `0001.json` and so on: to go back to one, copy it over `topics.json`. `"needs_review"` in the tree says whether you still want to look it over before an interview. It is `true` for a new tree, and nothing uses it until interviews are built.
+
+No new claim is about lines that `topics build` left out of the interview; it lists them as `left_out` in `topics.json`. A tree that was built before the app did so has no such list. Then a new claim can only be about parts of the content that some claim in the tree is about already.
+
+When a topic is written again, its title, its id and its importance stay, and Claude writes new claims for it and chooses the topics below it anew. To have it cover something else, change its title first. The rest of the tree stays as it is, and you can go on changing it meanwhile; but if you change the topic itself, its new version is not saved. The result is checked like any other change, the tree as it was is kept in `topic_versions`, and `needs_review` is `true` again. If the tree then has another number of levels, the default shares for that number are filled in, also in place of your own.
+
+This uses the `topic_modeler` role's model: one call, up to three if the answer breaks a rule, and more for lookups, as for `topics build`. Parts of the content that the topic is about and that have no summary, such as after a change of the model, are summed up first. Each time counts as a run of its own for the usage caps. Only one topic of a tree is written at a time. Stopping the app stops it too, and nothing is saved, unless it was at the last step, `saving`. The app reads `models.toml` when it starts, so start it again after you raise a cap.
 
 `tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no topic id or claim id used twice. It also reports level shares that do not fit the tree (see below). A topic id looks like `A` or `A.1.2`, and a claim id like `A.1.2-c3`. It does not call Claude.
 

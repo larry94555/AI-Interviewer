@@ -327,15 +327,19 @@ def _read_outline(answer: Outline, chunks: list[Chunk], settings: Settings) -> P
     return Plan(topics, left_out)
 
 
-def make_tree(topics: dict[str, OutlineTopic], claims: dict[str, tuple[Claim, ...]]) -> TopicTree:
-    def topic(id_: str) -> Topic:
-        return Topic(
-            id=id_,
-            title=topics[id_].title,
-            claims=claims.get(id_, ()),
-            subtopics=tuple(topic(other) for other in topics if other.rpartition(".")[0] == id_),
-        )
-
-    return TopicTree(
-        topics=tuple(MainTopic(**dict(topic(id_))) for id_ in topics if "." not in id_)
+def make_topic(
+    id_: str, topics: dict[str, OutlineTopic], claims: dict[str, tuple[Claim, ...]]
+) -> Topic:
+    """The topic with all that is below it."""
+    below = (other for other in topics if other.rpartition(".")[0] == id_)
+    return Topic(
+        id=id_,
+        title=topics[id_].title,
+        claims=claims.get(id_, ()),
+        subtopics=tuple(make_topic(other, topics, claims) for other in below),
     )
+
+
+def make_tree(topics: dict[str, OutlineTopic], claims: dict[str, tuple[Claim, ...]]) -> TopicTree:
+    mains = (make_topic(id_, topics, claims) for id_ in topics if "." not in id_)
+    return TopicTree(topics=tuple(MainTopic(**dict(topic)) for topic in mains))

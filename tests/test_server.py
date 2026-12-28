@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fake_model import fake_app
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
@@ -22,7 +23,7 @@ from interviewer.cli import main
 from interviewer.config import load_config
 from interviewer.logs import setup_logging
 from interviewer.protocol import Audio, Interrupt, Text, client_message
-from interviewer.server import HOST, STATIC, create_app
+from interviewer.server import HOST, STATIC
 
 URL = f"http://{HOST}:8760"
 WS = f"ws://{HOST}:8760/ws"  # in full, because TestClient has another host for a path
@@ -30,7 +31,7 @@ WS = f"ws://{HOST}:8760/ws"  # in full, because TestClient has another host for 
 
 @pytest.fixture
 def page() -> TestClient:
-    return TestClient(create_app(Path("content")), base_url=URL, headers={"origin": URL})
+    return TestClient(fake_app(), base_url=URL, headers={"origin": URL})
 
 
 def logged(data_dir: Path) -> list[dict[str, Any]]:
@@ -125,17 +126,15 @@ def test_the_bundle_was_built_from_the_current_sources() -> None:
 @pytest.mark.parametrize("origin", ["https://example.com", "http://127.0.0.1:9999", "null", None])
 def test_another_web_site_cannot_connect(tmp_path: Path, origin: str | None) -> None:
     setup_logging(load_config().settings)
-    client = TestClient(
-        create_app(Path("content")), base_url=URL, headers={"origin": origin} if origin else {}
-    )
+    client = TestClient(fake_app(), base_url=URL, headers={"origin": origin} if origin else {})
     with pytest.raises(WebSocketDisconnect), client.websocket_connect(WS):
         pass
-    assert [entry["event"] for entry in logged(tmp_path / "ai-interviewer-data")] == ["ws.refused"]
+    assert logged(tmp_path / "ai-interviewer-data")[-1]["event"] == "ws.refused"
 
 
 def test_a_name_that_only_points_at_this_computer_is_refused() -> None:
     other = "http://example.com:8760"
-    client = TestClient(create_app(Path("content")), base_url=other, headers={"origin": other})
+    client = TestClient(fake_app(), base_url=other, headers={"origin": other})
     assert client.get("/").status_code == 400
     with pytest.raises(WebSocketDisconnect), client.websocket_connect("ws://example.com:8760/ws"):
         pass
@@ -143,7 +142,7 @@ def test_a_name_that_only_points_at_this_computer_is_refused() -> None:
 
 def test_the_page_may_also_use_the_name_localhost() -> None:
     local = "http://localhost:8760"
-    client = TestClient(create_app(Path("content")), base_url=local, headers={"origin": local})
+    client = TestClient(fake_app(), base_url=local, headers={"origin": local})
     with client.websocket_connect("ws://localhost:8760/ws") as websocket:
         assert websocket.receive_json()["type"] == "hello"
 

@@ -126,6 +126,8 @@ class TopicTree(_Model):
     level_shares: tuple[Annotated[float, Field(gt=0, le=100)], ...] | None = None
     # Of the content that the claims' sources are about. None: not known.
     content_hash: str | None = None
+    # The lines that the plan left out of the interview. None: not known, in an older tree.
+    left_out: tuple[LineSource, ...] | None = None
     # Whether the user wants to look the tree over before an interview.
     needs_review: bool = True
 
