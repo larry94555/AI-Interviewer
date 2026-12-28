@@ -49,14 +49,14 @@ class CappedModelClient:
         system_prompt: str,
         schema: dict[str, Any] | None = None,
         read_folder: Path | None = None,
-        before_call: Callable[[], Awaitable[object]] | None = None,
+        before_call: Callable[[bool], Awaitable[object]] | None = None,
     ) -> AsyncIterator["_CappedSession"]:
         model = self._config.model_for(role)
 
-        async def count_further_call() -> None:
-            await capped.count()
+        async def count_further_call(started: bool) -> None:
+            await capped.count(started)
             if before_call:
-                await before_call()
+                await before_call(started)
 
         opening = self._client.open_session(
             role, system_prompt, schema, read_folder, count_further_call
@@ -68,16 +68,24 @@ class CappedModelClient:
             finally:
                 capped.closed = True
 
-    def count_call(self, model: str) -> None:
+    def count_call(self, model: str, started: bool = False) -> None:
         """Count a call that is about to start, or raise ``CapReached`` and count nothing.
+
+        One that has already started is counted in any case, also if that goes over the cap.
 
         Raises ``CountsBusy`` at once, without waiting, so that the event loop is never held up.
         """
         # Checked and counted in one transaction, so two runs at once can't both take the last call.
         today = date.today()
+        over: CapReached | None = None
         with _calls_on(today, self._calls_file, wait_s=0) as (db, day):
             for cap in self._config.caps:
-                self._check(cap, model, self._run if cap.period == "run" else day)
+                try:
+                    self._check(cap, model, self._run if cap.period == "run" else day)
+                except CapReached as error:
+                    if not started:
+                        raise
+                    over = over or error
             db.execute(
                 "INSERT INTO calls VALUES (?, ?, 1) "
                 "ON CONFLICT (day, model) DO UPDATE SET count = count + 1",
@@ -91,6 +99,8 @@ class CappedModelClient:
             run=self._run.total(),
             day=day.total() + 1,
         )
+        if over:
+            raise over
 
     def _check(self, cap: Cap, model: str, calls: Counter[str]) -> None:
         if cap.model not in (ALL_MODELS, model):
@@ -136,14 +146,14 @@ class _CappedSession:
         async for item in self._session.send(prompt):
             yield item
 
-    async def count(self) -> bool:
+    async def count(self, started: bool = False) -> bool:
         """Count the call, waiting for the file if needed. False if interrupted before that."""
         give_up = time.monotonic() + LOCK_WAIT_S
         while not self._interrupted:
             if self.closed:  # also when it closed during the wait: nothing may be counted then
                 raise RuntimeError("the session is closed")
             try:
-                self._client.count_call(self._model)
+                self._client.count_call(self._model, started)
                 return True
             except CountsBusy:
                 if time.monotonic() >= give_up:

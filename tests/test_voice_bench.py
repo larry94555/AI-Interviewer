@@ -76,7 +76,7 @@ class StallingClient:
         system_prompt: str,
         schema: dict[str, Any] | None = None,
         read_folder: Path | None = None,
-        before_call: Callable[[], Awaitable[object]] | None = None,
+        before_call: Callable[[bool], Awaitable[object]] | None = None,
     ) -> AsyncIterator["StallingClient"]:
         try:
             yield self

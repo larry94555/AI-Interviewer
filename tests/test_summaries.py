@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from fake_model import FakeModelClient, ScriptedAnswer
 
-from interviewer import cli, locks
+from interviewer import cli, locks, summaries
 from interviewer.cli import main
 from interviewer.config import load_config
 from interviewer.ingest import ingest
@@ -105,8 +105,8 @@ def run(
 
 def saved(workspace: Path) -> list[dict[str, Any]]:
     files = (workspace / "summaries").iterdir()
-    summaries = [json.loads(file.read_text("utf-8")) for file in files]
-    return sorted(summaries, key=lambda summary: str(summary["spans"]))
+    found = [json.loads(file.read_text("utf-8")) for file in files]
+    return sorted(found, key=lambda summary: str(summary["spans"]))
 
 
 def test_saves_a_summary_of_each_part(
@@ -200,6 +200,37 @@ def test_a_summary_that_used_other_files_is_made_again_when_any_changes(
     assert len(run(monkeypatch, workspace, *both)[1].prompts) == 2
 
 
+def test_a_new_code_map_counts_as_a_change(
+    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both = (answer("a/one.md", (1, 1)), answer("b/two.md", (1, 1)))
+    run(monkeypatch, workspace, *both, lookups=1)
+    code_map = workspace / "source" / "code_map.md"
+    for text in ("# Made by one version", "# Made by another"):
+        code_map.write_text(text, "utf-8")
+        assert len(run(monkeypatch, workspace, *both, lookups=1)[1].prompts) == 2
+        assert run(monkeypatch, workspace)[1].prompts == []
+
+
+@pytest.mark.parametrize(
+    ("caps", "expected"),
+    [
+        ("", 3),
+        ("[caps.run]\nall = 100", 3),
+        ("[caps.run]\nall = 44", 2),
+        ("[caps.day]\nclaude-haiku-5-5 = 29", 1),
+        ("[caps.run]\nall = 2", 1),
+        ("[caps.run]\nclaude-opus-5-6 = 0", 3),  # another model
+    ],
+)
+def test_a_small_cap_lets_fewer_parts_run_side_by_side(
+    tmp_path: Path, caps: str, expected: int
+) -> None:
+    (tmp_path / "models.toml").write_text(caps, "utf-8")
+    models = load_model_config(tmp_path)
+    assert summaries._side_by_side(models, "claude-haiku-5-5") == expected
+
+
 def test_an_ingest_during_the_run_does_not_reach_the_lookups(
     workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -239,6 +270,7 @@ def test_at_a_cap_the_calls_that_were_made_are_saved(
     workspace: Path, monkeypatch: pytest.MonkeyPatch, cap: int
 ) -> None:
     """More workers than calls allowed, and answers that take longer than reaching the cap."""
+    monkeypatch.setattr(summaries, "_side_by_side", lambda *_: 3)  # as when the day is almost used
     docs = Path(json.loads((workspace / "source" / "manifest.json").read_text("utf-8"))["source"])
     (docs / "c").mkdir()
     (docs / "c" / "three.md").write_text("word\n" * 2500, "utf-8")

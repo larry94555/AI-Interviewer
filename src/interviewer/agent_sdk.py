@@ -62,7 +62,7 @@ class AgentSdkClient:
         system_prompt: str,
         schema: dict[str, Any] | None = None,
         read_folder: Path | None = None,
-        before_call: Callable[[], Awaitable[object]] | None = None,
+        before_call: Callable[[bool], Awaitable[object]] | None = None,
     ) -> AsyncIterator["_AgentSdkSession"]:
         model = self._config.model_for(role)
         _check_address()

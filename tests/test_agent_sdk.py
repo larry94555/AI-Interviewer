@@ -106,7 +106,7 @@ def ask(
     *prompts: str,
     schema: dict[str, Any] | None = None,
     read_folder: Path | None = None,
-    before_call: Callable[[], Awaitable[object]] | None = None,
+    before_call: Callable[[bool], Awaitable[object]] | None = None,
 ) -> list[Any]:
     """Everything that each prompt's stream gave, in one session."""
     setup_logging(Settings(tmp_path / "ai-interviewer-data", "ERROR", "INFO"))
@@ -197,7 +197,8 @@ def test_calls_after_the_first_are_announced_and_can_be_refused(
     started = sdk.StreamEvent("u", "s", {"type": "message_start"})
     left = [None, None]
 
-    async def before_call() -> None:
+    async def before_call(started: bool) -> None:
+        assert started  # no tool was announced here
         if not left:
             raise CapReached("no calls left")
         left.pop()

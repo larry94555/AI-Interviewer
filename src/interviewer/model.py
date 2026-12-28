@@ -52,7 +52,7 @@ class ModelClient(Protocol):
         system_prompt: str,
         schema: dict[str, Any] | None = None,
         read_folder: Path | None = None,
-        before_call: Callable[[], Awaitable[object]] | None = None,
+        before_call: Callable[[bool], Awaitable[object]] | None = None,
     ) -> AbstractAsyncContextManager[ModelSession]:
         """Start a conversation for a role such as ``interviewer``; leaving the block closes it.
 
@@ -63,7 +63,8 @@ class ModelClient(Protocol):
         nowhere else. Without one it has no tools at all. It can never write or run anything.
 
         After a lookup the model is called again, so one answer can take several calls.
-        ``before_call`` is awaited before each one after the first. An error it raises ends the
-        answer, and ``send`` raises it.
+        ``before_call`` is awaited for each one after the first, before it starts, with False. If
+        that was not possible, it is awaited with True as soon as the call has started. An error it
+        raises ends the answer, and ``send`` raises it.
         """
         ...

@@ -20,13 +20,14 @@ from interviewer.ingest import ContentError, copy_content
 from interviewer.jobs import together
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelError, Reply
-from interviewer.model_config import ModelConfig
+from interviewer.model_config import ALL_MODELS, ModelConfig
+from interviewer.read_guard import MAX_CALLS
 from interviewer.usage import CapReached
 
 ROLE = "chunk_summarizer"
 CHUNK_CHARS = 40_000  # with headers and line numbers; about 10,000 tokens, as in Gate 2
 MOST_LINES = 999_999_999  # in a file: only its number of digits matters
-SIDE_BY_SIDE = 3  # sessions open at once; each is a Claude Code process of its own
+SIDE_BY_SIDE = 3  # the most sessions open at once; each is a Claude Code process of its own
 
 SYSTEM_PROMPT = """\
 You prepare an interview that tests how well a person understands some content, such as a code \
@@ -77,7 +78,7 @@ class ChunkSummary(Summary):
     """A saved summary, with the part of the content that it is about."""
 
     spans: list[Span]
-    # If Claude also looked at other files: the hash of the whole content. Whatever changes in it,
+    # If Claude also looked at other files: the hash of all it could read. Whatever changes in it,
     # also a new file, could have been found by a search, so the summary is then made again.
     content: str | None
 
@@ -190,9 +191,8 @@ async def summarize(
 async def _summarize(
     client: ModelClient, models: ModelConfig, workspace: Path, copy: Path
 ) -> list[ChunkSummary]:
-    content = copy_content(workspace, copy)
-    content_hash = hashlib.sha256(json.dumps(content).encode()).hexdigest()
-    chunks = split(content)
+    chunks = split(copy_content(workspace, copy))
+    content_hash = _hash(copy)
     folder = workspace / "summaries"
     model = models.model_for(ROLE)
     files = [folder / f"{_key(chunk, model)}.json" for chunk in chunks]
@@ -223,7 +223,7 @@ async def _summarize(
 
     try:
         folder.mkdir(exist_ok=True)
-        await together([worker() for _ in range(SIDE_BY_SIDE)])
+        await together([worker() for _ in range(_side_by_side(models, model))])
         if failed:
             raise failed[0]
     except OSError as error:
@@ -285,6 +285,22 @@ async def _ask(
             seconds=round(time.perf_counter() - start, 3),
             finished=finished,
         )
+
+
+def _side_by_side(models: ModelConfig, model: str) -> int:
+    """So few that each has all the calls a part can need. Else none might finish at a small cap."""
+    limits = [cap.limit for cap in models.caps if cap.model in (ALL_MODELS, model)]
+    return max(1, min([SIDE_BY_SIDE, *(limit // MAX_CALLS for limit in limits)]))
+
+
+def _hash(folder: Path) -> str:
+    """Of every file in it, with its path."""
+    files = sorted(path for path in folder.rglob("*") if path.is_file())
+    parts = [
+        (path.relative_to(folder).as_posix(), hashlib.sha256(path.read_bytes()).hexdigest())
+        for path in files
+    ]
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
 def _marked(content: str) -> str:

@@ -32,7 +32,9 @@ class ReadGuard:
     It also keeps count of the calls to the model that the lookups of an answer lead to.
     """
 
-    def __init__(self, folder: Path, before_call: Callable[[], Awaitable[object]] | None) -> None:
+    def __init__(
+        self, folder: Path, before_call: Callable[[bool], Awaitable[object]] | None
+    ) -> None:
         self.folder = folder.resolve()
         self._before_call = before_call
         self._counting = asyncio.Lock()
@@ -47,14 +49,14 @@ class ReadGuard:
     async def call_started(self) -> None:
         """Also counts a call that no use of a tool announced, such as after an unknown tool."""
         self._calls += 1
-        await self._announce(self._calls)
+        await self._announce(self._calls, started=True)
 
-    async def _announce(self, calls: int) -> None:
+    async def _announce(self, calls: int, started: bool) -> None:
         async with self._counting:  # tools can be used side by side; one call follows them all
             while self._announced < calls and self.error is None:
                 try:
                     if self._before_call:
-                        await self._before_call()
+                        await self._before_call(started)
                 except Exception as error:
                     self.error = error
                 self._announced += 1
@@ -65,7 +67,7 @@ class ReadGuard:
         assert call["hook_event_name"] == "PreToolUse"
         tool = call["tool_name"]
         if tool != ANSWER_TOOL:
-            await self._announce(self._calls + 1)
+            await self._announce(self._calls + 1, started=False)
         if self.error:
             return {"continue_": False, "stopReason": "No further call may be made."}
         if tool == ANSWER_TOOL:

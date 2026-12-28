@@ -240,3 +240,14 @@ def test_no_call_is_made_when_another_run_never_lets_go(
         with pytest.raises(ConfigError, match="database is locked"):
             asyncio.run(ask(client, "interviewer"))
     assert fake.prompts == []
+
+
+def test_a_call_that_has_started_is_counted_above_the_cap_too(tmp_path: Path) -> None:
+    client, _ = capped(tmp_path, "[caps.run]\nall = 1\n")
+    client.count_call(HAIKU)
+    with pytest.raises(CapReached):
+        client.count_call(HAIKU)
+    assert calls_today(tmp_path / "calls.db").total() == 1
+    with pytest.raises(CapReached):
+        client.count_call(HAIKU, started=True)
+    assert calls_today(tmp_path / "calls.db").total() == 2

@@ -90,10 +90,13 @@ def test_answers_in_the_form_claude_code_expects(folder: Path) -> None:
 
 def test_every_further_call_is_announced_once(folder: Path) -> None:
     announced: list[int] = []
+    late: list[int] = []
 
-    async def before_call() -> None:
+    async def before_call(started: bool) -> None:
         await asyncio.sleep(0)
         announced.append(len(announced) + 2)
+        if started:
+            late.append(announced[-1])
         if len(announced) == 4:
             raise RuntimeError("enough")
 
@@ -111,7 +114,7 @@ def test_every_further_call_is_announced_once(folder: Path) -> None:
         await guard.call_started()
         assert (announced, guard.lookups) == ([2], 2)
         await guard.call_started()  # after a tool that Claude Code refused without asking
-        assert announced == [2, 3]
+        assert (announced, late) == ([2, 3], [3])
         await use("Grep")
         await guard.call_started()
         assert (await use("Grep"))["continue_"] is False  # the fourth further call is refused

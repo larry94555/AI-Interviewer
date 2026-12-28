@@ -80,7 +80,7 @@ From GATE-3 and decision row R1 in [roadmap.md](roadmap.md):
 
 The person's answers are put together from the claims, so no calls are made to play the person.
 
-**Not included**, because they were not built yet: lookups in other files during the summaries (R30a: up to 15 calls for a part instead of 1), retries, speculative questions (ASK-7) and the voice path. GATE-2 is measured again with the real parts before release.
+**Not included**, because they were not built yet: lookups in other files during the summaries (R30a: up to 15 calls for a part instead of 1; at a cap, up to 3 more calls can start if Claude asks for a tool that does not exist), retries, speculative questions (ASK-7) and the voice path. GATE-2 is measured again with the real parts before release.
 
 ### When it passes
 

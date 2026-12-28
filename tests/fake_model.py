@@ -34,7 +34,7 @@ class FakeModelClient:
         system_prompt: str,
         schema: dict[str, Any] | None = None,
         read_folder: Path | None = None,
-        before_call: Callable[[], Awaitable[object]] | None = None,
+        before_call: Callable[[bool], Awaitable[object]] | None = None,
     ) -> AsyncIterator["FakeModelSession"]:
         self.read_folders.append(read_folder)
         session = FakeModelSession(self, role, structured=schema is not None)
@@ -61,7 +61,7 @@ class FakeModelSession:
         self._interrupted = False
         self.closed = False
         self.lookups = 0
-        self.before_call: Callable[[], Awaitable[object]] | None = None
+        self.before_call: Callable[[bool], Awaitable[object]] | None = None
 
     async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
         assert not self.closed, "the session is closed"
@@ -74,7 +74,7 @@ class FakeModelSession:
         for _ in range(self.lookups):
             await self._wait()
             if self.before_call:
-                await self.before_call()
+                await self.before_call(False)
         text = ""
         for piece in answer if isinstance(answer, list) else []:
             await self._wait()
