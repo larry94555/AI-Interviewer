@@ -217,17 +217,35 @@ def test_a_tree_that_appears_during_the_build_is_not_replaced(
     assert (run(client), client.prompts) == (0, [])
 
 
-def test_a_damaged_workspace_is_an_error(
-    workspace: Path, run: Run, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("damaged", ["files/a/one.md", "manifest.json"])
+@pytest.mark.parametrize("text", ["{", None])
+def test_a_tree_of_files_that_were_changed_is_not_trusted(
+    workspace: Path, run: Run, capsys: pytest.CaptureFixture[str], damaged: str, text: str | None
 ) -> None:
     run(Modeler())
-    manifest = workspace / "source" / "manifest.json"
-    manifest.write_text("{", "utf-8")
-    assert run(Modeler()) == 1
-    assert "cannot read" in capsys.readouterr().err
-    manifest.unlink()
-    assert run(Modeler()) == 1
-    assert "is not a complete workspace" in capsys.readouterr().err
+    before = (workspace / "topics.json").read_bytes()
+    damage(workspace / "source" / damaged, text)
+    client = Modeler()
+    assert (run(client), client.prompts) == (1, [])
+    assert "or a file in it was changed" in capsys.readouterr().err
+    assert (workspace / "topics.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("text", ["{", None])
+def test_nothing_is_saved_when_a_file_is_changed_during_the_build(
+    workspace: Path, run: Run, capsys: pytest.CaptureFixture[str], text: str | None
+) -> None:
+    file = workspace / "source" / "files" / "a" / "one.md"
+    assert run(Modeler(lambda _: damage(file, text))) == 1
+    assert "or a file in it was changed" in capsys.readouterr().err
+    assert not (workspace / "topics.json").exists()
+
+
+def damage(file: Path, text: str | None) -> None:
+    if text is None:
+        file.unlink()
+    else:
+        file.write_text(text, "utf-8")
 
 
 def first_claim(**fields: Any) -> Change:

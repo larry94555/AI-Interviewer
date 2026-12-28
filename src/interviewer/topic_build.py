@@ -3,7 +3,6 @@
 Claude writes the claims of each main topic, with all that is below it, in a session of its own.
 """
 
-import hashlib
 import json
 import logging
 import tempfile
@@ -140,9 +139,7 @@ async def _build(
         problems = shape_problems(tree)
         if problems:  # every answer was checked, so this is a mistake in the app
             raise TreeError(f"the topic tree that was built has shape problems: {problems}")
-        made_from = content_hash(
-            (name, hashlib.sha256(text.encode()).hexdigest()) for name, text in content
-        )
+        made_from = content_hash((name, text.encode()) for name, text in content)
         tree = tree.model_copy(update={"content_hash": made_from})
         _publish(tree, workspace, file)
         finished = True

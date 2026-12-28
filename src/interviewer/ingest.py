@@ -18,7 +18,7 @@ import tempfile
 import time
 import zlib
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -347,66 +347,69 @@ def _manifest(root: Path, files: list[IngestedFile]) -> str:
 def copy_content(workspace: Path, folder: Path) -> list[tuple[str, str]]:
     """The path and the text of each file in a workspace, in the order they were read.
 
-    All of one version: an ingest cannot replace them meanwhile, and a changed file is refused.
-    The folder gets a copy of them in "files", and of the code map. It holds no links, and stays as
-    it is when an ingest replaces the source later.
+    All of one version, see ``_locked_files``. The folder gets a copy of them in "files", and of
+    the code map. It holds no links, and stays as it is when an ingest replaces the source later.
     """
-    workspace = workspace.resolve()
-    source = workspace / "source"
-    files = source / "files"
-    try:
-        if not files.is_dir():  # so that no lock file is made beside just any folder
-            raise ValueError("no files")
-        with one_at_a_time(workspace.parent / PUBLISHING_LOCK):
-            manifest = json.loads((source / "manifest.json").read_text("utf-8"))
-            if manifest["version"] != MANIFEST_VERSION:
-                raise ValueError("another version")
-            content = []
-            for file in manifest["files"]:
-                path = (files / file["path"]).resolve()
-                if not path.is_relative_to(files):
-                    raise ValueError("a path that leads out of the workspace")
-                data = path.read_bytes()
-                if hashlib.sha256(data).hexdigest() != file["sha256"]:
-                    raise ValueError("a file that was changed")
-                content.append((file["path"], data.decode("utf-8")))
-                copy = folder / path.relative_to(source)
+    symbols = workspace.resolve() / "source" / "code_map.md"  # there is none without code
+    with _locked_files(workspace) as files:
+        try:
+            for name, data in files:
+                copy = folder / "files" / name
                 copy.parent.mkdir(parents=True, exist_ok=True)
                 copy.write_bytes(data)
-            symbols = source / "code_map.md"  # there is none without code
             if symbols.is_file() and symbols.resolve() == symbols:
                 (folder / symbols.name).write_bytes(symbols.read_bytes())
-            return content
-    except LockError as error:
-        raise ContentError(str(error)) from error
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        log_event(logging.ERROR, "content.load.failed", error=type(error).__name__)
-        raise ContentError(
-            f"{workspace} is not a complete workspace, or a file in it was changed. Run "
-            "`interviewer ingest` on the content, and give the folder that it prints last"
-        ) from error
+        except OSError as error:
+            raise ContentError(f"cannot copy the content: {error.strerror}") from error
+    return [(name, data.decode("utf-8")) for name, data in files]
 
 
-def content_hash(files: Iterable[tuple[str, str]]) -> str:
-    """Of the path and the SHA-256 of each file: the same for the same content."""
-    return hashlib.sha256(json.dumps(sorted(files)).encode()).hexdigest()
+def content_hash(files: Iterable[tuple[str, bytes]]) -> str:
+    """Of the path and the bytes of each file: the same for the same content."""
+    hashes = sorted((name, hashlib.sha256(data).hexdigest()) for name, data in files)
+    return hashlib.sha256(json.dumps(hashes).encode()).hexdigest()
 
 
 @contextmanager
 def locked_content(workspace: Path) -> Iterator[str]:
     """The hash of the content that a workspace has now. No ingest can replace it in here."""
+    with _locked_files(workspace) as files:
+        yield content_hash(files)
+
+
+@contextmanager
+def _locked_files(workspace: Path) -> Iterator[list[tuple[str, bytes]]]:
+    """The path and the bytes of each file in a workspace, in the order they were read.
+
+    All of one version: an ingest cannot replace them in here, and a changed file is refused.
+    """
     workspace = workspace.resolve()
-    manifest = workspace / "source" / "manifest.json"
+    source = workspace / "source"
+    files = source / "files"
     try:
-        if not manifest.is_file():  # so that no lock file is made beside just any folder
-            raise ContentError(f"{workspace} is not a complete workspace")
-        with one_at_a_time(workspace.parent / PUBLISHING_LOCK):
+        # Else a lock file would be made beside just any folder.
+        with one_at_a_time(workspace.parent / PUBLISHING_LOCK) if files.is_dir() else nullcontext():
             try:
-                files = json.loads(manifest.read_text("utf-8"))["files"]
-                now = content_hash((file["path"], file["sha256"]) for file in files)
+                content = []
+                manifest = json.loads((source / "manifest.json").read_text("utf-8"))
+                if manifest["version"] != MANIFEST_VERSION:
+                    raise ValueError("another version")
+                for file in manifest["files"]:
+                    path = (files / file["path"]).resolve()
+                    if Path(file["path"]).is_absolute() or not path.is_relative_to(files):
+                        raise ValueError("a path that leads out of the workspace")
+                    data = path.read_bytes()
+                    if hashlib.sha256(data).hexdigest() != file["sha256"]:
+                        raise ValueError("a file that was changed")
+                    data.decode("utf-8")
+                    content.append((file["path"], data))
             except (OSError, ValueError, KeyError, TypeError) as error:
-                raise ContentError(f"cannot read {manifest}. Run `interviewer ingest`") from error
-            yield now
+                log_event(logging.ERROR, "content.load.failed", error=type(error).__name__)
+                raise ContentError(
+                    f"{workspace} is not a complete workspace, or a file in it was changed. Run "
+                    "`interviewer ingest` on the content, and give the folder that it prints last"
+                ) from error
+            yield content
     except LockError as error:
         raise ContentError(str(error)) from error
 
