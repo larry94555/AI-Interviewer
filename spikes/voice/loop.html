@@ -18,18 +18,26 @@
   const state = document.getElementById("state");
   const chat = document.getElementById("chat");
   const RATE = 24000;  // Kokoro's
-  // Collects the microphone's sound into frames of 512 samples, 32 ms.
+  // Collects the microphone's sound into frames of 512 samples, 32 ms, each with the time at
+  // which it ended on the clock of the microphone's audio context.
   const WORKLET = `registerProcessor("frames", class extends AudioWorkletProcessor {
     frame = new Int16Array(512);
     size = 0;
     process([[samples]]) {
-      for (const sample of samples ?? []) {
+      (samples ?? []).forEach((sample, index) => {
         this.frame[this.size++] = Math.max(-1, Math.min(1, sample)) * 32767;
-        if (this.size === 512) { this.port.postMessage(this.frame.slice()); this.size = 0; }
-      }
+        if (this.size === 512) {
+          const time = (currentFrame + index + 1) / sampleRate;
+          this.port.postMessage({ sound: this.frame.slice(), time });
+          this.size = 0;
+        }
+      });
       return true;
     }
   });`;
+
+  // Seconds on the page's clock for a time of an audio context.
+  const onPageClock = (context, time) => performance.now() / 1000 + time - context.currentTime;
 
   function show(kind, text) {
     const line = chat.appendChild(document.createElement("p"));
@@ -59,7 +67,12 @@
     };
     socket.onopen = () => {
       frames.port.onmessage = ({ data }) => {
-        if (socket.readyState === WebSocket.OPEN) socket.send(data.buffer);
+        if (socket.readyState !== WebSocket.OPEN) return;
+        // On the page's own clock, which the playback uses too: 8 bytes, then the sound.
+        const message = new Uint8Array(8 + data.sound.byteLength);
+        new DataView(message.buffer).setFloat64(0, onPageClock(microphone, data.time), true);
+        message.set(new Uint8Array(data.sound.buffer), 8);
+        socket.send(message);
       };
       microphone.createMediaStreamSource(stream).connect(frames);
       button.textContent = "Stop";
@@ -79,8 +92,8 @@
         playing += 1;
         source.start(from);
         state.textContent = "Speaking";
-        const starts_in = from - speaker.currentTime + (speaker.outputLatency || 0);
-        socket.send(JSON.stringify({ starts_in }));
+        const starts_at = onPageClock(speaker, from) + (speaker.outputLatency || 0);
+        socket.send(JSON.stringify({ starts_at }));
         return;
       }
       const message = JSON.parse(data);

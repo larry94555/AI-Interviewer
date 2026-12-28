@@ -3,6 +3,7 @@
 import asyncio
 import json
 import socket
+import struct
 import urllib.request
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -18,6 +19,7 @@ from loop import Conversation, Listener, Turn
 from interviewer.model import ModelError, Reply
 
 LOUD, QUIET = b"\1" * (2 * loop.FRAME), bytes(2 * loop.FRAME)
+RECORDED, PLAYED = 100.0, 107.0  # on the page's clock
 
 
 def frames(seconds: float) -> int:
@@ -54,6 +56,20 @@ def test_speech_that_gets_softer_goes_on_and_soft_sounds_do_not_start_it() -> No
     assert listener.any_speech and listener.silence == 0
 
 
+def test_the_sign_before_the_question_comes_by_itself() -> None:
+    async def collect(*pieces: str) -> list[str]:
+        async def stream() -> AsyncIterator[str | Reply]:
+            for piece in pieces:
+                yield piece
+
+        return [sentence async for sentence in loop.sentences(stream())]
+
+    whole = ["I see.", "|", "Tell me why."]
+    assert asyncio.run(collect("I see. | Tell me why.")) == whole
+    assert asyncio.run(collect("I see", ".", " ", "|", " Tell", " me why.")) == whole
+    assert asyncio.run(collect("I see |Tell me why.")) == ["I see", "|", "Tell me why."]
+
+
 def test_sentences_come_as_soon_as_they_are_complete() -> None:
     async def stream() -> AsyncIterator[str | Reply]:
         for piece in ("I ", "see. Wh", "y 1.5 seconds? ", "Tell me"):
@@ -78,6 +94,11 @@ def test_sentences_come_as_soon_as_they_are_complete() -> None:
     ]
 
 
+def recorded(sound: bytes) -> bytes:
+    """A frame as the page sends it. All of them arrive at once, long after ``RECORDED``."""
+    return struct.pack("<d", RECORDED) + sound
+
+
 class FakePage:
     """Plays each sentence at once and speaks the scripted turns when it is listening."""
 
@@ -90,16 +111,16 @@ class FakePage:
     async def send(self, message: str | bytes) -> None:
         if isinstance(message, bytes):
             self.sounds.append(message)
-            self._out.put_nowait(json.dumps({"starts_in": 0.01}))
+            self._out.put_nowait(json.dumps({"starts_at": PLAYED + len(self.sounds)}))
             return
         self.shown.append(json.loads(message))
         state = self.shown[-1].get("state")
         if state == "end":
-            self._out.put_nowait(LOUD)  # spoke too early: not heard
+            self._out.put_nowait(recorded(LOUD))  # spoke too early: not heard
             self._out.put_nowait(json.dumps({"played": True}))
         elif state == "listening":
             for frame in next(self._turns, [None]):
-                self._out.put_nowait(frame)
+                self._out.put_nowait(frame and recorded(frame))
 
     async def __aiter__(self) -> AsyncIterator[bytes | str]:
         while (message := await self._out.get()) is not None:
@@ -134,20 +155,24 @@ def test_a_conversation() -> None:
     noise = [LOUD, *PAUSE]
     answer = [*[LOUD] * 30, *SHORT_PAUSE, *[LOUD] * 40, *PAUSE]
     page = FakePage([noise, answer])
-    client = FakeModelClient({"interviewer": [["I see. ", "And why? "]]})
+    client = FakeModelClient({"interviewer": [["I see. ", "| Tell me ", "why."]]})
     words = {1: "", 30: "It is a cache.", 40: "It saves time."}
     turns = talk(page, client, lambda sound: words[sound.count(LOUD)])
     assert client.prompts == [("interviewer", "It is a cache. It saves time.")]
-    assert page.sounds == [loop.GREETING.encode(), b"I see.", b"And why?"]
+    assert page.sounds == [loop.GREETING.encode(), b"I see.", b"Tell me why."]
     assert [message for message in page.shown if "state" not in message] == [
         {"interviewer": loop.GREETING},
         {"you": "It is a cache. It saves time."},
         {"interviewer": "I see."},
-        {"interviewer": "And why?"},
+        {"interviewer": "Tell me why."},
     ]
     (turn,) = turns  # the greeting is not measured
-    assert turn.texts == ["I see.", "And why?"]
-    assert all(seconds >= 0 for seconds in turn.stages)
+    assert turn.texts == ["I see.", "Tell me why."]
+    # The time the sound was on its way counts, though the frames were processed in no time.
+    first_sound = PLAYED + 2 - RECORDED  # the greeting was the first sentence that was played
+    assert turn.stages[-1] == sum(turn.stages[:-1]) == first_sound
+    assert turn.stages[-2] > first_sound - 1  # nearly all of it is transport
+    assert turn.question == first_sound + 1
 
 
 def test_an_empty_answer_is_shown_as_an_error() -> None:
@@ -157,11 +182,12 @@ def test_an_empty_answer_is_shown_as_an_error() -> None:
     assert page.shown[-1] == {"error": "Claude gave an empty answer"}
 
 
-def turn(claude: float, question: str = "Why?") -> Turn:
+def turn(claude: float, marks: tuple[int, ...] = (1,), question: str = "Why?") -> Turn:
     """First sound 1 + claude seconds after the speech; the second sentence comes 0.5 s late."""
-    begin = 10.0
+    begin, page = 10.0, 500.0
     return Turn(
         spoke=begin,
+        captured=page,
         ended=begin + 0.7,
         heard=begin + 0.75,
         written=begin + 0.75 + claude,
@@ -169,7 +195,8 @@ def turn(claude: float, question: str = "Why?") -> Turn:
         texts=["I see.", question],
         work=[0.2, 1.0],
         lengths=[1.0, 2.0],
-        starts=[begin + 1 + claude, begin + 2.5 + claude],
+        starts=[page + 1 + claude, page + 2.5 + claude],
+        marks=list(marks),
     )
 
 
@@ -179,13 +206,24 @@ def test_the_report_has_the_stages_and_the_targets() -> None:
     assert "| Median | 0.70 | 0.05 | 0.40 | 0.20 | 0.05 | 1.40 | 2.90 | 0.40 | 0.50 |" in text
     assert "T-11, first sound: median 1.40 s, target 1.5 s: met" in text
     assert "T-12, question: median 2.90 s and p90 3.38 s, targets 2.0 s and 3.0 s: missed" in text
-    assert "Options: --threads 4" in text
+    assert "Options: --threads 4. Full speed: yes" in text
+    assert "left out" not in text
 
 
-def test_without_a_question_mark_the_first_sentence_counts() -> None:
-    text = loop.report([turn(0.4, "Tell me.")], "")
-    assert "T-12, question: median 1.40 s and p90 1.40 s" in text
-    assert "3.0 s: met" in text
+@pytest.mark.parametrize("marks", [(), (0, 1), (2,)])
+def test_a_question_that_is_not_marked_once_is_not_measured(marks: tuple[int, ...]) -> None:
+    """Also with a question mark in the reaction, and when nothing follows the sign."""
+    unclear = turn(0.4, marks)
+    unclear.texts = ["Really?", "Tell me how the cache expires."]
+    text = loop.report([unclear], "", full_speed=False)
+    assert "| 1.40 | - | 0.40 |" in text
+    assert "T-11, first sound: median 1.40 s, target 1.5 s: met" in text
+    assert "T-12, question: not measured" in text
+    assert "1 of 1 turns are left out of T-12" in text
+    assert "Full speed: no" in text
+    text = loop.report([unclear, turn(0.4)], "")
+    assert "T-12, question: median 2.90 s and p90 2.90 s" in text
+    assert "1 of 2 turns are left out" in text
 
 
 def test_the_script_saves_the_times_but_no_words(
@@ -201,7 +239,7 @@ def test_the_script_saves_the_times_but_no_words(
     async def serve(client: object, make: Callable[[Any], Conversation]) -> None:
         conversation = make(FakePage([]))
         for _ in range(2):
-            conversation._turn_done(turn(0.4, "What is the secret?"))
+            conversation._turn_done(turn(0.4, question="What is the secret?"))
 
     monkeypatch.setattr(slowdown, "set_full_speed", full_speed.append)
     monkeypatch.setattr(loop, "load_speech", load_speech)
@@ -209,12 +247,12 @@ def test_the_script_saves_the_times_but_no_words(
     monkeypatch.setattr(loop, "serve", serve)
     data = tmp_path / "ai-interviewer-data"
     (data / "voice").mkdir(parents=True)
-    assert loop.main(["--threads", "4", "--full-speed"]) == 0
+    assert loop.main(["--threads", "4"]) == 0
     assert (settings, full_speed) == ([4], [True])
     (file,) = (data / "voice").glob("loop-*.md")
     text = file.read_text(encoding="utf-8")
     assert text in capsys.readouterr().out
-    assert "Options: --threads 4 --full-speed" in text and "| 2 |" in text
+    assert "Options: --threads 4. Full speed: yes" in text and "| 2 |" in text
     log = (data / "logs" / "interviewer.log").read_text(encoding="utf-8")
     assert log.count('"voice.turn"') == 2 and '"claude": 0.4' in log
     assert "secret" not in text + log
@@ -275,5 +313,11 @@ def test_the_page_speaks_the_same_language() -> None:
     page = (Path(loop.__file__).parent / "loop.html").read_text(encoding="utf-8")
     assert f"new Int16Array({loop.FRAME})" in page
     assert f"sampleRate: {bench.SAMPLE_RATE}" in page
-    for name in ("starts_in", "played: true", 'state === "end"', 'state === "listening"'):
+    for name in (
+        "starts_at",
+        "setFloat64(0, ",
+        "played: true",
+        'state === "end"',
+        'state === "listening"',
+    ):
         assert name in page

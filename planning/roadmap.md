@@ -292,7 +292,7 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 - `spikes/voice/slowdown.py` measures Whisper `base.en` and Kokoro again with the load checked (R24): Claude Code and the browser each by themselves and together, and with Windows kept from slowing the script down. It also reports how fast the processor ran.
 - Compares two settings of Kokoro: its default number of threads, and 4, one for each fast core of the laptop. The smaller Kokoro model (int8) is left out: in Claude's container it was about 3 times slower than the normal one.
 - **Can show:** the table in `planning/m0-results.md`, with the cause of the slowdown and the voice setting for R25.
-- **Built:** `spikes/voice/slowdown.py` in PR #31; its fixes after the first laptop run, and the results, in PR #32. The cause on Larry's laptop is **Windows saving power on a program that is not in front**, not the load: with that switched off, Whisper takes 0.58 s for a passage and Kokoro 0.36 s for each second of speech with the browser busy, against 1.53 s and 1.45 s. Kokoro keeps its default threads. Claude and the browser together could not be counted, so R25 measures that case.
+- **Built:** `spikes/voice/slowdown.py` in PR #31; its fixes after the first laptop run, and the results, in PR #32. On Larry's laptop **switching off Windows' power saving for the program** made the difference: with that, Whisper takes 0.58 s for a passage and Kokoro 0.36 s for each second of speech with the browser busy, against 1.53 s and 1.45 s. Kokoro keeps its default threads. That it is the only cause is not shown: Claude at full speed was not measured, Claude and the browser together could not be counted, and the rows were not repeated.
 
 ### R25. Voice loop prototype (Medium) · item SPIKE-2 (part 2)
 - A throwaway browser page and local script: always on microphone with echo cancellation, Silero VAD, streaming STT and Kokoro speech, in a simple speak and answer loop.
@@ -541,7 +541,7 @@ Voice in the real app, built on the measurements from R24 and R25: speech in and
 ### R57. Streaming speech to text (Medium) · items VOICE-3, VOICE-8 (part 1), PLAT-1 (part 2)
 - faster-whisper in the size chosen in R24, int8 on CPU, transcribing short chunks while the person speaks, with the topic tree's key terms as the prompt; fallbacks as listed in VOICE-3.
 - Model loaded once and kept warm.
-- The speech process switches off Windows' power saving for itself: behind a browser it would run 3 to 4 times slower (R24a).
+- The speech process switches off Windows' power saving for itself: with the browser busy it was 3 to 4 times slower without that (R24a).
 - Log lines: `stt.load`, `stt.partial`, `stt.final`.
 - **Can show:** a recorded answer streamed through the service gives partial text while "speaking" and a final text at the end; tests use the WAV fixtures.
 

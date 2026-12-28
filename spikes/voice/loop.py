@@ -14,6 +14,7 @@ import json
 import logging
 import platform
 import re
+import struct
 import sys
 import time
 import webbrowser
@@ -41,12 +42,15 @@ TURN_END = 0.7  # seconds of silence that end the turn (proposal: 0.6 to 0.8)
 LEAD = 0.2  # seconds kept from before the speech: its first sound is often soft
 TARGET_AUDIO, TARGET_QUESTION, TARGET_QUESTION_P90 = 1.5, 2.0, 3.0  # T-11 and T-12
 
+QUESTION = "|"  # Claude writes it before the question; it is not spoken
 GREETING = "Hi! Think of a program that you know well. What does it do?"
 SYSTEM_PROMPT = (
     "You interview a person about a program they know well, to find out how well they understand "
     "it. Your words are spoken aloud: use plain sentences, with no lists, symbols or code. First "
-    "react in one sentence of at most five words. Then ask exactly one short question about what "
-    "the person said. The person's words come from speech recognition and can contain mistakes."
+    "react in one sentence of at most five words. Then write the sign | and after it exactly one "
+    "short question or request about what the person said, for example: Nice, that is clear. | "
+    "How does the cache expire? The person's words come from speech recognition and can contain "
+    "mistakes."
 )
 
 
@@ -86,9 +90,14 @@ class Listener:
 
 @dataclass
 class Turn:
-    """When things happened in a turn, by ``time.perf_counter``."""
+    """When things happened in a turn.
 
-    spoke: float  # the person's last speech
+    ``captured`` and ``starts`` are on the page's clock, so that no delay between the microphone
+    and the speaker is left out. The stages in between are by ``time.perf_counter``.
+    """
+
+    spoke: float  # the person's last speech was processed here
+    captured: float = 0.0  # it was recorded
     ended: float = 0.0  # the pause was long enough
     heard: float = 0.0  # Whisper was done
     written: float = 0.0  # Claude's first sentence was complete
@@ -97,18 +106,25 @@ class Turn:
     work: list[float] = field(default_factory=list)  # Kokoro's seconds for each sentence
     lengths: list[float] = field(default_factory=list)  # seconds of speech of each sentence
     starts: list[float] = field(default_factory=list)  # when each sentence was heard
+    marks: list[int] = field(default_factory=list)  # sentences before each QUESTION sign
 
     @property
-    def question(self) -> float:
-        """Seconds until the question was heard: the first sentence with a question mark."""
-        asked = [start for text, start in zip(self.texts, self.starts, strict=True) if "?" in text]
-        return (asked or self.starts)[0] - self.spoke
+    def question(self) -> float | None:
+        """Seconds until the question was heard. None unless Claude marked exactly one."""
+        if len(self.marks) != 1 or self.marks[0] >= len(self.starts):
+            return None
+        return self.starts[self.marks[0]] - self.captured
 
     @property
     def stages(self) -> tuple[float, ...]:
-        """Silence, Whisper, Claude, Kokoro, browser, and all of them: until the first sound."""
-        times = (self.spoke, self.ended, self.heard, self.written, self.voiced, self.starts[0])
-        return (*(b - a for a, b in zip(times, times[1:], strict=False)), times[-1] - times[0])
+        """Silence, Whisper, Claude, Kokoro, transport, and all of them: until the first sound.
+
+        Transport is the rest: from the microphone to here, and from here to the speaker.
+        """
+        times = (self.spoke, self.ended, self.heard, self.written, self.voiced)
+        here = [b - a for a, b in zip(times, times[1:], strict=False)]
+        total = self.starts[0] - self.captured
+        return (*here, total - sum(here), total)
 
     @property
     def pace(self) -> float:
@@ -122,14 +138,18 @@ class Turn:
 
 
 async def sentences(pieces: AsyncIterator[str | Reply]) -> AsyncIterator[str]:
-    """Each sentence of a streamed answer as soon as the next one begins, or the answer ends."""
+    """Each sentence of a streamed answer as soon as the next one begins, or the answer ends.
+
+    The sign before the question comes by itself.
+    """
     text = ""
     async for piece in pieces:
         if isinstance(piece, Reply):
             continue  # the last item: what it holds was streamed before
-        *done, text = re.split(r"(?<=[.!?])\s+", text + piece)
+        *done, text = re.split(r"\s*(\|)\s*|(?<=[.!?])\s+", text + piece)
         for sentence in done:
-            yield sentence
+            if sentence and sentence.strip():
+                yield sentence.strip()
     if text.strip():
         yield text.strip()
 
@@ -161,8 +181,8 @@ class Conversation:
                 self._frames.put_nowait(message)
                 continue
             event = json.loads(message)
-            if "starts_in" in event:  # seconds until this sentence is heard
-                self._starts.append(time.perf_counter() + float(event["starts_in"]))
+            if "starts_at" in event:  # when this sentence is heard, on the page's clock
+                self._starts.append(float(event["starts_at"]))
             else:
                 self._played.set()
 
@@ -193,9 +213,11 @@ class Conversation:
             stretches: list[asyncio.Task[str]] = []
             turn = Turn(time.perf_counter())
             while not self._listener.turn_over:
-                stretch = self._listener.feed(await self._frames.get())
+                frame = await self._frames.get()
+                stretch = self._listener.feed(frame[8:])
                 if self._listener.silence == 0:
                     turn.spoke = time.perf_counter()
+                    (turn.captured,) = struct.unpack("<d", frame[:8])
                 if stretch:
                     stretches.append(asyncio.create_task(self._transcribe_later(stretch)))
             turn.ended = time.perf_counter()
@@ -225,6 +247,9 @@ class Conversation:
         writing = asyncio.create_task(write())
         try:
             while (sentence := await written.get()) is not None:
+                if sentence == QUESTION:
+                    turn.marks.append(len(turn.texts))
+                    continue
                 start = time.perf_counter()
                 sound, seconds = await asyncio.to_thread(self._speak, sentence)
                 turn.voiced = turn.voiced or time.perf_counter()
@@ -245,34 +270,56 @@ class Conversation:
             self._frames.get_nowait()
 
 
-def report(turns: Sequence[Turn], options: str) -> str:
+def _median(values: Sequence[float | None]) -> float | None:
+    known = [value for value in values if value is not None]
+    return median(known) if known else None
+
+
+def _cell(value: float | None) -> str:
+    return "-" if value is None else f"{value:.2f}"
+
+
+def report(turns: Sequence[Turn], options: str, full_speed: bool = True) -> str:
     """The times as Markdown, for planning/m0-results.md. No words of the conversation."""
-    columns = "Silence | Whisper | Claude | Kokoro | Browser | First sound | Question"
+    columns = "Silence | Whisper | Claude | Kokoro | Transport | First sound | Question"
     lines = [
         f"Computer: {platform.processor() or platform.machine()}, {platform.platform()}",
-        f"Options: {options or 'none'}",
+        f"Options: {options or 'none'}. Full speed: {'yes' if full_speed else 'no'}",
         "",
         "Seconds after the person stopped speaking. The stages add up to the first sound.",
+        "Measured in the browser, from the microphone's sound to the speaker's. The",
+        "microphone's own delay is not known and not included; the speaker's is an estimate.",
         "",
         f"| Turn | {columns} | Work for 1 s of speech | Gaps |",
         "|---|" + "---|" * 9,
     ]
     table = [(*turn.stages, turn.question, turn.pace, turn.gaps) for turn in turns]
     for number, row in enumerate(table, 1):
-        lines.append(f"| {number} | {' | '.join(f'{value:.2f}' for value in row)} |")
-    middle = [median(column) for column in zip(*table, strict=True)]
-    lines.append(f"| Median | {' | '.join(f'{value:.2f}' for value in middle)} |")
-    sound, question = middle[5], middle[6]
-    asked = [turn.question for turn in turns]
-    slow = quantiles(asked, n=10, method="inclusive")[-1] if len(asked) > 1 else asked[0]
-    good = question <= TARGET_QUESTION and slow <= TARGET_QUESTION_P90
+        lines.append(f"| {number} | {' | '.join(map(_cell, row))} |")
+    middle = [_median(column) for column in zip(*table, strict=True)]
+    lines.append(f"| Median | {' | '.join(map(_cell, middle))} |")
+    sound = median(turn.stages[-1] for turn in turns)
+    asked = [turn.question for turn in turns if turn.question is not None]
     lines += [
         "",
         f"- T-11, first sound: median {sound:.2f} s, target {TARGET_AUDIO:.1f} s: "
         f"{'met' if sound <= TARGET_AUDIO else 'missed'}",
-        f"- T-12, question: median {question:.2f} s and p90 {slow:.2f} s, targets "
-        f"{TARGET_QUESTION:.1f} s and {TARGET_QUESTION_P90:.1f} s: {'met' if good else 'missed'}",
     ]
+    if asked:
+        slow = quantiles(asked, n=10, method="inclusive")[-1] if len(asked) > 1 else asked[0]
+        good = median(asked) <= TARGET_QUESTION and slow <= TARGET_QUESTION_P90
+        lines.append(
+            f"- T-12, question: median {median(asked):.2f} s and p90 {slow:.2f} s, targets "
+            f"{TARGET_QUESTION:.1f} s and {TARGET_QUESTION_P90:.1f} s: "
+            f"{'met' if good else 'missed'}"
+        )
+    else:
+        lines.append("- T-12, question: not measured")
+    if len(asked) < len(turns):
+        lines.append(
+            f"- {len(turns) - len(asked)} of {len(turns)} turns are left out of T-12, because "
+            "Claude did not mark one question."
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -370,7 +417,12 @@ async def serve(client: ModelClient, make: Callable[[Any], Conversation]) -> Non
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Talk to Claude (one Claude call per answer).")
     parser.add_argument("--threads", type=int, default=0, help="for the voice (default: automatic)")
-    parser.add_argument("--full-speed", action="store_true", help="no power saving by Windows")
+    parser.add_argument(
+        "--full-speed",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="no power saving by Windows, which makes speech slow (R24a)",
+    )
     parser.add_argument(
         "--silence", type=float, default=TURN_END, help="seconds that end your turn (default: 0.7)"
     )
@@ -389,8 +441,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         def turn_done(turn: Turn) -> None:
             turns.append(turn)
-            file.write_text(report(turns, options), encoding="utf-8")  # kept if this one crashes
-            names = ("silence", "whisper", "claude", "kokoro", "browser", "first_sound")
+            file.write_text(
+                report(turns, options, args.full_speed), encoding="utf-8"
+            )  # kept if this one crashes
+            names = ("silence", "whisper", "claude", "kokoro", "transport", "first_sound")
             stages = {name: round(s, 3) for name, s in zip(names, turn.stages, strict=True)}
             log_event(logging.INFO, "voice.turn", **stages, pace=round(turn.pace, 2))
 
@@ -400,7 +454,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         finally:
             if turns:
-                print(f"\n{report(turns, options)}\nSaved: {file}")
+                print(f"\n{report(turns, options, args.full_speed)}\nSaved: {file}")
 
     return bench.run_script("loop", loop)
 

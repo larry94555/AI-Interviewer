@@ -156,10 +156,10 @@ A page opens at `http://127.0.0.1:8765`, in Chrome or Edge. Press Start, allow t
 | Option | Meaning |
 |---|---|
 | `--threads 4` | Threads for the voice. The default is one per core. |
-| `--full-speed` | Forbids Windows to save power on the script. |
+| `--no-full-speed` | Lets Windows save power on the script, which makes speech much slower. To compare. |
 | `--silence 1.2` | Seconds of silence that end your turn, if it cuts you off while you think. The wait grows by as much. |
 
-The console then shows a table, also saved as `voice\loop-<date>-<time>.md` in the data folder. For each turn it has the seconds each stage took from the end of your speech to the first sound, and when the question was heard. `Work for 1 s of speech` above 1 means that the voice cannot keep up, and `Gaps` is the silence between sentences because of it.
+The console then shows a table, also saved as `voice\loop-<date>-<time>.md` in the data folder. For each turn it has the seconds each stage took from the end of your speech to the first sound, and when the question was heard. `Transport` is what sound needs between the browser and the script, both ways. The question is what follows the sign `|` that Claude is told to write before it; a turn without exactly one sign shows `-`. `Work for 1 s of speech` above 1 means that the voice cannot keep up, and `Gaps` is the silence between sentences because of it.
 
 ## Settings
 
