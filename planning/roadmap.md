@@ -323,7 +323,7 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 
 **Milestone test:** `interviewer ingest` then `interviewer topics build` on this project's repository gives a `topics.json` that passes the shape checks, with pools of 5 to 15 claims and proposed level shares.
 
-### R28. Content workspace and Markdown ingest (Simple) · items INGEST-1, INGEST-3
+### R28. Content workspace and Markdown ingest (Simple) · items INGEST-1, INGEST-3 · Done in [PR #37](https://github.com/larry94555/ai-interviewer/pull/37)
 - A content workspace per piece of content under the data folder, holding its normalized working form and a manifest.
 - Markdown and plain text files copied in with stable paths and line numbers.
 - `interviewer ingest <path>` creates or refreshes the workspace.
