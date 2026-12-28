@@ -49,7 +49,7 @@ def test_serve_opens_the_page_and_talks_to_it_until_ctrl_c(
     def browse(url: str) -> None:
         try:
             with urllib.request.urlopen(url, timeout=10) as response:
-                seen["page"] = response.read().decode()
+                seen["page"] = response.read()
             # Another address of this computer, which a server open to the network would answer.
             try:
                 socket.create_connection(("127.0.0.2", port), timeout=5).close()
@@ -77,7 +77,7 @@ def test_serve_opens_the_page_and_talks_to_it_until_ctrl_c(
     assert main(["serve"]) == 130
     threads[0].join(timeout=15)
     url = f"http://127.0.0.1:{port}"
-    assert seen.pop("page") == (STATIC / "index.html").read_text("utf-8")
+    assert seen.pop("page") == (STATIC / "index.html").read_bytes()
     hello = {"type": "hello", "version": __version__}
     assert seen == {"url": url, "refused": True, "hello": hello, "closed": True}
     assert f"The app is at {url}" in capsys.readouterr().out
