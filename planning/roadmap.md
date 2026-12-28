@@ -14,7 +14,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 100% | 3 of 3 | 3.3% |
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 100% | 3 of 3 | 3.3% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.9% |
-| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 80% | 4 of 5 | 5.5% |
+| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.5% |
 | 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 0% | 0 of 5 | 5.5% |
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.4% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.5% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.5% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.7% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.8% |
-| | **Total** | | **91** | **30.8%** | **28 of 91** | **100%** |
+| | **Total** | | **91** | **31.9%** | **29 of 91** | **100%** |
 
 Sizes: 27 Simple, 64 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -76,6 +76,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R23 | **Decided** 2026-12-27 (Larry): the confidence in each topic (T-3) is judged over all kinds of simulated candidate together, for the recommended policy, and the misses of single kinds are listed. Rejected: judging each kind by itself, because in a real interview the app cannot know which kind it has. |
 | R24 | **Decided** 2026-12-14 (Larry): the app never depends on Larry grading answers. He checks it through the audit and his own testing at the end of each milestone. Rejected: the grader study, blind grading and review checklist (SPIKE-3, REVIEW-3, REVIEW-4). |
 | R27 | **Decided** 2026-12-14 (Larry): the proposal's open issues 1 to 5 are closed: 1 and 2 are his laptop and Max plan, 3 is his level share rule, 4 and 5 are replaced by his scoring rule (rows R10 and R13). |
+| R28 | **Decided** 2026-12-28 (Larry): Milestone 6 starts although the voice prototype misses T-11 and T-12. The targets stay, and the speed is worked on in Milestone 12 (R63) and measured again in R65. Rejected: fixing the speed first, because Milestones 6 to 11 are typed and do not depend on it, and relaxing the targets. |
 | R40 | **Decided** 2026-12-14 (Larry): target Accuracy 90 by default, set in `interviewer.toml`, to be lowered if interviews run too long. |
 | R40 | **Decided** 2026-12-14 (Larry): an interview stops at the time budget, or earlier only when every topic it can still reach is covered to the target Accuracy. Accuracy alone never stops it. Rejected: stopping as soon as Accuracy reaches the target, which would leave unreached topics at 0. |
 
@@ -308,12 +309,13 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 - **Can show:** Larry interrupts the prototype, it stops, and the measured times and his rating go in `planning/m0-results.md` (early read on T-13, T-14).
 - **Built:** in PR #34, `spikes/voice/loop.py` goes silent and stops Claude when Larry speaks, tells Claude what he had heard, and measures the time to silence. On his laptop all 3 of his interruptions were noticed and took 0.18 to 0.24 s, so **T-13 is met**. He finds it comparable to Chakra for both response speed and interrupting, so **T-14 is met**, although T-11 and T-12 are missed. Both are early reads; the app is measured in R65. The rating is recorded in [PR #36](https://github.com/larry94555/ai-interviewer/pull/36).
 
-### R27. M0 results and decisions (Simple) · items SPIKE-4, GATE-3
+### R27. M0 results and decisions (Simple) · items SPIKE-4, GATE-3 · Done in [PR #35](https://github.com/larry94555/ai-interviewer/pull/35)
 - Completes `planning/m0-results.md` with every estimate the proposal marks *estimate*: model update time, time to results, end of speech latencies, subscription usage.
 - Records Gate 1 and Gate 2 outcomes and, if either failed, Larry's decision.
 - Open issues 1 to 5 were already decided by Larry on 2026-12-14 (decision row R27); this PR only confirms nothing measured in M0 contradicts them.
 - **M1 does not start** (no Milestone 6 PR) until every M0 exit item passes, or Larry decides what to do about each one that fails.
 - **Can show:** one page shows the M0 exit: both gates, latency, usage and the harness result, each pass or fail.
+- **Built:** the M0 exit section of `planning/m0-results.md`. Both gates and the harness pass, and T-13 is met in all 3 interruptions. **T-11 and T-12 are missed** (about 2.5 s to the first sound and 4.0 to 4.3 s to the question), but Larry rates the voice loop comparable to Chakra, so T-14 is met (R25a, added in [PR #36](https://github.com/larry94555/ai-interviewer/pull/36)). The last estimate, the score update (T-18), is well under 1 s. Nothing contradicts the decisions on open issues 1 to 5. Larry decided on 2026-12-28 that Milestone 6 starts despite the missed targets (decision row R28). As planned.
 
 ## Milestone 6: Content to topic tree
 
