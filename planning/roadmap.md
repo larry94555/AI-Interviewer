@@ -15,7 +15,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 100% | 3 of 3 | 3.2% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.5% |
 | 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.3% |
-| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 8 | 87.5% | 7 of 8 | 8.4% |
+| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 8 | 100% | 8 of 8 | 8.4% |
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 5 | 0% | 0 of 5 | 5.3% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.3% |
 | 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.4% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.3% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.4% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.4% |
-| | **Total** | | **95** | **37.9%** | **36 of 95** | **100%** |
+| | **Total** | | **95** | **38.9%** | **37 of 95** | **100%** |
 
 Sizes: 27 Simple, 68 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -375,9 +375,10 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 - **Can show:** `interviewer topics build <workspace>` on a 20k line repository writes `topics.json` within 10 minutes (T-16) that passes the R8 shape checks, the share of builds needing a retry is logged, and every claim's pointer opens the right lines.
 - **Built:** `src/interviewer/topic_build.py` and `interviewer topics build <workspace>`. It makes the summaries and the plan that are missing, then the topic modeler writes the claims of each main topic, with all that is below it, in a session of its own, up to three at the same time. A claim is left out when its lines are empty, do not exist or are in a part that the plan left out, or when it repeats another one word for word, also one of another main topic; a topic that then breaks the rule of 5 to 15 claims is asked for again with the reason, at most twice (Codex's review). The answers are saved in `topic_answers`, so a run that stops goes on where it was. The log has `retries` for each build; a share over many builds is not worked out. As planned, except that a `topics.json` that is there is never replaced, because it may have been edited *(default)*. It holds the hash of the content it was made from: when that has changed, the command stops and says so, and the tree is moved away by hand (Codex's review). The time of T-16 and the quality of the claims are not measured yet, because that needs real Claude calls on the laptop. For R32: a second run does not add level shares to a tree that is there. For R34: keep `content_hash` when a tree is edited, and compare it before an interview, as only `topics build` does so now.
 
-### R32. Level share proposal (Simple) · item TOPIC-7
+### R32. Level share proposal (Simple) · item TOPIC-7 · Done in [PR #44](https://github.com/larry94555/ai-interviewer/pull/44)
 - The modeler proposes level shares with the tree using the default rule (SCORE-2), stored in `topics.json`.
 - **Can show:** `interviewer tree weights` on a built tree shows the proposed shares and the resulting weights.
+- **Built:** `interviewer topics build` writes the default shares for the tree's number of levels into `topics.json` as `level_shares`, and prints them. Claude is not asked for them, because the default rule gives fixed numbers *(default)*. `interviewer tree weights` marks them as the default until they are changed. As planned. A tree built before this PR has no `level_shares` and scores with the same default. For R34: when an edit or a regenerated subtree changes the number of levels, the saved shares no longer fit, so propose new ones.
 
 ## Milestone 7: Browser app shell
 

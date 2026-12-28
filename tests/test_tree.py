@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -301,7 +302,8 @@ def test_weights_add_to_100_and_branches_to_their_part(levels: int) -> None:
     ("levels", "shares", "problem"),
     [
         (5, None, "there is no default for 5 levels, only for 1 to 4; set level_shares"),
-        (2, [100], "level_shares has 1 shares, but the tree has 2 levels"),
+        (2, [100], "level_shares has 1 shares, but the tree has 2 levels; correct it, or remove"),
+        (5, [100], "level_shares has 1 shares, but the tree has 5 levels$"),
         (2, [80, 19.99], "level_shares adds to 99.99, must be 100"),
     ],
 )
@@ -311,7 +313,7 @@ def test_shares_that_do_not_fit_the_tree_are_a_problem(
     tree = {**_tree(_chain(levels)), "level_shares": shares}
     node, message = _problems(tree)[-1]
     assert node == "level shares"
-    assert message.startswith(problem)
+    assert re.match(problem, message)
     with pytest.raises(TreeError, match=problem):
         _weights(tree)
 

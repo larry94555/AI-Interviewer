@@ -134,7 +134,7 @@ def test_builds_a_tree_that_keeps_the_rules(
     assert (
         "In no topic: Only filler.\n  b/two.md lines 1 to 2506\n"
         "Parts of the content in no topic: 1\n"
-        f"Topics: 5, levels: 2, claims: 25\nTopic tree: {file}\n"
+        f"Topics: 5, levels: 2, claims: 25\nLevel shares: 80 / 20\nTopic tree: {file}\n"
     ) in output
 
     assert all(
@@ -154,6 +154,53 @@ def test_builds_a_tree_that_keeps_the_rules(
     (start,), (end,) = events(workspace, "topic.build.start"), events(workspace, "topic.build.end")
     assert start["parts"] == 2
     assert (end["topics"], end["claims"], end["retries"], end["finished"]) == (5, 25, 0, True)
+
+
+@pytest.mark.parametrize(
+    ("levels", "shares"),
+    [
+        ([1, 1, 1], [100]),
+        ([1, 2, 2, 1, 1], [80, 20]),
+        ([1, 2, 3, 3, 2, 1, 1], [62, 31, 7]),
+        ([1, 2, 3, 4, 4, 3, 2, 1, 1], [56, 28, 13, 3]),
+    ],
+)
+def test_the_tree_proposes_the_default_share_of_each_level(
+    workspace: Path,
+    run: Run,
+    capsys: pytest.CaptureFixture[str],
+    levels: list[int],
+    shares: list[int],
+) -> None:
+    def plan(answer: dict[str, Any]) -> None:
+        answer["topics"] = [
+            {"level": level, "title": f"T{n}", "about": f"All of T{n}", "parts": [1]}
+            for n, level in enumerate(levels)
+        ]
+
+    assert run(Modeler(plan)) == 0
+    file = workspace / "topics.json"
+    assert json.loads(file.read_text("utf-8"))["level_shares"] == shares
+    shown = f"Level shares: {' / '.join(map(str, shares))}"
+    assert f"{shown}\n" in capsys.readouterr().out
+    assert main(["tree", "weights", str(file)]) == 0
+    output = capsys.readouterr().out
+    assert output.startswith(f"{shown}  (default)\n")
+    assert output.endswith("100.0000  Total\n")
+
+
+def test_changed_shares_are_kept_and_shown(
+    workspace: Path, run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(Modeler())
+    file = workspace / "topics.json"
+    tree = {**json.loads(file.read_text("utf-8")), "level_shares": [75, 25]}
+    file.write_text(json.dumps(tree), "utf-8")
+    capsys.readouterr()
+    assert run(Modeler()) == 0
+    assert "Level shares: 75 / 25\n" in capsys.readouterr().out
+    assert main(["tree", "weights", str(file)]) == 0
+    assert capsys.readouterr().out.startswith(f"Level shares: 75 / 25  ({file})\n")
 
 
 def read_in(workspace: Path, text: str) -> None:

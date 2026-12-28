@@ -37,6 +37,7 @@ from interviewer.tree import (
     LineSource,
     TopicTree,
     TreeError,
+    level_shares,
     load_tree,
     shape_problems,
 )
@@ -140,7 +141,10 @@ async def _build(
         if problems:  # every answer was checked, so this is a mistake in the app
             raise TreeError(f"the topic tree that was built has shape problems: {problems}")
         made_from = content_hash((name, text.encode()) for name, text in content)
-        tree = tree.model_copy(update={"content_hash": made_from})
+        # The proposed shares (TOPIC-7): the default ones, written out so that they can be changed.
+        tree = tree.model_copy(
+            update={"level_shares": level_shares(tree), "content_hash": made_from}
+        )
         _publish(tree, workspace, file)
         finished = True
         return tree, plan
