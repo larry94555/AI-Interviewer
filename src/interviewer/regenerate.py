@@ -200,7 +200,7 @@ class Regenerator:
                     retries = modeler.retries
             at("saving")
             folder = self._settings.content_dir
-            await _to_its_end(partial(save_topic, folder, name, tree.content_hash, place, new))
+            await _to_its_end(partial(save_topic, folder, name, tree, place, new))
             error_kind = ""
             self._latest[name] = Regeneration(topic=id_, step="done")
         except (CapReached, ConfigError, ContentError, ModelError, TreeError) as error:

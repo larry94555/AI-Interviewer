@@ -104,19 +104,20 @@ def save_edit(content_dir: Path, name: str, edit: TreeEdit) -> TreeView:
 
 
 def save_topic(
-    content_dir: Path, name: str, made_from: str | None, before: tuple[int, Topic], new: Topic
+    content_dir: Path, name: str, given: TopicTree, before: tuple[int, Topic], new: Topic
 ) -> TreeView:
     """Put a topic that was written again in its place, in the tree as it is now.
 
-    ``made_from``: the hash of the content that Claude read. ``before``: the level of the topic and
-    what it was when that began. Changes to other topics since are kept.
+    ``given``: the tree that Claude got. ``before``: the topic in it, with its level. Changes to
+    other topics since are kept.
     """
 
     def change(now: TreeView) -> TopicTree:
-        if now.tree.content_hash != made_from:  # also if the topic itself is the same in both
+        # Also if the topic itself is the same in both: its new lines were checked against these.
+        if (now.tree.content_hash, now.tree.left_out) != (given.content_hash, given.left_out):
             log_event(logging.WARNING, "tree.regenerate.conflict", name=name)
             raise TreeError(
-                f"The content and its topic tree were replaced while Claude wrote topic {new.id} "
+                f"The topic tree was replaced by another one while Claude wrote topic {new.id} "
                 "again, so the new one is not saved"
             )
         found = find_topic(now.tree, new.id)

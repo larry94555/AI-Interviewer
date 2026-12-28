@@ -378,8 +378,28 @@ def test_a_new_tree_of_other_content_meanwhile_is_noticed(
         file.write_text(json.dumps(tree), "utf-8")
 
     page = open_page(Writer(replace))
-    assert "were replaced while Claude wrote topic A" in write_again(page, workspace, "A")["error"]
+    assert (
+        "was replaced by another one while Claude wrote topic A"
+        in write_again(page, workspace, "A")["error"]
+    )
     assert "New 1" not in file.read_text("utf-8")
+
+
+@pytest.mark.parametrize("before", [None, []])
+def test_a_new_tree_that_leaves_out_other_lines_meanwhile_is_noticed(
+    open_page: Open, workspace: Path, before: list[Json] | None
+) -> None:
+    """The content and the topic are the same, but the new claims are about lines now left out."""
+    file = workspace / "topics.json"
+    tree = json.loads(file.read_text("utf-8"))
+    if before is not None:
+        file.write_text(json.dumps({**tree, "left_out": before}), "utf-8")
+    left_out = [{"file": "a/one.md", "first_line": 1, "last_line": 5}]
+    replaced = json.dumps({**tree, "left_out": left_out})
+    page = open_page(Writer(lambda _: file.write_text(replaced, "utf-8")))
+    error = write_again(page, workspace, "A")["error"]
+    assert "was replaced by another one while Claude wrote topic A" in error
+    assert file.read_text("utf-8") == replaced
 
 
 def about_two(answer: Json) -> None:
