@@ -342,6 +342,28 @@ def _manifest(root: Path, files: list[IngestedFile]) -> str:
     return json.dumps(manifest, indent=2) + "\n"
 
 
+def load_content(workspace: Path) -> list[tuple[str, str]]:
+    """The path and the text of each file in a workspace, in the order they were read."""
+    files = workspace.resolve() / "source" / "files"
+    try:
+        manifest = json.loads((files.parent / "manifest.json").read_text("utf-8"))
+        if manifest["version"] != MANIFEST_VERSION:
+            raise ValueError("another version")
+        content = []
+        for name in (file["path"] for file in manifest["files"]):
+            path = (files / name).resolve()
+            if not path.is_relative_to(files):
+                raise ValueError("a path that leads out of the workspace")
+            content.append((name, path.read_bytes().decode("utf-8")))
+        return content
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        log_event(logging.ERROR, "content.load.failed", error=type(error).__name__)
+        raise ContentError(
+            f"{workspace} is not a complete workspace. Run `interviewer ingest` on the content, "
+            "and give the folder that it prints last"
+        ) from error
+
+
 def _publish(new: Path, workspace: Path) -> bool:
     """Put the new source folder in the place of the earlier one, and tell if there was one.
 

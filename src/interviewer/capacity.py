@@ -4,17 +4,17 @@ It measures what they cost on the plan. The prompts have the size and shape of t
 are built later; nothing here is kept for the app, and what Claude answers is not judged.
 """
 
-import asyncio
 import logging
 import time
 from collections import Counter
-from collections.abc import Coroutine, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from interviewer.ingest import ContentError, git_files
+from interviewer.jobs import together
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelError, ModelSession, Reply
 from interviewer.model_config import ModelConfig
@@ -148,7 +148,7 @@ async def capacity_spike(client: ModelClient, models: ModelConfig, repo: Path) -
         with phase("Interview", "interviewer") as current:
             exchanges = await _interview(client, current, claims, text)
         with phase("Final grading", "grader") as current:
-            await _together([_grade(client, current, exchanges) for _ in range(GRADER_RUNS)])
+            await together([_grade(client, current, exchanges) for _ in range(GRADER_RUNS)])
     finally:
         print(_report(phases, len(text.splitlines()), len(chunks)))
 
@@ -174,17 +174,6 @@ def read_repo(repo: Path) -> str:
     return "".join(parts)
 
 
-async def _together(jobs: list[Coroutine[Any, Any, None]]) -> None:
-    """Run side by side. When one fails, the others have stopped before its error is raised."""
-    tasks = [asyncio.create_task(job) for job in jobs]
-    try:
-        await asyncio.gather(*tasks)
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-
-
 async def _summarize(client: ModelClient, phase: _Phase, chunks: list[str]) -> list[str]:
     summaries = [""] * len(chunks)
     waiting = iter(enumerate(chunks))
@@ -194,7 +183,7 @@ async def _summarize(client: ModelClient, phase: _Phase, chunks: list[str]) -> l
             async with client.open_session("chunk_summarizer", SUMMARY_PROMPT) as session:
                 summaries[number] = _text(await phase.ask(session, _marked(chunk)))
 
-    await _together([worker() for _ in range(SIDE_BY_SIDE)])
+    await together([worker() for _ in range(SIDE_BY_SIDE)])
     return summaries
 
 

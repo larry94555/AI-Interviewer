@@ -49,6 +49,7 @@ from interviewer.score import (
 )
 from interviewer.simulate import PROFILES, simulate
 from interviewer.spike import session_spike
+from interviewer.summaries import summarize
 from interviewer.tree import (
     TopicTree,
     TreeError,
@@ -99,6 +100,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help=f"the folder, a .zip file, or one file of code or text ({', '.join(TEXT_SUFFIXES)})",
     )
+    topics = commands.add_parser("topics", help="find the topics of content that was read")
+    topics_commands = topics.add_subparsers(dest="topics_command", required=True)
+    summaries = topics_commands.add_parser(
+        "summarize", help="have Claude sum up each part (1 Claude call for each new part)"
+    )
+    summaries.add_argument("workspace", type=Path, help="the workspace folder that ingest printed")
     tree = commands.add_parser("tree", help="look at a topic tree")
     tree_commands = tree.add_subparsers(dest="tree_command", required=True)
     check = tree_commands.add_parser("check", help="report what is wrong with the tree's shape")
@@ -207,10 +214,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if isinstance(sys.stdout, io.TextIOWrapper):
             # Sent to a file, Windows output can't hold every character: print "?" for those.
             sys.stdout.reconfigure(errors="replace")
-        if args.command in ("ask", "spike"):
+        if args.command in ("ask", "spike", "topics"):
             client = CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
             if args.command == "ask":
                 asyncio.run(_ask(client, args.prompt))
+            elif args.command == "topics":
+                _summarize(client, models, args.workspace)
             elif args.spike_command == "session":
                 asyncio.run(session_spike(client))
             else:
@@ -300,6 +309,12 @@ def _ingest(source: Path, content_dir: Path) -> None:
         code_map = result.workspace / "source" / "code_map.md"
         print(f"Code map: {code_map} (files: {len(result.modules)}, symbols: {result.symbols:,})")
     print(f"{'Refreshed' if result.refreshed else 'Created'} workspace: {result.workspace}")
+
+
+def _summarize(client: ModelClient, models: ModelConfig, workspace: Path) -> None:
+    summaries = asyncio.run(summarize(client, models, workspace))
+    print(f"Summaries: {len(summaries)}, points: {sum(len(part.points) for part in summaries)}")
+    print(f"Saved in: {workspace / 'summaries'}")
 
 
 def _check_tree(file: Path) -> None:
