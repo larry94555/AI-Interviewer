@@ -1,7 +1,10 @@
 import hashlib
 import json
 import os
+import stat
+import subprocess
 from pathlib import Path
+from zipfile import ZIP_BZIP2, ZIP_DEFLATED, ZipFile, ZipInfo
 
 import pytest
 
@@ -238,7 +241,7 @@ def test_nothing_to_read_keeps_the_earlier_workspace(docs: Path, content_dir: Pa
     workspace = ingest(docs, content_dir).workspace
     (docs / "intro.md").write_text("")
     (docs / "guide" / "Setup.TXT").unlink()
-    with pytest.raises(ContentError, match=r"(?s)no text to read in .*intro\.md: empty"):
+    with pytest.raises(ContentError, match=r"(?s)no text or code to read in .*intro\.md: empty"):
         ingest(docs, content_dir)
     assert (workspace / "source" / "files" / "intro.md").exists()
 
@@ -276,3 +279,153 @@ def test_the_command_prints_the_files_and_logs(
 def test_a_missing_folder_is_an_error(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["ingest", "nowhere"]) == 1
     assert "there is no file or folder nowhere" in capsys.readouterr().err
+
+
+def test_code_is_read_and_gets_a_map(
+    docs: Path, content_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (docs / "app.py").write_bytes(b"import os\r\n\r\ndef run() -> None:\r\n    pass\r\n")
+    result = ingest(docs, content_dir)
+    code_map = result.workspace / "source" / "code_map.md"
+    assert (result.workspace / "source" / "files" / "app.py").exists()
+    assert "## app.py\n\nPython, lines: 4\n\n```\n     3  def run() -> None\n```\n" in (
+        code_map.read_text("utf-8")
+    )
+    assert "intro.md" not in code_map.read_text("utf-8")
+    assert main(["ingest", "docs"]) == 0
+    assert "code_map.md (files: 1, symbols: 1)" in capsys.readouterr().out
+
+    (docs / "app.py").unlink()  # with no code left, there is no map either
+    ingest(docs, content_dir)
+    assert not code_map.exists()
+
+
+def test_build_output_is_left_out(docs: Path, content_dir: Path) -> None:
+    for folder in ("node_modules", "guide/Build", "app.egg-info"):
+        (docs / folder).mkdir()
+        (docs / folder / "made.js").write_text("made()")
+    result = ingest(docs, content_dir)
+    assert len(result.files) == 2
+    assert result.skipped == [
+        ("app.egg-info", "build output"),
+        ("node_modules", "build output"),
+        ("guide/Build", "build output"),
+    ]
+
+
+def test_what_git_ignores_is_left_out(docs: Path, content_dir: Path) -> None:
+    """Also when the folder is only a part of the repository, or holds another one."""
+    for repository, ignored in ((docs.parent, "secret.py"), (docs / "guide", "private/")):
+        subprocess.run(["git", "init", "-q", str(repository)], check=True)
+        (repository / ".gitignore").write_text(f"{ignored}\n*.png\n")
+    (docs / "secret.py").write_text("KEY = 1")
+    (docs / "image.png").write_bytes(b"\x89PNG")
+    (docs / "guide" / "private").mkdir()
+    (docs / "guide" / "private" / "a.md").write_text("private")
+    result = ingest(docs, content_dir)
+    assert len(result.files) == 2
+    assert result.skipped == [
+        ("secret.py", "ignored by git"),
+        ("guide/private", "ignored by git"),
+    ]
+    assert result.other_files == 1
+    # One that is given by itself was meant.
+    assert len(ingest(docs / "guide" / "private", content_dir).files) == 1
+
+
+def test_when_git_cannot_tell_nothing_is_read(
+    docs: Path, content_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subprocess.run(["git", "init", "-q", str(docs)], check=True)
+    (docs / ".git" / "config").write_text("[broken")
+    with pytest.raises(ContentError, match="cannot list the files of"):
+        ingest(docs, content_dir)
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(ContentError, match="git is not installed"):
+        ingest(docs, content_dir)
+
+
+def test_a_zip_is_read_like_a_folder(docs: Path, content_dir: Path) -> None:
+    file = docs.parent / "repo.ZIP"
+    with ZipFile(file, "w", ZIP_DEFLATED) as archive:
+        archive.mkdir("repo")
+        archive.writestr("repo/src/app.py", "def run():\r\n    pass\r\n")
+        archive.writestr("repo/README.md", "Read me")
+        archive.writestr("repo/logo.png", b"\x89PNG")
+        archive.writestr("repo/blank.md", "")
+        archive.writestr("repo/.git/hidden.md", "hidden")
+        archive.writestr("repo/node_modules/a/one.js", "one()")
+        archive.writestr("repo/node_modules/b/two.js", "two()")
+    result = ingest(file, content_dir)
+    assert result.workspace.name.startswith("repo.ZIP-")
+    assert [entry.path for entry in result.files] == ["repo/README.md", "repo/src/app.py"]
+    copied = result.workspace / "source" / "files" / "repo" / "src" / "app.py"
+    assert copied.read_bytes() == b"def run():\n    pass\n"
+    assert (result.symbols, result.other_files) == (1, 1)
+    assert result.skipped == [("repo/blank.md", "empty"), ("repo/node_modules", "build output")]
+    assert ingest(file, content_dir).refreshed
+
+
+def test_a_zip_cannot_write_outside_the_workspace(docs: Path, content_dir: Path) -> None:
+    unsafe = [
+        "../up.md",
+        "/root.md",
+        "C:/drive.md",
+        "a/../../b.md",
+        "a\\b.md",
+        "CON.md",
+        "dot./a.md",
+    ]
+    file = docs.parent / "repo.zip"
+    with ZipFile(file, "w") as archive:
+        archive.writestr("good.md", "good")
+        archive.writestr("GOOD.md", "again")
+        for name in unsafe:
+            info = ZipInfo("x")
+            info.filename = name  # as it is, because ZipInfo itself changes some on Windows
+            archive.writestr(info, "bad")
+        link = ZipInfo("link.md")
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        archive.writestr(link, "/etc/passwd")
+    before = set(docs.parent.rglob("*"))
+    result = ingest(file, content_dir)
+    assert [entry.path for entry in result.files] == ["GOOD.md"]
+    reasons = dict(result.skipped)
+    assert reasons.pop("good.md") == "another file has the same path"
+    assert reasons.pop("link.md") == "a link"
+    assert set(reasons.values()) == {"its path is not safe to use"}
+    # On Windows, reading a zip turns "\\" into "/", which makes that one safe or a repeat.
+    assert len(reasons) >= len(unsafe) - 1
+    new = set(docs.parent.rglob("*")) - before
+    assert all(path == content_dir or path.is_relative_to(content_dir) for path in new)
+
+
+def test_a_zip_that_unpacks_to_too_much_is_refused(
+    docs: Path, content_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = docs.parent / "repo.zip"
+    with ZipFile(file, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("a.md", "a" * 600)
+        archive.writestr("b.md", "b" * 600)
+        archive.writestr("video.mp4", "c" * 6000)  # is not read, so it does not count
+    monkeypatch.setattr("interviewer.ingest.MAX_UNPACKED_BYTES", 1200)
+    assert len(ingest(file, content_dir).files) == 2
+    monkeypatch.setattr("interviewer.ingest.MAX_UNPACKED_BYTES", 1199)
+    with pytest.raises(ContentError, match="the text and code in .*repo.zip is more than"):
+        ingest(file, content_dir)
+
+
+def test_damaged_zips(docs: Path, content_dir: Path) -> None:
+    file = docs.parent / "repo.zip"
+    file.write_text("not a zip")
+    with pytest.raises(ContentError, match="is not a zip file that can be read"):
+        ingest(file, content_dir)
+    with ZipFile(file, "w") as archive:
+        archive.writestr("a.md", "good")
+        archive.writestr("b.md", "damaged")
+        archive.writestr("c.md", "other", ZIP_BZIP2)
+    file.write_bytes(file.read_bytes().replace(b"damaged", b"DAMAGED"))
+    result = ingest(file, content_dir)
+    assert [entry.path for entry in result.files] == ["a.md"]
+    assert result.skipped[0][1].startswith("cannot be unpacked: Bad CRC-32")
+    assert result.skipped[1] == ("c.md", "compressed in a way the app cannot read")

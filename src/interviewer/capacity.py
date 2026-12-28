@@ -6,7 +6,6 @@ are built later; nothing here is kept for the app, and what Claude answers is no
 
 import asyncio
 import logging
-import subprocess
 import time
 from collections import Counter
 from collections.abc import Coroutine, Iterator
@@ -15,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from interviewer.ingest import ContentError
+from interviewer.ingest import ContentError, git_files
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelError, ModelSession, Reply
 from interviewer.model_config import ModelConfig
@@ -157,19 +156,8 @@ async def capacity_spike(client: ModelClient, models: ModelConfig, repo: Path) -
 def read_repo(repo: Path) -> str:
     """The text files that git tracks, one after the other. Ignored files are never read."""
     root = repo.resolve()
-    try:
-        listed = subprocess.run(
-            ["git", "-C", str(repo), "ls-files", "-z"], capture_output=True, check=True
-        )
-    except FileNotFoundError as error:
-        raise ContentError("git is not installed, or not on the PATH") from error
-    except subprocess.CalledProcessError as error:
-        raise ContentError(
-            f"cannot list the files of {repo} (is it a git repository?): "
-            f"{error.stderr.decode('utf-8', 'replace').strip()}"
-        ) from error
     parts = []
-    for name in listed.stdout.decode("utf-8", "replace").split("\0"):
+    for name in git_files(repo):
         path = root / name
         # A link in any part of the path, or a Windows junction, can lead to a file that git does
         # not track, also outside the repository. Then the real path is another one.

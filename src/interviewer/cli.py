@@ -92,10 +92,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="the folder of a git repository; the text files git tracks in it are sent to Claude",
     )
     content = commands.add_parser(
-        "ingest", help="read a folder of Markdown and text files, or read it again"
+        "ingest", help="read a repository, a zip file or a folder of documents, or read it again"
     )
     content.add_argument(
-        "path", type=Path, help=f"the folder, or one file ({', '.join(TEXT_SUFFIXES)})"
+        "path",
+        type=Path,
+        help=f"the folder, a .zip file, or one file of code or text ({', '.join(TEXT_SUFFIXES)})",
     )
     tree = commands.add_parser("tree", help="look at a topic tree")
     tree_commands = tree.add_subparsers(dest="tree_command", required=True)
@@ -294,6 +296,9 @@ def _ingest(source: Path, content_dir: Path) -> None:
         print(f"Skipped {path}: {reason}")
     if result.other_files:
         print(f"Skipped files of other types: {result.other_files}")
+    if result.modules:
+        code_map = result.workspace / "source" / "code_map.md"
+        print(f"Code map: {code_map} (files: {len(result.modules)}, symbols: {result.symbols:,})")
     print(f"{'Refreshed' if result.refreshed else 'Created'} workspace: {result.workspace}")
 
 
