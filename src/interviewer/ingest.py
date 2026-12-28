@@ -1,7 +1,7 @@
-"""Ingest (INGEST-1, INGEST-3): copy content into a workspace of its own, in its working form.
+"""Ingest (INGEST-1 to INGEST-3): copy content into a workspace of its own, in its working form.
 
-The working form of Markdown and plain text is the same text as UTF-8, with every line ending as
-a line feed. Paths and line numbers stay those of the source, so that claims can point to them.
+The working form of code, Markdown and plain text is the same text as UTF-8, with every line ending
+as a line feed. Paths and line numbers stay those of the source, so that claims can point to them.
 """
 
 import codecs
@@ -9,19 +9,43 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
+import stat
+import subprocess
 import tempfile
 import time
-from collections.abc import Iterator
+import zlib
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from functools import partial
+from pathlib import Path, PureWindowsPath
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
 from interviewer.locks import LockError, one_at_a_time
 from interviewer.logs import log_event
 
 TEXT_SUFFIXES = (".md", ".markdown", ".txt")
+CODE_SUFFIXES = (
+    *(".py", ".pyi", ".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".vue"),
+    *(".svelte", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx", ".cs", ".java"),
+    *(".kt", ".kts", ".scala", ".go", ".rs", ".swift", ".dart", ".rb", ".php", ".lua", ".r"),
+    *(".jl", ".ex", ".exs", ".sql", ".bash", ".sh", ".zsh", ".bat", ".cmd", ".ps1", ".psm1"),
+)
+READ_SUFFIXES = TEXT_SUFFIXES + CODE_SUFFIXES
 MANIFEST_VERSION = 1
+# Folders that tools fill, in lower case. In a repository, git's ignore rules leave out the rest.
+BUILD_FOLDERS = {
+    *("__pycache__", "bower_components", "build", "dist", "htmlcov", "node_modules", "obj"),
+    *("site-packages", "target", "venv"),
+}
+# How much the files read from one zip may unpack to. A small zip can hold far more than fits.
+MAX_UNPACKED_BYTES = 200_000_000
+
+# A file, or a folder that is left out: its path with forward slashes, why it is left out if it
+# is, and how to read it.
+_Entry = tuple[str, str, Callable[[], bytes]]
 
 
 class ContentError(Exception):
@@ -84,20 +108,21 @@ def _ingest(source: Path, content_dir: Path) -> Ingest:
     files: list[IngestedFile] = []
     skipped: list[tuple[str, str]] = []
     other_files = 0
-    base = root if root.is_dir() else root.parent
+    is_zip = root.is_file() and root.suffix.lower() == ".zip"
+    entries = _unzip(root) if is_zip else _walk(root, content_dir)
     with tempfile.TemporaryDirectory(dir=content_dir, prefix="unfinished-") as unfinished:
         new = Path(unfinished, "source")
-        for path, problem in _walk(root, content_dir):
-            name = path.relative_to(base).as_posix()
-            if not problem and path.suffix.lower() not in TEXT_SUFFIXES:
+        for name, problem, read in entries:
+            if not problem and not _is_read(name):
                 other_files += 1
                 continue
+            readable = name.encode("utf-8", "replace").decode()
+            if readable != name:  # git's list may write it in another way, so it could be private
+                name, problem = readable, problem or "its name is not valid text"
             text = b""
             if not problem:
                 try:
-                    if not path.is_file():  # reading a named pipe could wait forever
-                        raise ValueError("not a regular file")
-                    text = _working_form(path.read_bytes())
+                    text = _working_form(read())
                 except OSError as error:
                     problem = f"cannot be read: {error.strerror}"
                 except ValueError as error:
@@ -115,7 +140,8 @@ def _ingest(source: Path, content_dir: Path) -> Ingest:
         if not files:
             reasons = "".join(f"\n  {name}: {reason}" for name, reason in skipped)
             raise ContentError(
-                f"no text to read in {source} (file types: {', '.join(TEXT_SUFFIXES)}){reasons}"
+                f"no text or code to read in {source} "
+                f"(file types: {', '.join(READ_SUFFIXES)}){reasons}"
             )
         workspace = content_dir / _workspace_name(root)
         (new / "manifest.json").write_text(_manifest(root, files), "utf-8")
@@ -133,30 +159,155 @@ def _is_link(path: Path) -> bool:
     return path.is_symlink() or path.is_junction()  # a junction is a link of Windows
 
 
-def _walk(root: Path, content_dir: Path) -> Iterator[tuple[Path, str]]:
-    """Every file in a fixed order, with the reason if it, or a folder, must be left out."""
+def _is_read(name: str) -> bool:
+    return Path(name).suffix.lower() in READ_SUFFIXES
+
+
+def _is_hidden(part: str) -> bool:
+    return part.startswith(".") and part not in (".", "..")
+
+
+def _is_build_folder(name: str) -> bool:
+    return name.lower() in BUILD_FOLDERS or name.lower().endswith(".egg-info")
+
+
+def _walk(root: Path, content_dir: Path) -> Iterator[_Entry]:
+    """Every file in a fixed order, and every folder that must be left out."""
+
+    def entry(path: Path, problem: str) -> _Entry:
+        return path.relative_to(root).as_posix(), problem, lambda: _read(path)
+
     if not root.is_dir():
-        yield root, ""
+        yield root.name, "", lambda: _read(root)
         return
     unreadable: list[OSError] = []
+    ignored: set[Path] = set()
     for folder, folders, names in os.walk(root, onerror=unreadable.append):
         here = Path(folder)
+        if here == root or ".git" in folders or ".git" in names:  # a repository in it has its own
+            ignored |= _ignored_by_git(here)
         inside = []
         for name in sorted(folders):
             path = here / name
             if name.startswith(".") or path == content_dir:
                 continue
             if _is_link(path):
-                yield path, "a link"
+                yield entry(path, "a link")
+            elif path in ignored:
+                yield entry(path, "ignored by git")
+            elif _is_build_folder(name):
+                yield entry(path, "build output")
             else:
                 inside.append(name)
         folders[:] = inside
         for name in sorted(names):
-            if not name.startswith("."):
-                path = here / name
-                yield path, "a link" if _is_link(path) else ""
+            path = here / name
+            if name.startswith("."):
+                continue
+            if _is_link(path):
+                yield entry(path, "a link")
+            else:
+                yield entry(path, "ignored by git" if path in ignored and _is_read(name) else "")
     for error in unreadable:
-        yield Path(error.filename), f"cannot be read: {error.strerror}"
+        yield entry(Path(error.filename), f"cannot be read: {error.strerror}")
+
+
+def _read(path: Path) -> bytes:
+    if not path.is_file():  # reading a named pipe could wait forever
+        raise ValueError("not a regular file")
+    return path.read_bytes()
+
+
+def _ignored_by_git(folder: Path) -> set[Path]:
+    """The files and folders in it that git ignores. Those can be private, so git must answer."""
+    places = [parent / ".git" for parent in (folder, *folder.parents)]
+    if not any(git.is_file() or (git / "HEAD").exists() for git in places):
+        return set()
+    names = git_files(folder, "--others", "--ignored", "--exclude-standard", "--directory")
+    # "./" is the folder itself, which was given on purpose.
+    return {folder / name for name in names if name != "./"}
+
+
+def git_files(folder: Path, *options: str) -> list[str]:
+    """The files that git lists in a folder, relative to it."""
+    # Without fsmonitor, because that setting of a repository can run a program.
+    command = ["git", "-C", str(folder), "-c", "core.fsmonitor=false", "ls-files", "-z", *options]
+    try:
+        listed = subprocess.run(command, capture_output=True, check=True)
+    except FileNotFoundError as error:
+        raise ContentError("git is not installed, or not on the PATH") from error
+    except subprocess.CalledProcessError as error:
+        raise ContentError(
+            f"cannot list the files of {folder} (is it a git repository?): "
+            f"{error.stderr.decode('utf-8', 'replace').strip()}"
+        ) from error
+    return [name for name in listed.stdout.decode("utf-8", "replace").split("\0") if name]
+
+
+def _unzip(file: Path) -> Iterator[_Entry]:
+    """The same as _walk, for the files in a zip. Nothing is unpacked under a name it chose."""
+    try:
+        archive = ZipFile(file)
+    except (BadZipFile, NotImplementedError, ValueError) as error:
+        raise ContentError(f"{file} is not a zip file that can be read: {error}") from error
+    with archive:
+        left_out: set[str] = set()
+        used_files: set[str] = set()  # in lower case: Windows does not tell capitals apart
+        used_folders: set[str] = set()
+        unpacked = 0
+        for info in sorted(archive.infolist(), key=lambda info: info.filename):
+            name = info.filename
+            *folders, last = parts = name.split("/")
+            if info.is_dir() or any(_is_hidden(part) for part in parts):
+                continue
+            build = next((i for i, part in enumerate(folders) if _is_build_folder(part)), None)
+            if build is not None:
+                name = "/".join(folders[: build + 1])
+                if name not in left_out:
+                    left_out.add(name)
+                    yield name, "build output", bytes
+                continue
+            problem = ""
+            if not _is_safe(name):
+                problem = "its path is not safe to use"
+            elif stat.S_ISLNK(info.external_attr >> 16):
+                problem = "a link"
+            elif _is_read(last):
+                path = name.lower()
+                parents = {path[: match.start()] for match in re.finditer("/", path)}
+                if path in used_files | used_folders or parents & used_files:
+                    problem = "another file or folder has the same path"
+                else:
+                    used_files.add(path)
+                    used_folders |= parents
+                unpacked += info.file_size
+                if unpacked > MAX_UNPACKED_BYTES:
+                    raise ContentError(
+                        f"the text and code in {file} is more than "
+                        f"{MAX_UNPACKED_BYTES // 1_000_000} MB"
+                    )
+            yield name, problem, partial(_read_zipped, archive, info)
+
+
+def _is_safe(name: str) -> bool:
+    """Whether it stays inside the workspace, and Windows can use it as it is."""
+    parts = name.split("/")
+    return not (
+        any(part.endswith((".", " ")) or not part for part in parts)  # also "." and ".."
+        or re.search(r'[\x00-\x1f<>:"\\|?*]', name)
+        or any(PureWindowsPath(part).is_reserved() for part in parts)
+    )
+
+
+def _read_zipped(archive: ZipFile, info: ZipInfo) -> bytes:
+    if info.compress_type not in (ZIP_STORED, ZIP_DEFLATED):
+        raise ValueError("compressed in a way the app cannot read")
+    try:
+        with archive.open(info) as file:
+            return file.read(info.file_size)  # never more, even if the zip lies about the size
+    except (BadZipFile, EOFError, RuntimeError, zlib.error) as error:
+        # A file with a password is a RuntimeError.
+        raise ValueError(f"cannot be unpacked: {error}") from error
 
 
 def _working_form(data: bytes) -> bytes:

@@ -10,24 +10,24 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 
 | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
 |---|---|---|---|---|---|---|
-| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 100% | 9 of 9 | 9.9% |
+| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 100% | 9 of 9 | 9.8% |
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 100% | 3 of 3 | 3.3% |
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 100% | 3 of 3 | 3.3% |
-| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.9% |
-| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.5% |
-| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 20% | 1 of 5 | 5.5% |
-| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.4% |
-| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.5% |
-| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.7% |
-| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.6% |
-| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 0% | 0 of 5 | 5.5% |
-| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65a | 10 | 0% | 0 of 10 | 11.0% |
-| 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.5% |
-| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.7% |
-| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.8% |
-| | **Total** | | **91** | **33.0%** | **30 of 91** | **100%** |
+| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.8% |
+| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.4% |
+| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 6 | 33.3% | 2 of 6 | 6.5% |
+| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.3% |
+| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.4% |
+| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.6% |
+| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.5% |
+| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 0% | 0 of 5 | 5.4% |
+| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65a | 10 | 0% | 0 of 10 | 10.9% |
+| 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.4% |
+| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.6% |
+| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.7% |
+| | **Total** | | **92** | **33.7%** | **31 of 92** | **100%** |
 
-Sizes: 27 Simple, 64 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
+Sizes: 27 Simple, 65 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
 ## How sizes were judged
 
@@ -77,6 +77,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R24 | **Decided** 2026-12-14 (Larry): the app never depends on Larry grading answers. He checks it through the audit and his own testing at the end of each milestone. Rejected: the grader study, blind grading and review checklist (SPIKE-3, REVIEW-3, REVIEW-4). |
 | R27 | **Decided** 2026-12-14 (Larry): the proposal's open issues 1 to 5 are closed: 1 and 2 are his laptop and Max plan, 3 is his level share rule, 4 and 5 are replaced by his scoring rule (rows R10 and R13). |
 | R28 | **Decided** 2026-12-28 (Larry): Milestone 6 starts although the voice prototype misses T-11 and T-12. The targets stay, and the speed is worked on in Milestone 12 (R63) and measured again in R65. Rejected: fixing the speed first, because Milestones 6 to 11 are typed and do not depend on it, and relaxing the targets. |
+| R29 | **Decided** 2026-12-28 (Larry): `ingest` leaves out what git ignores, but reads a file or folder that git ignores when Larry names it himself (INGEST-2). Rejected: refusing it, because naming it is a deliberate choice. |
 | R40 | **Decided** 2026-12-14 (Larry): target Accuracy 90 by default, set in `interviewer.toml`, to be lowered if interviews run too long. |
 | R40 | **Decided** 2026-12-14 (Larry): an interview stops at the time budget, or earlier only when every topic it can still reach is covered to the target Accuracy. Accuracy alone never stops it. Rejected: stopping as soon as Accuracy reaches the target, which would leave unreached topics at 0. |
 
@@ -331,12 +332,17 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 - **Can show:** `interviewer ingest docs/` creates a workspace and prints the files and their sizes.
 - **Built:** `src/interviewer/ingest.py` and `interviewer ingest <path>`, for a folder or a single file. The workspace is `content\<name>-<code>` in the data folder, with a folder `source` that holds the copies in `files` and a `manifest.json` that gives each file's size, number of lines and SHA-256. Running it again replaces only `source`, as a whole, so that what later steps save beside it stays, and a run that fails keeps the earlier copies (Codex's review). Files that cannot be used are named with the reason, links are never followed, and the app's own `content` folder is refused as a source. As planned, except that with its tests it is about 500 lines, so Medium to review. For R29: files of other types, such as code, are only counted so far, and a folder such as `node_modules` is not left out yet. For R30 and R31: a refresh keeps their files, so they must notice by the SHA-256 values that the content changed.
 
-### R29. Code ingest and code map (Medium) · item INGEST-2
-- Accepts a zip file or a local repository; unzips into the workspace, skipping build output and binaries.
+### R29. Code ingest (Medium) · item INGEST-2 (part 1) · Done in [PR #38](https://github.com/larry94555/ai-interviewer/pull/38)
+- Accepts a zip file or a local repository; copies the code into the workspace, skipping build output and binaries.
+- **Can show:** `interviewer ingest repo.zip` creates a workspace with the code files of the repository and prints their lines and sizes.
+- **Built:** `interviewer ingest` also takes a `.zip` file, and reads code as well as documents, from a folder, a zip or a single file. Left out are folders of build output, by name, and what git ignores, because that can be private and later steps send content to Claude (a file or folder that is itself given to the command is read all the same); a zip has no such ignore rules. A zip is read file by file and never unpacked under a path of its own; unsafe and conflicting paths in it are skipped, and one with more than 200 MB of text and code is refused. As planned, except that Larry split off the code map as R29a (2026-12-28), because the two together were too large for one review.
+
+### R29a. Code map (Medium) · item INGEST-2 (part 2)
+- Split from R29 by Larry, 2026-12-28.
 - Generates a code map: files, modules and key symbols, by language aware parsing for Python and TypeScript and a plain fallback for other languages.
 - **Can show:** `interviewer ingest repo.zip` produces `code_map.md` listing modules and key symbols with file and line.
 
-### R30. Chunk summaries (Medium) · items TOPIC-5 (part 1), MODEL-9 (part 1)
+### R30. Chunk summaries (Medium) · items INGEST-2 (part 3), TOPIC-5 (part 1), MODEL-9 (part 1)
 - Map step: summarize each chunk (file, directory, chapter) with the model configured for this role (MODEL-4), keeping source pointers.
 - The modeler's Agent SDK session gets read tools only (Read, Grep, Glob) inside the content workspace; content goes in clearly marked blocks.
 - Summaries cached by content hash.

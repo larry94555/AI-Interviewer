@@ -45,7 +45,7 @@ interviewer config models
 interviewer ask "Explain a hash map in one sentence"
 interviewer spike session
 interviewer spike capacity C:\path\to\a\repository
-interviewer ingest C:\path\to\a\folder
+interviewer ingest C:\path\to\a\repository
 interviewer tree check topics.json
 interviewer tree weights topics.json
 interviewer score topics.json grades.json
@@ -62,7 +62,17 @@ interviewer harness calibrate
 
 `spike capacity` measures how much of your Claude plan a full interview uses. **It uses a real part of your plan:** about 150 to 175 calls, as many as a topic build, a 35 question interview and its final grading (each answer graded 3 times) would make. Give it the folder of a git repository. It sends Claude the text files that git tracks there, up to about 20,000 lines, never the files git ignores, and never through a link. You answer nothing: the answers are made from the statements Claude wrote. Note the plan's usage meter before and after (run `claude`, then type `/usage`). The command ends with a table of completed calls, time and tokens per phase. If it stops early, such as at a plan limit or a cap, the table leaves out the calls that failed or were stopped. What it is for and how to read it: [planning/gates.md](planning/gates.md).
 
-`ingest` reads the Markdown and text files (`.md`, `.markdown`, `.txt`) of a folder and its subfolders, or a single file, and copies them into a workspace of their own. It does not call Claude and does not change the originals. It prints each file with its lines and its size in bytes, then the files it skipped and why, such as an empty one. Code and other formats come later: files of other types are only counted. Links are never followed, and a link given as the folder or file is refused. Files and folders whose name starts with a dot, such as `.git`, are left out without a message. A file must be saved as UTF-8, or as UTF-16 with a byte order mark, which Windows PowerShell writes.
+`ingest` reads a folder with its subfolders, such as a repository or a folder of documents, or a `.zip` file of one, or a single file, and copies what it reads into a workspace of its own. It reads code (Python, TypeScript, JavaScript and most other common languages) and Markdown and text files (`.md`, `.markdown`, `.txt`). It does not call Claude and does not change the originals. It prints each file with its lines and its size in bytes, then what it skipped and why, such as an empty file. Other formats come later: files of other types, settings files such as JSON among them, are only counted.
+
+These are left out:
+
+- files and folders whose name starts with a dot, such as `.git`, without a message;
+- what git ignores, when the folder is in a git repository or holds one. This does not apply to what you name yourself: a file that git ignores is read when you give that file, and so is a folder that git ignores when you give that folder. A zip has no such rules, so do not put files in it that should not be read;
+- folders of build output: `node_modules`, `__pycache__`, `site-packages`, `venv`, `bower_components`, `build`, `dist`, `target`, `obj`, `htmlcov` and `*.egg-info`;
+- links, which are never followed. A link given as the folder or file is refused;
+- files whose name is not valid text;
+- files not saved as UTF-8, or as UTF-16 with a byte order mark, which Windows PowerShell writes;
+- in a zip: files with a password, with a path that is not safe to use, or with the path of another file or folder in it. A zip with more than 200 MB of text and code is refused.
 
 The workspace is a folder in `content` in the data folder, named after the source with a code that belongs to its full path. `source\files` in it holds the copies, with the same paths and line numbers, and `source\manifest.json` lists them. Run the command again after the originals change: it replaces the copies and the manifest, and a file that is gone from the source goes from the workspace too. If that fails, the earlier copies stay: close any program that has a copy open and run it again.
 
