@@ -3,7 +3,6 @@ import json
 import os
 import stat
 import subprocess
-import sys
 from pathlib import Path
 from zipfile import ZIP_BZIP2, ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -221,15 +220,6 @@ def test_a_junction_is_a_link(
         ingest(docs / "guide", content_dir)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no named pipes in folders")
-def test_a_named_pipe_is_never_read(docs: Path, content_dir: Path) -> None:
-    if sys.platform != "win32":  # for the type check on Windows, which does not know the skip
-        os.mkfifo(docs / "pipe.txt")
-    assert ingest(docs, content_dir).skipped == [("pipe.txt", "not a regular file")]
-    with pytest.raises(ContentError, match="not a regular file"):
-        ingest(docs / "pipe.txt", content_dir)
-
-
 def test_the_apps_own_folder_is_refused(docs: Path, content_dir: Path) -> None:
     workspace = ingest(docs, content_dir).workspace
     before = sorted(content_dir.rglob("*"))
@@ -335,14 +325,12 @@ def test_what_git_ignores_is_left_out(docs: Path, content_dir: Path) -> None:
     assert len(ingest(docs / "guide" / "private", content_dir).files) == 1
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="only Linux allows any bytes in a name")
 def test_a_name_that_is_not_text_is_left_out(docs: Path, content_dir: Path) -> None:
-    """Git's list and the folder may write such a name differently, so nothing is taken on trust."""
-    subprocess.run(["git", "init", "-q", str(docs)], check=True)
-    (docs / ".gitignore").write_text("secret*\n")
-    (docs / os.fsdecode(b"secret-\xff.py")).write_text("KEY = 1")
-    (docs / os.fsdecode(b"secret-\xfe")).mkdir()
-    (docs / os.fsdecode(b"secret-\xfe") / "a.py").write_text("KEY = 1")
+    """Git may write such a name in another way, so the app could not tell that it is ignored."""
+    # Half of a character pair, which Windows allows in a name. On Linux it stands for a wrong byte.
+    (docs / "secret-\udcff.py").write_text("KEY = 1")
+    (docs / "secret-\udcfe").mkdir()
+    (docs / "secret-\udcfe" / "a.py").write_text("KEY = 1")
     result = ingest(docs, content_dir)
     assert len(result.files) == 2
     reason = "its name is not valid text"

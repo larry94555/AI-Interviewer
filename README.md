@@ -46,6 +46,7 @@ interviewer ask "Explain a hash map in one sentence"
 interviewer spike session
 interviewer spike capacity C:\path\to\a\repository
 interviewer ingest C:\path\to\a\repository
+interviewer topics summarize C:\path\to\the\workspace
 interviewer tree check topics.json
 interviewer tree weights topics.json
 interviewer score topics.json grades.json
@@ -77,6 +78,12 @@ These are left out:
 The workspace is a folder in `content` in the data folder, named after the source with a code that belongs to its full path. `source\files` in it holds the copies, with the same paths and line numbers, and `source\manifest.json` lists them. Run the command again after the originals change: it replaces the copies and the manifest, and a file that is gone from the source goes from the workspace too. If that fails, the earlier copies stay: close any program that has a copy open and run it again.
 
 If there is code, `source\code_map.md` lists each file of code with its classes, functions and the like, each with its line. Python, TypeScript and JavaScript are read by a parser of the language, so methods are there too. In other languages a line counts when it starts like a definition, such as `func` or `public class`, so methods in Java and functions in C are missing.
+
+`topics summarize` has Claude sum up content that `ingest` has read, as the first step to a topic tree. Give it the workspace folder that `ingest` prints last, in quotes if there is a space in it. **It sends the text of all files in the workspace to Claude**, and makes one call to the `chunk_summarizer` role's model for each part of up to 40,000 characters, line numbers included. It prints the number of calls before it starts: about 30 for 17,000 lines. Small files share a part, and a long file is cut into several.
+
+Each part gets a summary and a list of points worth asking about, each with its file and lines. They are saved in `summaries` in the workspace, one JSON file for each part. Run it again after a new `ingest`: only parts that changed go to Claude, or all of them after a change of the model. If it stops halfway, such as at a usage cap, run it again for the rest. At a cap, or when an answer cannot be used, it first finishes and saves the calls that are already running. Press Ctrl+C to stop at once.
+
+It reads all files at the start. An `ingest` while it runs does not change what it sums up: run `topics summarize` again after it. It refuses a workspace in which a file was changed by anything but `ingest`.
 
 `tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no topic id or claim id used twice. It also reports level shares that do not fit the tree (see below). A topic id looks like `A` or `A.1.2`, and a claim id like `A.1.2-c3`. It does not call Claude. The app cannot build a tree from content yet.
 
