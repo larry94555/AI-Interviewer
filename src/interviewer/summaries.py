@@ -20,9 +20,11 @@ from interviewer.jobs import together
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig
+from interviewer.usage import CapReached
 
 ROLE = "chunk_summarizer"
-CHUNK_CHARS = 40_000  # about 10,000 tokens, as measured for Gate 2
+CHUNK_CHARS = 40_000  # with headers and line numbers; about 10,000 tokens, as in Gate 2
+MOST_LINES = 999_999_999  # in a file: only its number of digits matters
 SIDE_BY_SIDE = 3  # sessions open at once; each is a Claude Code process of its own
 
 SYSTEM_PROMPT = """\
@@ -78,18 +80,16 @@ class ChunkSummary(Summary):
 class Chunk:
     spans: list[Span] = field(default_factory=list)
     text: str = ""  # with a header for each span and a number before each line
-    chars: int = 0  # of the content alone
 
     def add(self, file: str, rows: list[tuple[int, str]]) -> None:
         span = Span(file=file, first_line=rows[0][0], last_line=rows[-1][0])
-        name = json.dumps(file, ensure_ascii=False)
         self.spans.append(span)
-        self.text += f"=== {name}, lines {span.first_line} to {span.last_line} ===\n"
+        self.text += _header(file, span.first_line, span.last_line)
         self.text += "".join(f"{number}\t{line}\n" for number, line in rows)
-        self.chars += _size(rows)
 
     def holds(self, point: Point) -> bool:
-        return any(
+        """Whether it says something and leads to lines of this part."""
+        return bool(point.text.strip()) and any(
             point.file == span.file
             and span.first_line <= point.first_line <= point.last_line <= span.last_line
             for span in self.spans
@@ -115,8 +115,8 @@ def split(files: Iterable[tuple[str, str]]) -> list[Chunk]:
             room = CHUNK_CHARS if folder == last_folder else CHUNK_CHARS // 2
             if (
                 not chunks
-                or chunks[-1].chars >= room
-                or chunks[-1].chars + _size(rows) > CHUNK_CHARS
+                or len(chunks[-1].text) >= room
+                or len(chunks[-1].text) + _header_size(file) + _size(rows) > CHUNK_CHARS
             ):
                 chunks.append(Chunk())
             chunks[-1].add(file, rows)
@@ -129,11 +129,13 @@ def _pieces(file: str, text: str) -> Iterator[list[tuple[int, str]]]:
     markdown = file.lower().endswith((".md", ".markdown"))
     rows: list[tuple[int, str]] = []
     size = 0
+    limit = CHUNK_CHARS - _header_size(file)
+    longest = limit - _size([(MOST_LINES, "")])  # line
     # Not splitlines(), which also splits at characters that do not end a line in an editor.
     for number, line in enumerate(text.removesuffix("\n").split("\n"), start=1):
-        for at in range(0, len(line) or 1, CHUNK_CHARS - 1):  # a longer line is cut as well
-            row = (number, line[at : at + CHUNK_CHARS - 1])
-            while rows and size + _size([row]) > CHUNK_CHARS:
+        for at in range(0, len(line) or 1, longest):  # a longer line is cut as well
+            row = (number, line[at : at + longest])
+            while rows and size + _size([row]) > limit:
                 cut = _section_start(rows, markdown)
                 yield rows[:cut]
                 rows = rows[cut:]
@@ -156,8 +158,17 @@ def _section_start(rows: list[tuple[int, str]], markdown: bool) -> int:
     return len(rows)
 
 
+def _header(file: str, first_line: int, last_line: int) -> str:
+    return f"=== {json.dumps(file, ensure_ascii=False)}, lines {first_line} to {last_line} ===\n"
+
+
+def _header_size(file: str) -> int:
+    """The most characters it can have."""
+    return len(_header(file, MOST_LINES, MOST_LINES))
+
+
 def _size(rows: list[tuple[int, str]]) -> int:
-    return sum(len(line) + 1 for _, line in rows)
+    return sum(len(str(number)) + len(line) + 2 for number, line in rows)  # a tab and a line end
 
 
 async def summarize(
@@ -168,26 +179,35 @@ async def summarize(
     folder = workspace / "summaries"
     model = models.model_for(ROLE)
     files = [folder / f"{_key(chunk, model)}.json" for chunk in chunks]
-    done = [_load(file) for file in files]
+    done = [_load(file, chunk) for file, chunk in zip(files, chunks, strict=True)]
     missing = [number for number, summary in enumerate(done) if summary is None]
     print(f"Parts: {len(chunks)}, already summarized: {len(chunks) - len(missing)}")
     print(f"Claude calls that follow: {len(missing)}, to {model}", flush=True)
     waiting = iter(missing)
+    failed: list[CapReached | ModelError] = []
 
-    async def worker() -> None:  # one that fails takes no further part
+    async def worker() -> None:
         for number in waiting:
             chunk = chunks[number]
-            summary = await _ask(client, chunk, number + 1)
+            try:
+                summary = await _ask(client, chunk, number + 1)
+            except (CapReached, ModelError) as error:
+                failed.append(error)
+                return
             _save(summary, files[number])
             done[number] = summary
             print(
                 f"Part {number + 1} of {len(chunks)}: {chunk}, points: {len(summary.points)}",
                 flush=True,
             )
+            if failed:  # no new calls, but those of the others were paid for: they are finished
+                return
 
     try:
         folder.mkdir(exist_ok=True)
         await together([worker() for _ in range(SIDE_BY_SIDE)])
+        if failed:
+            raise failed[0]
     except OSError as error:
         raise ContentError(f"cannot write in {folder}: {error.strerror}") from error
     finally:
@@ -199,7 +219,11 @@ async def summarize(
 async def _ask(client: ModelClient, chunk: Chunk, number: int) -> ChunkSummary:
     start = time.perf_counter()
     log_event(
-        logging.INFO, "topic.chunk.start", part=number, files=len(chunk.spans), chars=chunk.chars
+        logging.INFO,
+        "topic.chunk.start",
+        part=number,
+        files=len(chunk.spans),
+        chars=len(chunk.text),
     )
     points: list[Point] = []
     wrong = 0
@@ -215,7 +239,7 @@ async def _ask(client: ModelClient, chunk: Chunk, number: int) -> ChunkSummary:
             answer = Summary.model_validate(data)
         except ValidationError as error:
             raise ModelError(f"Claude gave no usable summary of part {number}") from error
-        points = [point for point in answer.points if chunk.holds(point) and point.text.strip()]
+        points = [point for point in answer.points if chunk.holds(point)]
         wrong = len(answer.points) - len(points)
         # A part with little in it may have no points, but not only wrong ones.
         if not answer.summary.strip() or (wrong and not points):
@@ -249,11 +273,14 @@ def _key(chunk: Chunk, model: str) -> str:
     return hashlib.sha256(asked.encode()).hexdigest()[:32]
 
 
-def _load(file: Path) -> ChunkSummary | None:
+def _load(file: Path, chunk: Chunk) -> ChunkSummary | None:
+    """None if there is none yet, or a damaged one, which is made again."""
     try:
-        return ChunkSummary.model_validate_json(file.read_bytes())
-    except (OSError, ValidationError):  # none yet, or a damaged one, which is made again
+        saved = ChunkSummary.model_validate_json(file.read_bytes())
+    except (OSError, ValidationError):
         return None
+    right = saved.spans == chunk.spans and all(chunk.holds(point) for point in saved.points)
+    return saved if right and saved.summary.strip() else None
 
 
 def _save(summary: ChunkSummary, file: Path) -> None:

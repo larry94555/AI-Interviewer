@@ -30,6 +30,7 @@ from interviewer.logs import log_event
 
 TEXT_SUFFIXES = (".md", ".markdown", ".txt")
 MANIFEST_VERSION = 1
+PUBLISHING_LOCK = "publishing.lock"  # beside the workspaces
 # Folders that tools fill, in lower case. In a repository, git's ignore rules leave out the rest.
 BUILD_FOLDERS = {
     *("__pycache__", "bower_components", "build", "dist", "htmlcov", "node_modules", "obj"),
@@ -343,24 +344,36 @@ def _manifest(root: Path, files: list[IngestedFile]) -> str:
 
 
 def load_content(workspace: Path) -> list[tuple[str, str]]:
-    """The path and the text of each file in a workspace, in the order they were read."""
-    files = workspace.resolve() / "source" / "files"
+    """The path and the text of each file in a workspace, in the order they were read.
+
+    All of one version: an ingest cannot replace them meanwhile, and a changed file is refused.
+    """
+    workspace = workspace.resolve()
+    files = workspace / "source" / "files"
     try:
-        manifest = json.loads((files.parent / "manifest.json").read_text("utf-8"))
-        if manifest["version"] != MANIFEST_VERSION:
-            raise ValueError("another version")
-        content = []
-        for name in (file["path"] for file in manifest["files"]):
-            path = (files / name).resolve()
-            if not path.is_relative_to(files):
-                raise ValueError("a path that leads out of the workspace")
-            content.append((name, path.read_bytes().decode("utf-8")))
-        return content
+        if not files.is_dir():  # so that no lock file is made beside just any folder
+            raise ValueError("no files")
+        with one_at_a_time(workspace.parent / PUBLISHING_LOCK):
+            manifest = json.loads((files.parent / "manifest.json").read_text("utf-8"))
+            if manifest["version"] != MANIFEST_VERSION:
+                raise ValueError("another version")
+            content = []
+            for file in manifest["files"]:
+                path = (files / file["path"]).resolve()
+                if not path.is_relative_to(files):
+                    raise ValueError("a path that leads out of the workspace")
+                data = path.read_bytes()
+                if hashlib.sha256(data).hexdigest() != file["sha256"]:
+                    raise ValueError("a file that was changed")
+                content.append((file["path"], data.decode("utf-8")))
+            return content
+    except LockError as error:
+        raise ContentError(str(error)) from error
     except (OSError, ValueError, KeyError, TypeError) as error:
         log_event(logging.ERROR, "content.load.failed", error=type(error).__name__)
         raise ContentError(
-            f"{workspace} is not a complete workspace. Run `interviewer ingest` on the content, "
-            "and give the folder that it prints last"
+            f"{workspace} is not a complete workspace, or a file in it was changed. Run "
+            "`interviewer ingest` on the content, and give the folder that it prints last"
         ) from error
 
 
@@ -370,7 +383,7 @@ def _publish(new: Path, workspace: Path) -> bool:
     Files and manifest are replaced together, as one folder. If that fails, the earlier folder
     goes back. If even that fails, it stays beside it as "earlier", and the next run puts it back.
     """
-    with one_at_a_time(workspace.parent / "publishing.lock"):
+    with one_at_a_time(workspace.parent / PUBLISHING_LOCK):
         workspace.mkdir(exist_ok=True)
         current, earlier = workspace / "source", workspace / "earlier"
         if current.exists():

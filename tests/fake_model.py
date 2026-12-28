@@ -14,7 +14,8 @@ ScriptedAnswer = list[str] | dict[str, Any]
 class FakeModelClient:
     """Each role has its own script, so roles that run side by side don't take each other's."""
 
-    def __init__(self, script: Mapping[str, Sequence[ScriptedAnswer]]) -> None:
+    def __init__(self, script: Mapping[str, Sequence[ScriptedAnswer]], delay: float = 0) -> None:
+        self.delay = delay  # seconds before each piece of an answer
         self._answers = {role: iter(answers) for role, answers in script.items()}
         self.prompts: list[tuple[str, str]] = []  # (role, prompt), in the order they were sent
 
@@ -67,7 +68,7 @@ class FakeModelSession:
             yield Reply(text, data=answer if isinstance(answer, dict) else None)
 
     async def _wait(self) -> None:
-        await asyncio.sleep(0)  # let other tasks run, as waiting for Claude would
+        await asyncio.sleep(self._client.delay)  # let other tasks run, as waiting for Claude would
         assert not self.closed, "the session is closed"
 
     async def interrupt(self) -> None:
