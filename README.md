@@ -83,7 +83,9 @@ If there is code, `source\code_map.md` lists each file of code with its classes,
 
 Each part gets a summary and a list of points worth asking about, each with its file and lines. They are saved in `summaries` in the workspace, one JSON file for each part. Run it again after a new `ingest`: only parts that changed go to Claude, or all of them after a change of the model. If it stops halfway, such as at a usage cap, run it again for the rest. At a cap, or when an answer cannot be used, it first finishes and saves the calls that are already running. Press Ctrl+C to stop at once.
 
-It reads all files at the start. An `ingest` while it runs does not change what it sums up: run `topics summarize` again after it. It refuses a workspace in which a file was changed by anything but `ingest`.
+To understand a part, Claude may look things up in the rest of the workspace, with tools that can only read. The app checks each use and refuses anything outside the workspace. Looking things up belongs to the same call for the usage caps, but it uses more of your plan. A change in another file does not make a summary again, even if Claude looked at that file.
+
+Do not run `ingest` on the same content while it runs: Windows may refuse to replace the files that are in use. It refuses a workspace in which a file was changed by anything but `ingest`.
 
 `tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no topic id or claim id used twice. It also reports level shares that do not fit the tree (see below). A topic id looks like `A` or `A.1.2`, and a claim id like `A.1.2-c3`. It does not call Claude. The app cannot build a tree from content yet.
 

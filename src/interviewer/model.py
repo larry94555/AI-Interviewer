@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
 
@@ -45,11 +46,18 @@ class ModelSession(Protocol):
 
 class ModelClient(Protocol):
     def open_session(
-        self, role: str, system_prompt: str, schema: dict[str, Any] | None = None
+        self,
+        role: str,
+        system_prompt: str,
+        schema: dict[str, Any] | None = None,
+        read_folder: Path | None = None,
     ) -> AbstractAsyncContextManager[ModelSession]:
         """Start a conversation for a role such as ``interviewer``; leaving the block closes it.
 
         With a JSON schema, every answer in the session is structured output. The schema is set
         here and not per prompt because the Agent SDK fixes it when a session starts.
+
+        With a folder, Claude may look things up in the files inside it while it answers, and
+        nowhere else. Without one it has no tools at all. It can never write or run anything.
         """
         ...

@@ -42,10 +42,15 @@ class CappedModelClient:
 
     @asynccontextmanager
     async def open_session(
-        self, role: str, system_prompt: str, schema: dict[str, Any] | None = None
+        self,
+        role: str,
+        system_prompt: str,
+        schema: dict[str, Any] | None = None,
+        read_folder: Path | None = None,
     ) -> AsyncIterator["_CappedSession"]:
         model = self._config.model_for(role)
-        async with self._client.open_session(role, system_prompt, schema) as session:
+        opening = self._client.open_session(role, system_prompt, schema, read_folder)
+        async with opening as session:
             capped = _CappedSession(self, session, model)
             try:
                 yield capped

@@ -10,12 +10,14 @@ import time
 from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    HookMatcher,
     ResultMessage,
     StreamEvent,
 )
@@ -23,6 +25,7 @@ from claude_agent_sdk import (
 from interviewer.logs import log_event
 from interviewer.model import ModelError, Reply
 from interviewer.model_config import ModelConfig
+from interviewer.read_guard import READ_TOOLS, ReadGuard
 
 _USAGE = (
     "input_tokens",
@@ -36,12 +39,16 @@ _USAGE = (
 _CLAUDE_CODE_ENV = {
     # Don't add the user's saved Claude Code memory to the prompt.
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+    # A CLAUDE.md in the content is something to read, never instructions.
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
     # No calls of its own to name the session: the usage caps would not see them.
     "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
     # Never switch to another model by itself: that would go around the model gate.
     "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK": "1",
     "CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK": "1",
 }
+# Looking up a file is a turn, and so is the answer. Only a session that goes astray needs so many.
+MAX_TURNS_WITH_TOOLS = 30
 
 
 class AgentSdkClient:
@@ -52,12 +59,16 @@ class AgentSdkClient:
 
     @asynccontextmanager
     async def open_session(
-        self, role: str, system_prompt: str, schema: dict[str, Any] | None = None
+        self,
+        role: str,
+        system_prompt: str,
+        schema: dict[str, Any] | None = None,
+        read_folder: Path | None = None,
     ) -> AsyncIterator["_AgentSdkSession"]:
         model = self._config.model_for(role)
         _check_address()
         start = time.perf_counter()
-        client = ClaudeSDKClient(_options(model, system_prompt, schema))
+        client = ClaudeSDKClient(_options(model, system_prompt, schema, read_folder))
         try:
             try:
                 await client.connect()
@@ -88,9 +99,14 @@ class AgentSdkClient:
             await client.disconnect()
 
 
-def _options(model: str, system_prompt: str, schema: dict[str, Any] | None) -> ClaudeAgentOptions:
-    """Claude Code as a plain model: no tools, and nothing taken from the user's own setup."""
-    return ClaudeAgentOptions(
+def _options(
+    model: str, system_prompt: str, schema: dict[str, Any] | None, read_folder: Path | None
+) -> ClaudeAgentOptions:
+    """Claude Code as a plain model: nothing taken from the user's own setup, and no tools.
+
+    With a folder it gets the read tools, and the guard checks each use of them.
+    """
+    options = ClaudeAgentOptions(
         model=model,
         system_prompt=system_prompt,
         output_format={"type": "json_schema", "schema": schema} if schema is not None else None,
@@ -102,6 +118,15 @@ def _options(model: str, system_prompt: str, schema: dict[str, Any] | None) -> C
         verbatim_prompts=True,  # "@file" and "/command" in a prompt are only text
         extra_args={"no-session-persistence": None},  # conversations are not saved on disk
     )
+    if read_folder is not None:
+        folder = read_folder.resolve()
+        options.cwd = folder
+        options.tools = list(READ_TOOLS)
+        options.permission_mode = "dontAsk"  # what the guard does not allow is denied
+        # "block": a guard that fails allows nothing.
+        options.hooks = {"PreToolUse": [HookMatcher(hooks=[ReadGuard(folder)], on_failure="block")]}
+        options.max_turns = MAX_TURNS_WITH_TOOLS
+    return options
 
 
 def _check_address() -> None:

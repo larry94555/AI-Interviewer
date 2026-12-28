@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from interviewer.model import Reply
@@ -17,12 +18,18 @@ class FakeModelClient:
     def __init__(self, script: Mapping[str, Sequence[ScriptedAnswer]], delay: float = 0) -> None:
         self.delay = delay  # seconds before each piece of an answer
         self._answers = {role: iter(answers) for role, answers in script.items()}
+        self.read_folders: list[Path | None] = []  # one for each session
         self.prompts: list[tuple[str, str]] = []  # (role, prompt), in the order they were sent
 
     @asynccontextmanager
     async def open_session(
-        self, role: str, system_prompt: str, schema: dict[str, Any] | None = None
+        self,
+        role: str,
+        system_prompt: str,
+        schema: dict[str, Any] | None = None,
+        read_folder: Path | None = None,
     ) -> AsyncIterator["FakeModelSession"]:
+        self.read_folders.append(read_folder)
         session = FakeModelSession(self, role, structured=schema is not None)
         try:
             yield session

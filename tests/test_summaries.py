@@ -120,6 +120,7 @@ def test_saves_a_summary_of_each_part(
     assert "Part 1 of 2: a/one.md lines 1 to 2501, points: 2\n" in output
     assert "Summaries: 2, points: 3\n" in output
 
+    assert client.read_folders == [workspace / "source"] * 2
     # The content stands in a block that it cannot end itself.
     blocks = [
         re.fullmatch(r"<(content-\w{16})>\n(.*)</\1>", prompt, re.S) for _, prompt in client.prompts

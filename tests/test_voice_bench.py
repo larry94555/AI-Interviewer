@@ -71,7 +71,11 @@ class StallingClient:
 
     @asynccontextmanager
     async def open_session(
-        self, role: str, system_prompt: str, schema: dict[str, Any] | None = None
+        self,
+        role: str,
+        system_prompt: str,
+        schema: dict[str, Any] | None = None,
+        read_folder: Path | None = None,
     ) -> AsyncIterator["StallingClient"]:
         try:
             yield self
