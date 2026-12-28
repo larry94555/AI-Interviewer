@@ -394,7 +394,7 @@ The browser app: a local server, the tree review screen and the chat window. Aft
 - **Can show:** `interviewer serve` opens a page on `localhost` that shows "connected"; the server refuses connections from other machines.
 - **Built:** `src/interviewer/server.py` and `interviewer serve`, which opens `http://127.0.0.1:8760`; the port is a new setting, `port`. The messages are in `src/interviewer/protocol.py`, all as JSON, sound as base64 *(default)*, and the same types are in `web/protocol.ts`. The page's source is in `web`, and its bundle is in the repository, so only a change to the page needs Node.js *(default)*; a test fails when the bundle is older than the source. As planned, with one addition: other web sites open in the same browser are refused too, because they can reach `127.0.0.1`. For R34 to R36a: that check is on the WebSocket only, so a request over HTTP that changes something must check its `Origin` as well.
 
-### R34. Tree review and edit on the server (Medium) · item TOPIC-8 (part 1)
+### R34. Tree review and edit on the server (Medium) · item TOPIC-8 (part 1) · Done in [PR #46](https://github.com/larry94555/ai-interviewer/pull/46)
 - API to read the tree, edit topics and claims, change level shares and set level 1 importance weights; every edit is validated with the shape and weight checks.
 - Edits saved as a new version of `topics.json`; a review flag per content, on by default for new content.
 - Log line: `tree.edit`.
