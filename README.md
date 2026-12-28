@@ -85,7 +85,7 @@ Each part gets a summary and a list of points worth asking about, each with its 
 
 To understand a part, Claude may look things up in the other files, with tools that can only read. It gets a copy of the workspace to look in, which is deleted at the end, and the app refuses everything outside it. A summary for which it looked something up is made again when any file changes, because the app cannot tell which change matters.
 
-Each time Claude goes on after looking something up is another call for the usage caps. After 10 calls for a part it is told to answer, and at 15 it is stopped. A part that is stopped at a cap starts over in the next run, so **set a cap that applies here to at least 15**: then every run finishes at least one part. With 45 or more, three parts are summed up at the same time, else fewer. If Claude asks for a tool that does not exist, one more call can start before the app can stop it, at most one for each part that is running. It is counted, so the count can end up to 3 above the cap.
+Each time Claude goes on after looking something up is another call for the usage caps. After 10 calls for a part it is told to answer, and at 15 it is stopped. A part that is stopped at a cap starts over in the next run, so **set a cap that applies here to at least 15**: then a run finishes at least one part, as long as 15 calls are left when it starts (other runs share a cap per day) and Claude's answer can be used. With 45 or more, three parts are summed up at the same time, else fewer. If Claude asks for a tool that does not exist, one more call can start before the app can stop it, at most one for each part that is running. It is counted, so one run can end up to 3 above the cap. Several runs at the same time that share a cap per day can each do so.
 
 An `ingest` while it runs does not change what it sums up: run `topics summarize` again after it. It refuses a workspace in which a file was changed by anything but `ingest`.
 
@@ -254,7 +254,7 @@ all = 500
 claude-opus-5-6 = 50
 ```
 
-When a cap is reached, the app stops before the next call and says which cap it was and how to go on. (`topics summarize` can go over it by up to 3 calls in a rare case, described there.) Every call is counted, with or without caps, in `model_calls.db` in the data folder. A call that fails or is interrupted counts too. `interviewer config models` prints the caps and today's calls.
+When a cap is reached, the app stops before the next call and says which cap it was and how to go on. (`topics summarize` can go over it by up to 3 calls for each run in a rare case, described there.) Every call is counted, with or without caps, in `model_calls.db` in the data folder. A call that fails or is interrupted counts too. `interviewer config models` prints the caps and today's calls.
 
 ## Checks
 
