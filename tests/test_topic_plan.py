@@ -32,13 +32,13 @@ class Planner(FakeModelClient):
             point = {"text": f"Point of {file}", "file": file, "first_line": 1, "last_line": 2}
             return {"summary": f"About {file}.", "points": [point]}
         self.asked.append(prompt)
-        plan = {"topics": [topic(title, level) for title, level in TOPICS]}
+        plan = {"topics": [topic(title, level) for title, level in TOPICS], "left_out": []}
         next(self.changes, lambda _: None)(plan)
         return plan
 
 
 def topic(title: str, level: int) -> dict[str, Any]:
-    return {"level": level, "title": title, "about": f"All of {title}.", "parts": [1]}
+    return {"level": level, "title": title, "about": f"All of {title}.", "parts": [1, 2]}
 
 
 @pytest.fixture
@@ -85,6 +85,7 @@ def test_plans_the_topics_from_the_summaries(
         "  B.2 Locks: All of Locks.\n"
         "C Errors: All of Errors.\n"
         "Topics: 5, main topics: 3\n"
+        "Parts of the content in no topic: 0\n"
     ) in capsys.readouterr().out
     (prompt,) = client.asked
     block = re.fullmatch(r"<(content-\w{16})>\n(.*)</\1>", prompt, re.S)
@@ -119,13 +120,32 @@ def test_a_plan_is_made_again_only_when_something_changed(
     assert (run(client), len(client.prompts)) == (0, 1)
 
 
-@pytest.mark.parametrize("damage", ["{", '{"topics": []}'])
+@pytest.mark.parametrize("damage", ["{", '{"topics": [], "left_out": []}'])
 def test_a_damaged_plan_is_made_again(workspace: Path, run: Run, damage: str) -> None:
     run(Planner())
     (file,) = (workspace / "topic_answers").iterdir()
     file.write_text(damage, "utf-8")
     client = Planner()
     assert (run(client), len(client.prompts)) == (0, 1)
+
+
+def omit(plan: dict[str, Any], *reasons: str) -> None:
+    """Part 2 is then in no topic."""
+    for planned in plan["topics"]:
+        planned["parts"] = [1, 1]
+    plan["left_out"] = [{"part": 2, "reason": reason} for reason in reasons]
+
+
+def test_a_part_that_is_left_out_on_purpose_is_shown(
+    workspace: Path, run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = Planner(lambda plan: omit(plan, "Only filler."))
+    assert (run(client), len(client.asked)) == (0, 1)
+    shown = "In no topic: Only filler.\n  b/two.md lines 1 to 2501\nTopics: 5, main topics: 3\n"
+    assert shown + "Parts of the content in no topic: 1\n" in capsys.readouterr().out
+    assert events(workspace, "topic.plan.end")[0]["left_out"] == 1
+    assert run(Planner()) == 0  # the saved plan shows it too
+    assert shown in capsys.readouterr().out
 
 
 def first_topic(**fields: Any) -> Change:
@@ -144,7 +164,15 @@ def first_topic(**fields: Any) -> Change:
             "'Deep': level 5 cannot follow level 4, and levels go from 1 to 4",
         ),
         (first_topic(level=0), "'Start': level 0 cannot follow level 0"),
-        (first_topic(title=" "), "A: the title is empty"),
+        (first_topic(title=" "), "A ' ': title is empty"),
+        (first_topic(about="\n"), "A 'Start': about is empty"),
+        (first_topic(title="SAVING "), "B 'Saving': a topic beside it has the same title"),
+        (
+            lambda plan: plan["topics"][3].update(about="all of  files."),
+            "B.2 'Locks': a topic beside it has the same about",
+        ),
+        (lambda plan: omit(plan), "part 2 is in no topic, and left_out gives no reason for it"),
+        (lambda plan: omit(plan, " "), "part 2 is in no topic, and left_out gives no reason"),
         (first_topic(parts=[]), "A 'Start': parts must name some of 1 to 2"),
         (first_topic(parts=[3]), "A 'Start': parts must name some of 1 to 2"),
         (first_topic(parts="all"), "topics[0].parts: Input should be"),

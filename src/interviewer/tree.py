@@ -26,6 +26,10 @@ MAIN_TOPICS = (3, 8)
 SUBTOPICS = (2, 8)  # of a topic that has any
 CLAIMS = (5, 15)
 
+# The most topics in a tree that is built or simulated: the size that the target for the Mastery
+# Score's error is about (T-2). A tree written by hand may have more.
+MAX_TOPICS = 60
+
 # Points for each level, by the number of levels in the tree (SCORE-2).
 DEFAULT_SHARES: dict[int, tuple[float, ...]] = {
     1: (100,),

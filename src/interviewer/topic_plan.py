@@ -5,12 +5,12 @@ import json
 import logging
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from string import ascii_uppercase
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from interviewer.harness import MAX_TOPICS
 from interviewer.ingest import ContentError, copy_content
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelError, Reply
@@ -28,6 +28,7 @@ from interviewer.tree import (
     CLAIMS,
     DEFAULT_SHARES,
     MAIN_TOPICS,
+    MAX_TOPICS,
     SUBTOPICS,
     MainTopic,
     Topic,
@@ -58,8 +59,8 @@ modules, data flows and design decisions, then specific behaviors, edge cases an
 and "what happens when").
 - For documents and talks, level 1 is the core arguments. Below it come the points that support \
 them, then specifics such as definitions, numbers and examples.
-- Go by meaning, not by files: a topic can draw on several parts, and what matters little is left \
-out. No two topics cover the same thing.
+- Go by meaning, not by files: a topic can draw on several parts. No two topics cover the \
+same thing.
 - {MAIN_TOPICS[0]} to {MAIN_TOPICS[1]} topics at level 1. If there are more, group them under an \
 extra level. A topic has no subtopics, or {SUBTOPICS[0]} to {SUBTOPICS[1]}. At most {LEVELS} \
 levels, and at most {MAX_TOPICS} topics in all; 15 to 40 suit most content, fewer if it is small.
@@ -70,7 +71,10 @@ List the topics in the order of the tree, each one directly before its subtopics
 - level: 1 for a main topic, 2 for its subtopics, and so on.
 - title: a few words.
 - about: one or two sentences on what belongs to the topic itself and not to its subtopics.
-- parts: the numbers of the parts of the content that it draws on.
+- parts: the numbers of all parts of the content that it draws on.
+
+In left_out, name each part that no topic draws on, with the reason in one sentence. Leave a part \
+out only if it holds nothing worth asking about, such as generated text or a license.
 
 {_DATA_NOTE}"""
 
@@ -86,20 +90,30 @@ class OutlineTopic(_Model):
     parts: list[int]
 
 
+class LeftOut(_Model):
+    part: int
+    reason: str
+
+
 class Outline(_Model):
     """What Claude answers. The levels make the tree, so that no id can be wrong."""
 
     topics: list[OutlineTopic]
+    left_out: list[LeftOut]
+
+
+@dataclass(frozen=True)
+class Plan:
+    topics: dict[str, OutlineTopic]  # each by its id, such as B.2, in the order of the tree
+    left_out: list[tuple[Chunk, str]]  # the parts of the content in no topic, and the reason
 
 
 class _Unusable(Exception):
     """An answer breaks the rules. The message tells Claude which."""
 
 
-async def plan_topics(
-    client: ModelClient, models: ModelConfig, workspace: Path
-) -> dict[str, OutlineTopic]:
-    """Each topic by its id, such as B.2, in the order of the tree. They have no claims yet."""
+async def plan_topics(client: ModelClient, models: ModelConfig, workspace: Path) -> Plan:
+    """The topics of the content. They have no claims yet."""
     # One copy for everything, so that all of it is of the same version (see ``summarize``).
     with tempfile.TemporaryDirectory(prefix="interviewer-", ignore_cleanup_errors=True) as folder:
         copy = Path(folder)
@@ -114,13 +128,13 @@ async def plan_topics(
         file = workspace / "topic_answers" / f"{key}.json"
         try:
             outline = Outline.model_validate_json(file.read_bytes())
-            return _read_outline(outline, len(chunks))
+            return _read_outline(outline, chunks)
         except (OSError, ValidationError, _Unusable):
             pass  # not asked yet, or the file is damaged
         try:
             file.parent.mkdir(exist_ok=True)  # before the call, so that no answer is lost
             print(f"Asking {model} for the topics", flush=True)
-            outline, plan = await _ask(client, material, copy, len(chunks))
+            outline, plan = await _ask(client, material, copy, chunks)
             save(outline.model_dump_json(indent=2), file)
         except OSError as error:
             raise ContentError(f"cannot write in {file.parent}: {error.strerror}") from error
@@ -152,12 +166,12 @@ def _material(chunks: list[Chunk], summaries: list[ChunkSummary]) -> str:
 
 
 async def _ask(
-    client: ModelClient, material: str, copy: Path, parts: int
-) -> tuple[Outline, dict[str, OutlineTopic]]:
+    client: ModelClient, material: str, copy: Path, chunks: list[Chunk]
+) -> tuple[Outline, Plan]:
     """When an answer is unusable, Claude is told why, and asked again in the same session."""
     start = time.perf_counter()
-    log_event(logging.INFO, "topic.plan.start", parts=parts, chars=len(material))
-    plan: dict[str, OutlineTopic] = {}
+    log_event(logging.INFO, "topic.plan.start", parts=len(chunks), chars=len(material))
+    plan = None
     attempt = 0
     try:
         prompt = marked(material)
@@ -171,7 +185,7 @@ async def _ask(
                         data = item.data
                 try:
                     outline = Outline.model_validate(data)
-                    plan = _read_outline(outline, parts)
+                    plan = _read_outline(outline, chunks)
                     return outline, plan
                 except (ValidationError, _Unusable) as error:
                     problem = explain(error) if isinstance(error, ValidationError) else str(error)
@@ -186,20 +200,23 @@ async def _ask(
         log_event(
             logging.INFO if plan else logging.ERROR,
             "topic.plan.end",
-            topics=len(plan),
+            topics=len(plan.topics) if plan else 0,
+            left_out=len(plan.left_out) if plan else 0,
             retries=max(attempt - 1, 0),
             seconds=round(time.perf_counter() - start, 3),
-            finished=bool(plan),
+            finished=plan is not None,
         )
 
 
-def _read_outline(answer: Outline, parts: int) -> dict[str, OutlineTopic]:
-    """Each topic by its id, such as B.2, in the order of the tree."""
+def _read_outline(answer: Outline, chunks: list[Chunk]) -> Plan:
+    """The plan, if it keeps the rules. Each problem is named, so that Claude can correct it."""
     mains = sum(topic.level == 1 for topic in answer.topics)
     if mains > MAIN_TOPICS[1]:  # so that the letters are enough for the ids
         raise _Unusable(f"\n  {mains} topics at level 1, must be at most {MAIN_TOPICS[1]}")
-    plan: dict[str, OutlineTopic] = {}
+    numbers = range(1, len(chunks) + 1)
+    topics: dict[str, OutlineTopic] = {}
     problems = []
+    siblings: set[tuple[str, str]] = set()  # the id of the parent, with a title or a description
     at: list[int] = []  # the number of the current topic on each level
     for topic in answer.topics:
         if not 1 <= topic.level <= min(len(at) + 1, LEVELS):
@@ -210,28 +227,42 @@ def _read_outline(answer: Outline, parts: int) -> dict[str, OutlineTopic]:
         at = [*at, 0][: topic.level]
         at[-1] += 1
         id_ = ".".join([ascii_uppercase[at[0] - 1], *map(str, at[1:])])
-        if not topic.title.strip():
-            problems.append(f"{id_}: the title is empty")
-        if not topic.parts or not all(1 <= part <= parts for part in topic.parts):
-            problems.append(f"{id_} {topic.title!r}: parts must name some of 1 to {parts}")
-        plan[id_] = topic
-    if len(answer.topics) > MAX_TOPICS:
-        problems.append(f"{len(answer.topics)} topics, must be at most {MAX_TOPICS}")
+        for name, text in (("title", topic.title), ("about", topic.about)):
+            same = (f"{id_.rpartition('.')[0]} {name}", " ".join(text.casefold().split()))
+            if not same[1]:
+                problems.append(f"{id_} {topic.title!r}: {name} is empty")
+            elif same in siblings:
+                problems.append(f"{id_} {topic.title!r}: a topic beside it has the same {name}")
+            siblings.add(same)
+        if not topic.parts or not all(part in numbers for part in topic.parts):
+            problems.append(f"{id_} {topic.title!r}: parts must name some of 1 to {len(chunks)}")
+        topics[id_] = topic.model_copy(update={"parts": sorted(set(topic.parts))})
+    used = {part for topic in topics.values() for part in topic.parts}
+    reasons = {left.part: left.reason.strip() for left in answer.left_out}
+    # Not left out silently: the score would seem to be about all of the content.
+    for part in numbers:
+        if part not in used and not reasons.get(part):
+            problems.append(f"part {part} is in no topic, and left_out gives no reason for it")
+    if len(topics) > MAX_TOPICS:
+        problems.append(f"{len(topics)} topics, must be at most {MAX_TOPICS}")
     if not problems:
-        shape = shape_problems(_tree(plan), claims=False)
+        shape = shape_problems(_tree(topics), claims=False)
         problems = [f"{node}: {what}" for node, what in shape]
     if problems:
         raise _Unusable("".join(f"\n  {problem}" for problem in problems))
-    return plan
+    left_out = [(chunks[part - 1], reasons[part]) for part in numbers if part not in used]
+    return Plan(topics, left_out)
 
 
-def _tree(plan: dict[str, OutlineTopic]) -> TopicTree:
+def _tree(topics: dict[str, OutlineTopic]) -> TopicTree:
     def topic(id_: str) -> Topic:
         return Topic(
             id=id_,
-            title=plan[id_].title,
+            title=topics[id_].title,
             claims=(),
-            subtopics=tuple(topic(other) for other in plan if other.rpartition(".")[0] == id_),
+            subtopics=tuple(topic(other) for other in topics if other.rpartition(".")[0] == id_),
         )
 
-    return TopicTree(topics=tuple(MainTopic(**dict(topic(id_))) for id_ in plan if "." not in id_))
+    return TopicTree(
+        topics=tuple(MainTopic(**dict(topic(id_))) for id_ in topics if "." not in id_)
+    )

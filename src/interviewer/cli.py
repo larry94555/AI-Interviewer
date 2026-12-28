@@ -329,10 +329,15 @@ def _summarize(client: ModelClient, models: ModelConfig, workspace: Path) -> Non
 
 def _plan_topics(client: ModelClient, models: ModelConfig, workspace: Path) -> None:
     plan = asyncio.run(plan_topics(client, models, workspace))
-    for id_, topic in plan.items():
+    for id_, topic in plan.topics.items():
         print(f"{'  ' * (topic.level - 1)}{id_} {topic.title}: {topic.about}")
-    mains = sum(topic.level == 1 for topic in plan.values())
-    print(f"Topics: {len(plan)}, main topics: {mains}")
+    for chunk, reason in plan.left_out:
+        print(f"In no topic: {reason}")
+        for span in chunk.spans:
+            print(f"  {span.file} lines {span.first_line} to {span.last_line}")
+    mains = sum(topic.level == 1 for topic in plan.topics.values())
+    print(f"Topics: {len(plan.topics)}, main topics: {mains}")
+    print(f"Parts of the content in no topic: {len(plan.left_out)}")
     print(f"Saved in: {workspace / 'topic_answers'}")
 
 
