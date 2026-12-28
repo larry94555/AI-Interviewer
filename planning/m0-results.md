@@ -1,6 +1,54 @@
 # M0 results
 
-What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23), the speed and accuracy of the speech models (R24), what slows them down (R24a), the times of a spoken conversation (R25), and how fast the interviewer stops when it is interrupted (R25a). Larry's rating (R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
+What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). The [M0 exit](#m0-exit) comes first and sums up the rest (roadmap R27): the harness exit (R23), the speed and accuracy of the speech models (R24), what slows them down (R24a), the times of a spoken conversation (R25), and how fast the interviewer stops when it is interrupted (R25a). Larry's rating (R25a) is added by its own PR.
+
+## M0 exit
+
+**Result (R27, 2026-12-28): both gates and the harness pass, and every estimate of the proposal is measured. The spoken answers are slower than their targets (T-11, T-12), and Larry's rating against Chakra (T-14) is still to come.** Larry decided that Milestone 6 starts all the same and that the speed is worked on in the voice milestone.
+
+| Exit item | Target | Measured | Result |
+|---|---|---|---|
+| Gate 1, permitted use | The terms do not rule the app out | Read on 2026-12-14, one gray area noted ([gates.md](gates.md)) | **Pass**, with conditions |
+| Gate 2, plan capacity (T-19) | A topic build and one interview fit the plan | 173 calls, at most about 6% of the plan's normal limits ([gates.md](gates.md)) | **Pass**, preliminary |
+| Harness: Mastery Score (T-2) | Bias within 5 points, average error at most 8, for every profile | Bias at most 1.54, error at most 3.13 ([Harness exit](#harness-exit)) | **Pass** |
+| Harness: confidence in each topic (T-3) | Within 10 points in every band, over all profiles together | Off by at most 8.0 points | **Pass** |
+| End of speech to first sound (T-11) | Median at most 1.5 s | 2.51 s and 2.47 s ([Voice loop](#voice-loop), [Interrupting](#interrupting-the-interviewer)) | **Fail** |
+| End of speech to the question (T-12) | Median at most 2.0 s, p90 at most 3.0 s | Medians 4.31 s and 3.95 s, p90 5.09 s and 4.97 s | **Fail** |
+| Interruption to silence (T-13) | At most 0.3 s | 0.18 to 0.24 s | **Pass** in the 3 noticed |
+| As responsive as Chakra (T-14) | Larry rates it comparable | Not rated yet (R25a) | **Pending** |
+
+The harness figures are for `adaptive`, the policy of real interviews. The two voice figures are from the two conversations with the corrected clock, of 7 turns each. The grader study that the proposal also lists was dropped (SPIKE-3).
+
+**Decision on T-11 and T-12 (Larry, 2026-12-28): start Milestone 6, and fix the speed in the voice milestone (Milestone 12).** The targets stay as they are. Milestones 6 to 11 are typed, so nothing in them depends on it. Rejected: fixing the speed first, and relaxing the targets to about what was measured. R63 prepares the next question while the person speaks, which is the planned remedy, and R65 measures both targets again in the app. Whether R63 is enough is not known.
+
+### The proposal's estimates
+
+| Estimate | Proposal | Measured |
+|---|---|---|
+| Silence that ends a turn | 0.6 to 0.8 s | 0.70 s, a setting |
+| Whisper after that silence | At most 0.2 s | 0.09 s and 0.11 s |
+| Claude to its first sentence | 1 to 2 s | 1.18 s in both |
+| Kokoro to its first sound | 0.2 to 0.4 s | 0.54 s and 0.48 s |
+| Results after the interview (T-17) | 1 to 3 minutes | 1.1 minutes for the final grading. The scoring gate and the audit files come on top and are not built yet |
+| Score update during the interview (T-18) | Under 1 s for a few hundred topics | Under 0.5 s for 400 topics on the laptop, see below |
+| Use of the plan (T-19) | Fits | At most about 6% of the normal limits |
+
+- **Of the voice stages, only Kokoro is slower than estimated.** Even the lowest estimates add up to 1.8 s before the first sound, more than T-11 allows. So the targets need a way to start before the turn ends, not only faster parts.
+- **Score update.** The automated test for T-18 updates the estimates of 400 topics and fails at 0.5 s. It is part of `scripts\check.bat`, which passed on Larry's laptop on 2026-12-27. In Claude's cloud container, not on the laptop, everything that follows an answer took at most 0.01 s on trees of 214 to 238 topics: the scores, the Accuracy Score and the next question for each possible grade. The estimate of the questions still needed (R22) took at most 0.37 s more.
+
+### Larry's earlier decisions
+
+The proposal's open issues 1 to 5 were decided on 2026-12-14. Nothing measured in M0 contradicts them:
+
+1. **Laptop:** the speech models keep up on it once Windows' power saving is off for them (R24a).
+2. **Max plan:** a topic build and an interview fit (Gate 2).
+3. **Level shares:** the harness used the default shares, and its exit passes. It does not show that they are the best ones; R73 and R73a compare them.
+4. **Accuracy 0 with no answers** and 5. **unreached topics score 0:** the harness exit passes with this scoring rule.
+
+### Still open, but not part of the exit
+
+- `interviewer spike session` (R6), which times the start of a Claude session, has not been run on the laptop. Open sessions and stopping Claude were used there in R7 and R25a.
+- Gate 1 is read again before each release, and Gate 2 is measured again with the real parts (R65a).
 
 ## Harness exit
 
