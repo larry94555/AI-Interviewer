@@ -60,7 +60,7 @@ interviewer harness fit
 interviewer harness calibrate
 ```
 
-`serve` starts the app and opens it in your browser, at `http://127.0.0.1:8760`. For now the page only shows whether it is connected; reviewing the topic tree, the chat and the settings follow. The app runs until you press Ctrl+C in the console. Start it again and an open page connects by itself. Only this computer can reach it: it refuses other computers, and other web sites that are open in your browser. If another program uses the port, change `port` (see Settings).
+`serve` starts the app and opens it in your browser, at `http://127.0.0.1:8760`. For now the page only shows whether it is connected; the pages for the topic tree, the chat and the settings follow. The server can already read and change the topic trees (see below). The app runs until you press Ctrl+C in the console. Start it again and an open page connects by itself. Only this computer can reach it: it refuses other computers, and other web sites that are open in your browser. If another program uses the port, change `port` (see Settings).
 
 `ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
 
@@ -103,6 +103,14 @@ The app checks the plan. If it breaks a rule, Claude is told which one and asked
 The app leaves out a claim when its lines are empty, do not exist or belong to a part of the content that is in no topic, or when it says the same, word for word, as another claim. If a topic then has fewer than 5 claims or more than 15, Claude is told why and asked again, at most twice. The main topics are compared with each other at the end, so a main topic that repeats too many claims of the others is asked for once more. The app cannot check that a claim is true: open some of the lines to see. If the command stops halfway, such as at a usage cap, run it again for the rest: the claims of each main topic are saved in `topic_answers` as soon as they are written.
 
 A `topics.json` that is there already is never replaced, because you may have changed it. If `ingest` has read other content since, `topics build` says that the tree no longer fits and stops, because its claims could lead to the wrong lines. (`content_hash` in the file tells it which content the tree was made from: leave that as it is.) Then, or after a change of the models or limits, move the file away and run `topics build` again. If `ingest` replaces the content during the build, no tree is saved: run it again. If nothing changed, that makes the same tree without a call to Claude; to have another one written, delete the folder `topic_answers` too.
+
+While `serve` runs, the app can read and change the topic trees at `/api/trees`. The page for it follows; until then it is for trying out:
+
+- `GET /api/trees` lists the workspaces that have a tree.
+- `GET /api/trees/<name>` gives the tree, the points of each topic (`weights`), the rules it breaks (`problems`, normally none) and its `version`.
+- `PUT /api/trees/<name>` saves a changed tree, sent whole as `{"version": ..., "tree": ...}`. Only the app's own page may do this.
+
+A change is saved only if the tree keeps the rules of `tree check` and each claim leads to lines that exist and are not empty; otherwise the answer names what is wrong. It is also refused when the tree was changed elsewhere after it was read, or when `ingest` has read other content since. If the number of levels changes and the level shares do not, the default shares for the new number are filled in. Each earlier tree is kept in the folder `topic_versions` in the workspace, as `0001.json` and so on: to go back to one, copy it over `topics.json`. `"needs_review"` in the tree says whether you still want to look it over before an interview. It is `true` for a new tree, and nothing uses it until interviews are built.
 
 `tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no topic id or claim id used twice. It also reports level shares that do not fit the tree (see below). A topic id looks like `A` or `A.1.2`, and a claim id like `A.1.2-c3`. It does not call Claude.
 

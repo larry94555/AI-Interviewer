@@ -37,6 +37,7 @@ from interviewer.tree import (
     LineSource,
     TopicTree,
     TreeError,
+    check_fits,
     level_shares,
     load_tree,
     shape_problems,
@@ -106,14 +107,8 @@ async def build_topics(
     if file.exists():
         tree = load_tree(file)
         with locked_content(workspace) as now:
-            if tree.content_hash == now:
-                return BuildResult(tree, file, None)
-        log_event(logging.ERROR, "tree.stale", file=file)
-        raise TreeError(
-            f"{file} was not made from the content as it is now, so its claims may lead to the "
-            "wrong lines. It is kept as it is. To build a new one, move it to another folder and "
-            "run this again"
-        )
+            check_fits(tree, now, file)
+        return BuildResult(tree, file, None)
     # One copy for everything, so that all of it is of the same version (see ``summarize``).
     with tempfile.TemporaryDirectory(prefix="interviewer-", ignore_cleanup_errors=True) as folder:
         copy = Path(folder)

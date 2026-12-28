@@ -126,6 +126,8 @@ class TopicTree(_Model):
     level_shares: tuple[Annotated[float, Field(gt=0, le=100)], ...] | None = None
     # Of the content that the claims' sources are about. None: not known.
     content_hash: str | None = None
+    # Whether the user wants to look the tree over before an interview.
+    needs_review: bool = True
 
     def depth(self) -> int:
         """The number of levels."""
@@ -161,6 +163,17 @@ def load_tree(path: Path) -> TopicTree:
         claims=sum(len(topic.claims) for topic in topics),
     )
     return tree
+
+
+def check_fits(tree: TopicTree, content: str, file: Path) -> None:
+    """Refuse a tree that was not made from the content with this hash."""
+    if tree.content_hash != content:
+        log_event(logging.ERROR, "tree.stale", file=file)
+        raise TreeError(
+            f"{file} was not made from the content as it is now, so its claims may lead to the "
+            "wrong lines. It is kept as it is. To build a new one, move it to another folder and "
+            "run `interviewer topics build`"
+        )
 
 
 def _load_error(path: Path, message: str) -> TreeError:
