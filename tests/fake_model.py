@@ -6,7 +6,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+from fastapi import FastAPI
+
+from interviewer.config import load_config
 from interviewer.model import Reply
+from interviewer.model_config import load_model_config
+from interviewer.server import create_app
+from interviewer.usage import CappedModelClient
 
 # A list is text, streamed piece by piece; a dict is structured output.
 ScriptedAnswer = list[str] | dict[str, Any]
@@ -99,3 +105,15 @@ class FakeModelSession:
 
     async def interrupt(self) -> None:
         self._interrupted = self._running
+
+
+def fake_app(client: FakeModelClient | None = None) -> FastAPI:
+    """The app's server with the settings of the test, and this client instead of Claude's."""
+    config = load_config()
+    models = load_model_config(Path.cwd())
+    calls_file = config.settings.calls_file
+
+    def new_client() -> CappedModelClient:
+        return CappedModelClient(client or FakeModelClient({}), models, calls_file)
+
+    return create_app(config.settings, models, new_client)

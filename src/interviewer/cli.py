@@ -230,8 +230,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if isinstance(sys.stdout, io.TextIOWrapper):
             # Sent to a file, Windows output can't hold every character: print "?" for those.
             sys.stdout.reconfigure(errors="replace")
+
+        def new_client() -> ModelClient:
+            return CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
+
         if args.command in ("ask", "spike", "topics"):
-            client = CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
+            client = new_client()
             if args.command == "ask":
                 asyncio.run(_ask(client, args.prompt))
             elif args.command == "topics":
@@ -246,7 +250,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 asyncio.run(capacity_spike(client, models, args.repo))
         elif args.command == "serve":
-            serve(config.settings)
+            serve(config.settings, models, new_client)
         elif args.command == "ingest":
             _ingest(args.path, config.settings.content_dir)
         elif args.command == "tree":

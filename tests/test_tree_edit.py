@@ -7,13 +7,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fake_model import fake_app
 from fastapi.testclient import TestClient
 
 from interviewer import tree_edit
 from interviewer.config import load_config
 from interviewer.ingest import content_hash, ingest, locked_files
 from interviewer.logs import setup_logging
-from interviewer.server import HOST, create_app
+from interviewer.server import HOST
 from interviewer.tree import load_tree, shape_problems, synthetic_tree
 
 URL = f"http://{HOST}:8760"
@@ -44,7 +45,7 @@ def workspace(tmp_path: Path, content_dir: Path) -> Path:
 
 @pytest.fixture
 def page(content_dir: Path) -> TestClient:
-    return TestClient(create_app(content_dir), base_url=URL, headers={"origin": URL})
+    return TestClient(fake_app(), base_url=URL, headers={"origin": URL})
 
 
 def read(page: TestClient, workspace: Path) -> Json:
@@ -285,7 +286,7 @@ def test_another_web_site_cannot_change_a_tree(
     before = (workspace / "topics.json").read_bytes()
     view = read(page, workspace)
     headers = {"origin": origin} if origin else {}
-    other = TestClient(create_app(content_dir), base_url=URL, headers=headers)
+    other = TestClient(fake_app(), base_url=URL, headers=headers)
     view["tree"]["needs_review"] = False
     assert "own page" in put(other, workspace, view, 403)["error"]
     assert (workspace / "topics.json").read_bytes() == before

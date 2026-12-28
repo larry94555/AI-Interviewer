@@ -44,6 +44,18 @@ from interviewer.tree import (
     shape_problems,
 )
 
+# Also for a topic that is written again (``regenerate``). After a change to them, or to the prompt
+# below, the answers that are saved are not used any more.
+TEXT_RULE = """\
+- text: one short statement, true by the content, that an answer in the person's own words can be \
+checked against. It stands on its own, without "this file" or "the function above". Ask for \
+understanding, such as what, why and what happens when, not for line numbers or exact wording."""
+SOURCE_RULES = """\
+- file, first_line, last_line: the lines that show that the claim is true, as few as will do. \
+Take them from the points, or read the file to find them. Give the file as the points name it, \
+without the folder "files".
+- difficulty: easy for core knowledge, medium, or hard for details that only close study gives."""
+
 SYSTEM_PROMPT = f"""\
 You prepare an interview that tests how well a person understands some content, such as a code \
 repository or a set of documents. Its topics are planned. You get one main topic with all that is \
@@ -52,15 +64,10 @@ claim is the basis of one question.
 
 - {CLAIMS[0]} to {CLAIMS[1]} claims for every topic, more for a topic with more in it. A topic \
 with subtopics gets claims about its own core idea; what belongs to a subtopic goes there.
-- text: one short statement, true by the content, that an answer in the person's own words can be \
-checked against. It stands on its own, without "this file" or "the function above". Ask for \
-understanding, such as what, why and what happens when, not for line numbers or exact wording.
+{TEXT_RULE}
 - No claim says the same as another one, also not of another topic in the plan. None is \
 about lines that the plan leaves out of the interview.
-- file, first_line, last_line: the lines that show that the claim is true, as few as will do. \
-Take them from the points, or read the file to find them. Give the file as the points name it, \
-without the folder "files".
-- difficulty: easy for core knowledge, medium, or hard for details that only close study gives.
+{SOURCE_RULES}
 - topic: the id of the topic, as in the plan.
 
 {DATA_NOTE}"""
@@ -174,14 +181,14 @@ def _publish(tree: TopicTree, workspace: Path, file: Path) -> None:
 
 
 # The claims of topics by the id of the topic, and how many claims were left out.
-_Pools = tuple[dict[str, tuple[Claim, ...]], int]
+Pools = tuple[dict[str, tuple[Claim, ...]], int]
 # The lines of each file that a claim can be about, by their numbers.
-_Lines = dict[str, dict[int, str]]
+Lines = dict[str, dict[int, str]]
 
 
 async def _write_claims(
     modeler: Modeler, plan: Plan, content: list[tuple[str, str]], sessions: int
-) -> _Pools:
+) -> Pools:
     topics = plan.topics
     lines = _included_lines(modeler.chunks, plan, content)
     listed = "".join(f"{id_} {topic.title}: {topic.about}\n" for id_, topic in topics.items())
@@ -197,7 +204,7 @@ async def _write_claims(
     for id_, topic in topics.items():
         branches.setdefault(id_.split(".")[0], {})[id_] = topic
 
-    def question(main: str, taken: dict[str, str]) -> Question[BranchClaims, _Pools]:
+    def question(main: str, taken: dict[str, str]) -> Question[BranchClaims, Pools]:
         """``taken``: the claims that other main topics have, by their normalized text."""
         branch = branches[main]
         parts = sorted({part for topic in branch.values() for part in topic.parts})
@@ -212,7 +219,7 @@ async def _write_claims(
             system_prompt=SYSTEM_PROMPT,
             material=material,
             task=f"\n\nWrite the claims of these topics: {', '.join(branch)}",
-            read=partial(_read_claims, branch, lines, set(taken)),
+            read=partial(read_claims, branch, lines, set(taken)),
         )
 
     questions = {main: question(main, {}) for main in branches}
@@ -238,7 +245,7 @@ async def _write_claims(
         taken: dict[str, str] = {}
         for main in branches:
             asked = replace(
-                questions[main], read=partial(_read_claims, branches[main], lines, set(taken))
+                questions[main], read=partial(read_claims, branches[main], lines, set(taken))
             )
             found = modeler.saved(asked)
             if found is None:
@@ -258,11 +265,11 @@ async def _write_claims(
     return pools, unusable
 
 
-def _included_lines(chunks: list[Chunk], plan: Plan, content: list[tuple[str, str]]) -> _Lines:
+def _included_lines(chunks: list[Chunk], plan: Plan, content: list[tuple[str, str]]) -> Lines:
     """All lines but those of the parts that the plan left out."""
     left_out = [chunk for chunk, _ in plan.left_out]
     texts = {name: text.removesuffix("\n").split("\n") for name, text in content}
-    lines: _Lines = {name: {} for name in texts}
+    lines: Lines = {name: {} for name in texts}
     for chunk in chunks:
         if chunk not in left_out:
             for span in chunk.spans:
@@ -271,9 +278,9 @@ def _included_lines(chunks: list[Chunk], plan: Plan, content: list[tuple[str, st
     return lines
 
 
-def _read_claims(
-    branch: dict[str, OutlineTopic], lines: _Lines, taken: set[str], answer: BranchClaims
-) -> _Pools:
+def read_claims(
+    branch: dict[str, OutlineTopic], lines: Lines, taken: set[str], answer: BranchClaims
+) -> Pools:
     """Claims that cannot be used are left out, if enough remain."""
     if sorted(topic.topic for topic in answer.topics) != sorted(branch):
         raise Unusable(f"\n  it must have each of these topics once: {', '.join(branch)}")
@@ -314,7 +321,7 @@ def _read_claims(
     return pools, unusable
 
 
-def _leads_to_text(claim: ClaimAnswer, lines: _Lines) -> bool:
+def _leads_to_text(claim: ClaimAnswer, lines: Lines) -> bool:
     of_file = lines.get(claim.file, {})
     span = range(claim.first_line, claim.last_line + 1)
     return all(number in of_file for number in span) and any(of_file[n].strip() for n in span)
