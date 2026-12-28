@@ -351,7 +351,7 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 - **Can show:** `interviewer topics summarize <workspace>` writes one summary per chunk, and a second run makes no Claude calls.
 - **Built:** `src/interviewer/summaries.py` and `interviewer topics summarize <workspace>`. The content is put together into parts of at most 40,000 characters, as in Gate 2: small files share a part, and a long file is cut at a heading or between blocks. Each part is one Claude call, three at a time, in a block that the content cannot end itself. The answer is a summary and up to about 25 points, each with its file and lines; a point that leads outside its part is dropped and counted in the log. Each summary is saved in `summaries` in the workspace as soon as it is done, under a hash of the part, the model and the prompt, so a run that stops goes on where it was and only changed parts are summarized again. As planned, except that the read tools are split off as R30a, because the two together were about 800 lines. For R31: `summarize` returns the summaries in the order of the content, saved or new; files of earlier versions stay in `summaries`, so do not read that folder directly.
 
-### R30a. Read tools for the modeler (Medium) · items INGEST-2 (part 3), MODEL-9 (part 2)
+### R30a. Read tools for the modeler (Medium) · items INGEST-2 (part 3), MODEL-9 (part 2) · Done in [PR #41](https://github.com/larry94555/ai-interviewer/pull/41)
 - Split from R30 before it was opened, 2026-12-28.
 - The sessions that summarize the content and build the topic tree get read tools only (Read, Grep, Glob), inside the content workspace. Every use of a tool is checked first, and anything outside the workspace is refused.
 - Log line: `model.tool.refused`.
