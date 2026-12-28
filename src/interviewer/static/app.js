@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 54bf964eccdf936e32e94f82a19df4f63996ff390719b56f363ef0306d44ba1c
+// Built from web/*.ts by "npm run build": do not edit. Sources: 884866339468d19745a026929451259b97210eaa0d90f90218504e0525af493c
 
 // tree.ts
 var POLL_MS = 1e3;
@@ -19,6 +19,7 @@ var state = find("#state");
 var message = find("#message");
 var save = find("#save");
 var discard = find("#discard");
+var retry = find("#retry");
 var view;
 var tree;
 var changed = false;
@@ -77,9 +78,16 @@ function touch(isChanged = true) {
 var depth = (topics) => topics.length ? 1 + Math.max(...topics.map((topic) => depth(topic.subtopics))) : 0;
 var branch = (topic) => [topic, ...topic.subtopics.flatMap(branch)];
 function showShares() {
+  const levels = depth(tree.topics);
+  if (levels !== depth(view.tree.topics) && tree.level_shares === view.tree.level_shares) {
+    sharesBox.replaceChildren(
+      "The number of levels has changed, so the app sets these when you save. You can change them then."
+    );
+    return;
+  }
   const total = element("span");
   const inputs = Array.from(
-    { length: depth(tree.topics) },
+    { length: levels },
     (_, index) => number(tree.level_shares?.[index] ?? view.shares[index], `Points of level ${index + 1}`, () => {
       tree.level_shares = inputs.map((input) => Number(input.value));
       add();
@@ -108,7 +116,16 @@ function showClaim(topic, claim) {
     claim.difficulty = difficulty.value;
     touch();
   };
-  const file = element("input", { value: source.file });
+  const place = () => {
+    claim.source = {
+      file: file.value,
+      first_line: Number(first.value),
+      last_line: Number(last.value)
+    };
+  };
+  const file = field(element("input", { value: source.file }), `File of ${id}`, place, blank);
+  const first = number(source.first_line, `First line of ${id}`, place, line);
+  const last = number(source.last_line, `Last line of ${id}`, place, line);
   return element(
     "li",
     {},
@@ -118,11 +135,11 @@ function showClaim(topic, claim) {
       { className: "row" },
       element("span", { className: "id" }, id),
       difficulty,
-      field(file, `File of ${id}`, (value) => source.file = value, blank),
+      file,
       "lines",
-      number(source.first_line, `First line of ${id}`, (value) => source.first_line = value, line),
+      first,
       "to",
-      number(source.last_line, `Last line of ${id}`, (value) => source.last_line = value, line),
+      last,
       button("Remove", `Remove claim ${id}`, () => {
         topic.claims = topic.claims.filter((other) => other !== claim);
         redraw();
@@ -160,7 +177,9 @@ function showTopic(topic, siblings) {
   again.classList.add("again");
   const remove = button("Remove topic", `Remove topic ${id}`, () => {
     if (topic.subtopics.length && !confirm(`Remove topic ${id} with all topics below it?`)) return;
+    const levels = depth(tree.topics);
     siblings.splice(siblings.indexOf(topic), 1);
+    if (depth(tree.topics) !== levels) tree.level_shares = view.tree.level_shares;
     redraw();
   });
   const details = element(
@@ -200,32 +219,43 @@ function show(now) {
   ${problem}`).join("");
   message.textContent = problems && `This topic tree breaks some rules. Correct these first:${problems}`;
 }
-async function load() {
+async function load(written) {
   const mine = ++visit;
   fields.disabled = true;
+  retry.hidden = true;
   message.textContent = "";
   touch(false);
   try {
-    const now = await ask(address());
     const latest = await ask(`${address()}/regeneration`);
+    const now = await ask(address());
     if (mine !== visit) return;
     show(now);
     form.hidden = false;
+    if (latest && latest.step in STEPS) {
+      void follow(latest);
+      return;
+    }
     fields.disabled = false;
-    if (latest) await follow(latest, mine);
+    if (latest?.error) {
+      message.textContent = `Topic ${latest.topic} was not written again: ${latest.error}`;
+    } else if (written && !latest) {
+      message.textContent = `The app was stopped meanwhile, so topic ${written} may be as it was.`;
+    } else if (written) {
+      state.textContent = `Topic ${written} is written again.`;
+    }
   } catch (error) {
     if (mine !== visit) return;
     form.hidden = true;
     message.textContent = explain(error);
+    retry.hidden = false;
   }
 }
-async function follow(latest, mine) {
-  const { topic } = latest;
-  let now = latest;
-  let waited = false;
+async function follow(begun) {
+  const mine = visit;
+  let now = begun;
+  fields.disabled = true;
   while (now && now.step in STEPS) {
-    waited = fields.disabled = true;
-    state.textContent = `Topic ${topic} is written again: ${STEPS[now.step]}. This can take minutes.`;
+    state.textContent = `Topic ${begun.topic} is written again: ${STEPS[now.step]}. This can take minutes.`;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     if (mine !== visit) return;
     try {
@@ -234,15 +264,7 @@ async function follow(latest, mine) {
     }
     if (mine !== visit) return;
   }
-  if (waited) {
-    const written = await ask(address());
-    if (mine !== visit) return;
-    show(written);
-    fields.disabled = false;
-    if (now?.step === "done") state.textContent = `Topic ${topic} is written again.`;
-  }
-  if (!now) message.textContent = `The app was stopped meanwhile, so topic ${topic} may be as it was.`;
-  if (now?.error) message.textContent = `Topic ${topic} was not written again: ${now.error}`;
+  await load(begun.topic);
 }
 async function locked(work) {
   fields.disabled = picker.disabled = save.disabled = discard.disabled = true;
@@ -258,17 +280,12 @@ async function locked(work) {
 async function regenerate(topic) {
   const question = `Have Claude write topic ${topic.id} again? It gets new claims, and new topics below it. This uses your Claude plan. The tree as it is now is kept in the folder topic_versions.`;
   if (!confirm(question)) return;
-  const mine = visit;
   let begun;
   await locked(async () => {
     const wanted = { version: view.version, topic: topic.id };
     begun = await ask(`${address()}/regeneration`, "POST", wanted);
   });
-  if (begun) {
-    await follow(begun, mine).catch((error) => {
-      if (mine === visit) message.textContent = explain(error);
-    });
-  }
+  if (begun) await follow(begun);
 }
 form.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -288,6 +305,7 @@ reviewed.addEventListener("change", () => {
   touch();
 });
 discard.addEventListener("click", () => void load());
+retry.addEventListener("click", () => void (shown ? load() : start()));
 var shown = "";
 picker.addEventListener("change", () => {
   if (changed && !confirm("Leave this topic tree without saving your changes?")) {
@@ -302,6 +320,8 @@ addEventListener("beforeunload", (event) => {
   if (changed) event.preventDefault();
 });
 async function start() {
+  retry.hidden = true;
+  message.textContent = "";
   try {
     const names = await ask("");
     picker.replaceChildren(...names.map((name) => element("option", {}, name)));
@@ -311,6 +331,7 @@ async function start() {
     if (names.length) await load();
   } catch (error) {
     message.textContent = explain(error);
+    retry.hidden = false;
   }
 }
 

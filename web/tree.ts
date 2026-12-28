@@ -2,7 +2,8 @@
 // The server checks every change and works out the points. src/interviewer/tree.py and tree_edit.py
 // say what each part of a tree is for.
 
-type Source = { file: string; first_line: number; last_line: number };
+// Lines may be missing after a change by hand in the file: the server names it as a problem.
+type Source = { file: string; first_line?: number; last_line?: number };
 type Claim = { id: string; text: string; source: Source; difficulty: string };
 type Topic = {
   id: string;
@@ -40,6 +41,7 @@ const state = find("#state");
 const message = find("#message");
 const save = find<HTMLButtonElement>("#save");
 const discard = find<HTMLButtonElement>("#discard");
+const retry = find<HTMLButtonElement>("#retry");
 
 let view: View; // as the server has it
 let tree: Tree; // with the changes made here
@@ -129,8 +131,15 @@ const depth = (topics: Topic[]): number =>
 const branch = (topic: Topic): Topic[] => [topic, ...topic.subtopics.flatMap(branch)];
 
 function showShares(): void {
+  const levels = depth(tree.topics);
+  if (levels !== depth(view.tree.topics) && tree.level_shares === view.tree.level_shares) {
+    sharesBox.replaceChildren(
+      "The number of levels has changed, so the app sets these when you save. You can change them then.",
+    );
+    return;
+  }
   const total = element("span");
-  const inputs = Array.from({ length: depth(tree.topics) }, (_, index) =>
+  const inputs = Array.from({ length: levels }, (_, index) =>
     number(tree.level_shares?.[index] ?? view.shares[index], `Points of level ${index + 1}`, () => {
       tree.level_shares = inputs.map((input) => Number(input.value));
       add();
@@ -160,7 +169,17 @@ function showClaim(topic: Topic, claim: Claim): HTMLElement {
     claim.difficulty = difficulty.value;
     touch();
   };
-  const file = element("input", { value: source.file });
+  // A new source each time, so that nothing stays of one that is not lines, such as a page.
+  const place = () => {
+    claim.source = {
+      file: file.value,
+      first_line: Number(first.value),
+      last_line: Number(last.value),
+    };
+  };
+  const file = field(element("input", { value: source.file }), `File of ${id}`, place, blank);
+  const first = number(source.first_line, `First line of ${id}`, place, line);
+  const last = number(source.last_line, `Last line of ${id}`, place, line);
   return element(
     "li",
     {},
@@ -170,11 +189,11 @@ function showClaim(topic: Topic, claim: Claim): HTMLElement {
       { className: "row" },
       element("span", { className: "id" }, id),
       difficulty,
-      field(file, `File of ${id}`, (value) => (source.file = value), blank),
+      file,
       "lines",
-      number(source.first_line, `First line of ${id}`, (value) => (source.first_line = value), line),
+      first,
       "to",
-      number(source.last_line, `Last line of ${id}`, (value) => (source.last_line = value), line),
+      last,
       button("Remove", `Remove claim ${id}`, () => {
         topic.claims = topic.claims.filter((other) => other !== claim);
         redraw();
@@ -214,7 +233,10 @@ function showTopic(topic: Topic, siblings: Topic[]): HTMLElement {
   again.classList.add("again");
   const remove = button("Remove topic", `Remove topic ${id}`, () => {
     if (topic.subtopics.length && !confirm(`Remove topic ${id} with all topics below it?`)) return;
+    const levels = depth(tree.topics);
     siblings.splice(siblings.indexOf(topic), 1);
+    // The server proposes shares for the new number of levels if the saved ones come back.
+    if (depth(tree.topics) !== levels) tree.level_shares = view.tree.level_shares;
     redraw();
   });
   const details = element(
@@ -257,35 +279,47 @@ function show(now: View): void {
   message.textContent = problems && `This topic tree breaks some rules. Correct these first:${problems}`;
 }
 
-/** Read the tree that is picked, and follow Claude if it is writing in it. */
-async function load(): Promise<void> {
+/** Read the tree that is picked. `written`: the topic that Claude was followed for until now. */
+async function load(written?: string): Promise<void> {
   const mine = ++visit;
   fields.disabled = true;
+  retry.hidden = true;
   message.textContent = "";
   touch(false);
   try {
-    const now = await ask<View>(address());
+    // Before the tree: if Claude is done here, the tree that comes next has what it wrote.
     const latest = await ask<Regeneration | null>(`${address()}/regeneration`);
+    const now = await ask<View>(address());
     if (mine !== visit) return;
     show(now);
     form.hidden = false;
+    if (latest && latest.step in STEPS) {
+      void follow(latest);
+      return;
+    }
     fields.disabled = false;
-    if (latest) await follow(latest, mine);
+    if (latest?.error) {
+      message.textContent = `Topic ${latest.topic} was not written again: ${latest.error}`;
+    } else if (written && !latest) {
+      message.textContent = `The app was stopped meanwhile, so topic ${written} may be as it was.`;
+    } else if (written) {
+      state.textContent = `Topic ${written} is written again.`;
+    }
   } catch (error) {
     if (mine !== visit) return;
     form.hidden = true;
     message.textContent = explain(error);
+    retry.hidden = false;
   }
 }
 
 /** Wait until Claude is done. Nothing can be changed meanwhile: it would be lost at the end. */
-async function follow(latest: Regeneration, mine: number): Promise<void> {
-  const { topic } = latest;
-  let now: Regeneration | null = latest;
-  let waited = false;
+async function follow(begun: Regeneration): Promise<void> {
+  const mine = visit;
+  let now: Regeneration | null = begun;
+  fields.disabled = true;
   while (now && now.step in STEPS) {
-    waited = fields.disabled = true;
-    state.textContent = `Topic ${topic} is written again: ${STEPS[now.step]}. This can take minutes.`;
+    state.textContent = `Topic ${begun.topic} is written again: ${STEPS[now.step]}. This can take minutes.`;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     if (mine !== visit) return;
     try {
@@ -295,15 +329,7 @@ async function follow(latest: Regeneration, mine: number): Promise<void> {
     }
     if (mine !== visit) return;
   }
-  if (waited) {
-    const written = await ask<View>(address());
-    if (mine !== visit) return;
-    show(written);
-    fields.disabled = false;
-    if (now?.step === "done") state.textContent = `Topic ${topic} is written again.`;
-  }
-  if (!now) message.textContent = `The app was stopped meanwhile, so topic ${topic} may be as it was.`;
-  if (now?.error) message.textContent = `Topic ${topic} was not written again: ${now.error}`;
+  await load(begun.topic);
 }
 
 /** Do this with everything locked, so that no change can be made that it does not know of. */
@@ -324,17 +350,12 @@ async function regenerate(topic: Topic): Promise<void> {
     `Have Claude write topic ${topic.id} again? It gets new claims, and new topics below it. ` +
     "This uses your Claude plan. The tree as it is now is kept in the folder topic_versions.";
   if (!confirm(question)) return;
-  const mine = visit;
   let begun: Regeneration | undefined;
   await locked(async () => {
     const wanted = { version: view.version, topic: topic.id };
     begun = await ask<Regeneration>(`${address()}/regeneration`, "POST", wanted);
   });
-  if (begun) {
-    await follow(begun, mine).catch((error) => {
-      if (mine === visit) message.textContent = explain(error);
-    });
-  }
+  if (begun) await follow(begun);
 }
 
 form.addEventListener("submit", (event) => {
@@ -357,6 +378,7 @@ reviewed.addEventListener("change", () => {
   touch();
 });
 discard.addEventListener("click", () => void load());
+retry.addEventListener("click", () => void (shown ? load() : start()));
 
 let shown = "";
 picker.addEventListener("change", () => {
@@ -373,6 +395,8 @@ addEventListener("beforeunload", (event) => {
 });
 
 export async function start(): Promise<void> {
+  retry.hidden = true;
+  message.textContent = "";
   try {
     const names = await ask<string[]>("");
     picker.replaceChildren(...names.map((name) => element("option", {}, name)));
@@ -382,5 +406,6 @@ export async function start(): Promise<void> {
     if (names.length) await load();
   } catch (error) {
     message.textContent = explain(error);
+    retry.hidden = false;
   }
 }

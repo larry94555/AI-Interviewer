@@ -5,13 +5,15 @@ import re
 import socket
 import sys
 import threading
+import time
+import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 import uvicorn
 from fake_model import fake_app
-from playwright.sync_api import Browser, Dialog, Page, expect, sync_playwright
+from playwright.sync_api import Browser, Dialog, Page, Route, expect, sync_playwright
 from test_regenerate import Writer, below, content_dir, workspace  # noqa: F401 (fixtures)
 from test_tree_edit import Json
 
@@ -260,3 +262,85 @@ def test_without_a_tree_the_page_says_how_to_make_one(page: Page, file: Path) ->
     page.reload()
     expect(page.locator("#none")).to_be_visible()
     expect(page.locator("#pick")).to_be_hidden()
+
+
+def test_a_topic_that_is_done_while_the_page_loads_is_shown(page: Page, file: Path) -> None:
+    show(page, "B")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Write topic B again with Claude").click()
+    expect(page.locator("#state")).to_contain_text("Topic B is written again: ")
+    address = f"{page.url}api/trees/{file.parent.name}"
+    asked: list[str] = []
+
+    def hold_the_second(route: Route) -> None:
+        asked.append(route.request.url)
+        give_up = time.monotonic() + 20
+        while len(asked) == 2 and time.monotonic() < give_up:
+            with urllib.request.urlopen(f"{address}/regeneration", timeout=10) as response:
+                if json.load(response)["step"] == "done":
+                    break
+            time.sleep(0.05)
+        route.continue_()
+
+    page.route(re.compile(re.escape(address)), hold_the_second)
+    page.reload()
+    expect(page.locator("summary")).to_have_count(7, timeout=20_000)
+    show(page, "B")
+    expect(page.get_by_label("Claim B-c1", exact=True)).to_have_value("New 1")
+    expect(page.get_by_label("Title of B", exact=True)).to_be_enabled()
+
+
+def test_the_new_tree_can_be_loaded_again_if_that_fails(page: Page, file: Path) -> None:
+    show(page, "B")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Write topic B again with Claude").click()
+    expect(page.locator("#state")).to_contain_text("Topic B is written again: ")
+    address = f"{page.url}api/trees/{file.parent.name}"
+    page.route(address, lambda route: route.abort())
+    expect(page.locator("#message")).to_contain_text("does not answer", timeout=20_000)
+    expect(page.locator("#tree")).to_be_hidden()  # it is the old one
+    page.unroute(address)
+    page.get_by_role("button", name="Load again").click()
+    expect(page.get_by_label("Claim B-c1", exact=True)).to_have_value("New 1")
+    expect(page.get_by_label("Title of B", exact=True)).to_be_enabled()
+    expect(page.locator("#message")).to_be_empty()
+    expect(page.get_by_role("button", name="Load again")).to_be_hidden()
+
+
+@pytest.mark.parametrize("place", [{"page": 3}, {"seconds": 1.5}])
+def test_a_source_that_is_not_lines_can_be_corrected(page: Page, file: Path, place: Json) -> None:
+    tree = saved(file)
+    tree["topics"][1]["claims"][0]["source"] = {"file": "talk", **place}
+    file.write_text(json.dumps(tree), "utf-8")
+    page.reload()
+    expect(page.locator("#message")).to_contain_text("B-c1: its source must be lines of a file")
+    show(page, "B")
+    page.get_by_label("File of B-c1").fill("b/two.md")
+    page.get_by_label("First line of B-c1").fill("2")
+    page.get_by_label("Last line of B-c1").fill("4")
+    save(page)
+    expect(page.locator("#state")).to_have_text("Saved.")
+    source = saved(file)["topics"][1]["claims"][0]["source"]
+    assert source == {"file": "b/two.md", "first_line": 2, "last_line": 4}
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_the_shares_are_proposed_anew_when_a_level_goes(
+    page: Page, file: Path, edited: bool
+) -> None:
+    if edited:
+        page.get_by_label("Points of level 1").fill("60")
+        page.get_by_label("Points of level 2").fill("40")
+    show(page, "A.1")
+    page.get_by_role("button", name="Remove topic A.1").click()
+    # There are still two levels.
+    expect(page.get_by_label("Points of level 1")).to_have_value("60" if edited else "75")
+    show(page, "A.2")
+    page.get_by_role("button", name="Remove topic A.2").click()
+    expect(page.locator("#shares")).to_have_text(re.compile("sets these when you save"))
+    expect(page.get_by_label("Points of level 1")).to_have_count(0)
+    save(page)
+    expect(page.locator("#state")).to_have_text("Saved.")
+    assert saved(file)["level_shares"] == [100]
+    expect(page.get_by_label("Points of level 1")).to_have_value("100")
+    expect(page.get_by_label("Points of level 2")).to_have_count(0)
