@@ -277,7 +277,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
-| 2026-12-28 | R27: SPIKE-4 Done, GATE-3 updated. `planning/m0-results.md` sums up the M0 exit: both gates and the harness pass, T-11 and T-12 are missed, and T-14 waits for Larry's rating. Milestone 6 waits for his decision on the missed targets. |
+| 2026-12-28 | R27: SPIKE-4 Done, GATE-3 updated. `planning/m0-results.md` sums up the M0 exit: both gates and the harness pass, T-11 and T-12 are missed, and T-14 waits for Larry's rating. **Decision (Larry): building goes on with the typed interview (M1)** although T-11 and T-12 are missed. Both targets stay, and the speed is worked on with the voice features of M2 (ASK-7). |
 | 2026-12-28 | R25a: SPIKE-2 stays In progress. The voice loop prototype stops speaking and stops Claude when the person speaks, and measures the time to silence (T-13); the run on Larry's laptop and his rating against Chakra (T-14) are still to come. |
 | 2026-12-27 | R25 results: SPIKE-2 stays In progress. The voice loop was measured on Larry's laptop: first sound after 2.56 s (T-11: 1.5 s) and question after 4.87 s (T-12: 2.0 s). Kokoro keeps up. |
 | 2026-12-27 | R24a: with the browser busy, speech was 3 to 4 times faster once Windows' power saving was off for the program; other causes are not excluded. Changed VOICE-8: the speech process switches that off for itself. Kokoro stays, and nothing so far calls for Piper. |

@@ -76,6 +76,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R23 | **Decided** 2026-12-27 (Larry): the confidence in each topic (T-3) is judged over all kinds of simulated candidate together, for the recommended policy, and the misses of single kinds are listed. Rejected: judging each kind by itself, because in a real interview the app cannot know which kind it has. |
 | R24 | **Decided** 2026-12-14 (Larry): the app never depends on Larry grading answers. He checks it through the audit and his own testing at the end of each milestone. Rejected: the grader study, blind grading and review checklist (SPIKE-3, REVIEW-3, REVIEW-4). |
 | R27 | **Decided** 2026-12-14 (Larry): the proposal's open issues 1 to 5 are closed: 1 and 2 are his laptop and Max plan, 3 is his level share rule, 4 and 5 are replaced by his scoring rule (rows R10 and R13). |
+| R28 | **Decided** 2026-12-28 (Larry): Milestone 6 starts although the voice prototype misses T-11 and T-12. The targets stay, and the speed is worked on in Milestone 12 (R63) and measured again in R65. Rejected: fixing the speed first, because Milestones 6 to 11 are typed and do not depend on it, and relaxing the targets. |
 | R40 | **Decided** 2026-12-14 (Larry): target Accuracy 90 by default, set in `interviewer.toml`, to be lowered if interviews run too long. |
 | R40 | **Decided** 2026-12-14 (Larry): an interview stops at the time budget, or earlier only when every topic it can still reach is covered to the target Accuracy. Accuracy alone never stops it. Rejected: stopping as soon as Accuracy reaches the target, which would leave unreached topics at 0. |
 
@@ -314,7 +315,7 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 - Open issues 1 to 5 were already decided by Larry on 2026-12-14 (decision row R27); this PR only confirms nothing measured in M0 contradicts them.
 - **M1 does not start** (no Milestone 6 PR) until every M0 exit item passes, or Larry decides what to do about each one that fails.
 - **Can show:** one page shows the M0 exit: both gates, latency, usage and the harness result, each pass or fail.
-- **Built:** the M0 exit section of `planning/m0-results.md`. Both gates and the harness pass, and T-13 is met in the 3 interruptions noticed. **T-11 and T-12 are missed** (about 2.5 s to the first sound and 4.0 to 4.3 s to the question), and T-14 waits for Larry's rating (R25a). The last estimate, the score update (T-18), is well under 1 s. Nothing contradicts the decisions on open issues 1 to 5. As planned, with one thing left: Larry's decision on the missed targets, which Milestone 6 waits for.
+- **Built:** the M0 exit section of `planning/m0-results.md`. Both gates and the harness pass, and T-13 is met in the 3 interruptions noticed. **T-11 and T-12 are missed** (about 2.5 s to the first sound and 4.0 to 4.3 s to the question), and T-14 waits for Larry's rating (R25a). The last estimate, the score update (T-18), is well under 1 s. Nothing contradicts the decisions on open issues 1 to 5. Larry decided on 2026-12-28 that Milestone 6 starts despite the missed targets (decision row R28). As planned.
 
 ## Milestone 6: Content to topic tree
 

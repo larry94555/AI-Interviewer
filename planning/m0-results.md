@@ -4,7 +4,7 @@ What milestone M0 measured, against its exit criteria. The two feasibility gates
 
 ## M0 exit
 
-**Result (R27, 2026-12-28): both gates and the harness pass, and every estimate of the proposal is measured. The spoken answers are slower than their targets (T-11, T-12), and Larry's rating against Chakra (T-14) is still to come.** Milestone 6 starts once Larry has decided what to do about the items that do not pass.
+**Result (R27, 2026-12-28): both gates and the harness pass, and every estimate of the proposal is measured. The spoken answers are slower than their targets (T-11, T-12), and Larry's rating against Chakra (T-14) is still to come.** Larry decided that Milestone 6 starts all the same and that the speed is worked on in the voice milestone.
 
 | Exit item | Target | Measured | Result |
 |---|---|---|---|
@@ -19,7 +19,7 @@ What milestone M0 measured, against its exit criteria. The two feasibility gates
 
 The harness figures are for `adaptive`, the policy of real interviews. The two voice figures are from the two conversations with the corrected clock, of 7 turns each. The grader study that the proposal also lists was dropped (SPIKE-3).
 
-**Larry's decision on T-11 and T-12: pending.** The recommendation is to start Milestone 6 and to work on the speed in the voice milestone. Milestones 6 to 11 are typed, so nothing in them depends on it. R63 prepares the next question while the person speaks, which is the planned remedy, and R65 measures both targets again in the app. Whether R63 is enough is not known.
+**Decision on T-11 and T-12 (Larry, 2026-12-28): start Milestone 6, and fix the speed in the voice milestone (Milestone 12).** The targets stay as they are. Milestones 6 to 11 are typed, so nothing in them depends on it. Rejected: fixing the speed first, and relaxing the targets to about what was measured. R63 prepares the next question while the person speaks, which is the planned remedy, and R65 measures both targets again in the app. Whether R63 is enough is not known.
 
 ### The proposal's estimates
 
