@@ -7,10 +7,11 @@
   button { font: inherit; padding: .4rem 1.2rem; }
   #state { font-weight: 600; margin-left: 1rem; }
   .you { color: #1a5fb4; }
+  .interrupted { color: #666; font-style: italic; }
   .error { color: #b3261e; }
 </style>
 <h1>Voice loop prototype</h1>
-<p>Let the interviewer finish, then answer: you cannot interrupt it yet. Your turn ends when you pause.</p>
+<p>Answer the interviewer's questions, or interrupt it: just start to speak. Your turn ends when you pause.</p>
 <p><button id="button">Start</button><span id="state" role="status">Ready</span></p>
 <div id="chat"></div>
 <script>
@@ -42,7 +43,8 @@
   function show(kind, text) {
     const line = chat.appendChild(document.createElement("p"));
     line.className = kind;
-    line.textContent = `${{ you: "You", interviewer: "Interviewer", error: "Error" }[kind]}: ${text}`;
+    const names = { you: "You", interviewer: "Interviewer", interrupted: "Interrupted", error: "Error" };
+    line.textContent = `${names[kind]}: ${text}`;
     line.scrollIntoView({ block: "end" });
   }
 
@@ -58,12 +60,20 @@
     const speaker = new AudioContext();
     let free = 0;  // when the speaker has played everything it was given
     let ended = false;  // the whole answer has arrived
-    let playing = 0;
+    const playing = new Set();  // sounds that were not heard to their end
 
     const socket = new WebSocket(`ws://${location.host}/talk`);
     socket.binaryType = "arraybuffer";
     const checkPlayed = () => {
-      if (ended && playing === 0) { ended = false; socket.send(JSON.stringify({ played: true })); }
+      if (ended && playing.size === 0) { ended = false; socket.send(JSON.stringify({ played: true })); }
+    };
+    const stop = () => {
+      playing.forEach((source) => source.stop());
+      playing.clear();
+      free = 0;
+      ended = false;
+      const stopped_at = performance.now() / 1000 + (speaker.outputLatency || 0);
+      socket.send(JSON.stringify({ stopped_at }));
     };
     socket.onopen = () => {
       frames.port.onmessage = ({ data }) => {
@@ -86,10 +96,10 @@
         sound.copyToChannel(samples, 0);
         const source = new AudioBufferSourceNode(speaker, { buffer: sound });
         source.connect(speaker.destination);
-        source.onended = () => { playing -= 1; checkPlayed(); };
+        source.onended = () => { playing.delete(source); checkPlayed(); };
         const from = Math.max(speaker.currentTime + 0.01, free);
         free = from + sound.duration;
-        playing += 1;
+        playing.add(source);
         source.start(from);
         state.textContent = "Speaking";
         const starts_at = onPageClock(speaker, from) + (speaker.outputLatency || 0);
@@ -98,6 +108,7 @@
       }
       const message = JSON.parse(data);
       if (message.state === "end") { ended = true; checkPlayed(); }
+      else if (message.state === "stop") stop();
       else if (message.state) state.textContent = message.state === "listening" ? "Listening" : "Thinking";
       else for (const [kind, text] of Object.entries(message)) show(kind, text);
     };

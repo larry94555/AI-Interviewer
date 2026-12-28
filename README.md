@@ -144,22 +144,25 @@ The table is printed and saved in `voice\slowdown.md` in the data folder. For th
 
 ### Voice loop prototype
 
-Talk with Claude in the browser and hear it answer (roadmap R25). This is throwaway code that measures how long an answer takes. It needs a microphone. Install the packages again first, because one is new:
+Talk with Claude in the browser and hear it answer (roadmap R25 and R25a). This is throwaway code that measures how long an answer takes and how fast the interviewer stops when you interrupt it. It needs a microphone. Install the packages first:
 
 ```
 python -m pip install -r spikes/voice/requirements.txt
 python spikes/voice/loop.py
 ```
 
-A page opens at `http://127.0.0.1:8765`, in Chrome or Edge. Press Start, allow the microphone, and answer the interviewer's questions about a program you know. Let it finish first: it does not listen while it speaks and cannot be interrupted yet. Your turn ends after 0.7 seconds of silence. Press Stop or close the tab when you are done. Each answer is one call to the `interviewer` role's model. What you say is turned into text on this computer, and the text is sent to Claude, but no sound is. Neither is saved.
+A page opens at `http://127.0.0.1:8765`, in Chrome or Edge. Press Start, allow the microphone, and answer the interviewer's questions about a program you know. To interrupt it, just start to speak: it goes silent, Claude is stopped, and what you say is your next answer. If you go on before it has spoken, that works too. Your turn ends after 0.7 seconds of silence. Press Stop or close the tab when you are done. Each answer is one call to the `interviewer` role's model. What you say is turned into text on this computer, and the text is sent to Claude, but no sound is. Neither is saved.
 
 | Option | Meaning |
 |---|---|
 | `--threads 4` | Threads for the voice. The default is one per core. |
 | `--no-full-speed` | Lets Windows save power on the script, which makes speech much slower. To compare. |
 | `--silence 1.2` | Seconds of silence that end your turn, if it cuts you off while you think. The wait grows by as much. |
+| `--interrupt 0.9` | How sure the script must be that you speak before the interviewer stops, from 0 to 1. The default is 0.7. Raise it if the interviewer interrupts itself, because the microphone hears its voice; headphones help too. Lower it if you have to repeat yourself. |
 
 The console then shows a table, also saved as `voice\loop-<date>-<time>.md` in the data folder. For each turn it has the seconds each stage took from the end of your speech to the first sound, and when the question was heard. `Transport` is what sound needs between the browser and the script, both ways. The question is what follows the sign `|` that Claude is told to write before it; a turn without exactly one sign shows `-`. `Work for 1 s of speech` above 1 means that the voice cannot keep up, and `Gaps` is the silence between sentences because of it.
+
+Below the table are the interruptions, the greeting included: the seconds from the beginning of your voice to silence, how many were noticed, how many came while nothing was being spoken (these have no time), and how many had no words in them, such as a cough. Count how often you try to interrupt: the script cannot know about the times it missed. When your voice began is an estimate, and an echo of the interviewer's voice can make a time longer than it was. A turn in which you went on before the first sound has no row in the table, and the lines below it say how many there were.
 
 ## Settings
 

@@ -1,6 +1,6 @@
 # M0 results
 
-What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23), the speed and accuracy of the speech models (R24), what slows them down (R24a), and the times of a spoken conversation (R25). Barge in and the rating (R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
+What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23), the speed and accuracy of the speech models (R24), what slows them down (R24a), the times of a spoken conversation (R25), and how fast the interviewer stops when it is interrupted (R25a). Larry's rating (R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
 
 ## Harness exit
 
@@ -166,30 +166,56 @@ Whisper: median for a passage. Kokoro: seconds of work for each second of speech
 
 | Target | Measured | Result |
 |---|---|---|
-| T-11, end of speech to first sound: median at most 1.5 s | 2.56 s | Missed |
-| T-12, end of speech to the question: median at most 2.0 s, p90 at most 3.0 s | 4.87 s and 6.05 s | Missed |
+| T-11, end of speech to first sound: median at most 1.5 s | 2.51 s | Missed |
+| T-12, end of speech to the question: median at most 2.0 s, p90 at most 3.0 s | 4.31 s and 5.09 s | Missed |
 
-Medians of the stages, in seconds, for two conversations with Claude Haiku 5.5:
+These are from the third conversation below, the only one with the corrected clock.
 
-| Full speed | Turns | Silence | Whisper | Claude | Kokoro | Browser | First sound | Question | Work for 1 s of speech | Gaps |
+Medians of the stages, in seconds, for three conversations with Claude. The first two used Haiku 5.5; the model of the third was not checked:
+
+| Full speed | Turns | Silence | Whisper | Claude | Kokoro | Transport | First sound | Question | Work for 1 s of speech | Gaps |
 |---|---|---|---|---|---|---|---|---|---|---|
 | yes | 8 | 0.70 | 0.10 | 1.15 | 0.56 | 0.07 | 2.56 | 4.87 | 0.29 | 0.00 |
 | no | 13 | 0.71 | 1.12 | 1.06 | 2.91 | 0.09 | 5.98 | 10.71 | 1.66 | 3.07 |
+| yes, corrected clock | 7 | 0.70 | 0.09 | 1.18 | 0.54 | 0.07 | 2.51 | 4.31 | 0.30 | 0.00 |
 
 ### What it means
 
 - **Kokoro keeps up in a conversation at full speed:** 0.29 s of work for each second of speech, and gaps of at most 0.15 s in a turn. Piper (VOICE-4) is not needed. Without full speed it falls behind, with about 3 s of silence between sentences, which agrees with R24a.
 - **Whisper is nearly free:** it works during the silence that ends the turn, and adds 0.10 s.
-- **The silence and Claude alone take 1.85 s, more than T-11 allows.** Faster speech models cannot meet the target. Claude has to start before the turn ends, which is what speculative questions (ASK-7, R63) are for, or the silence has to be shorter, which cuts people off more often.
-- **The question comes 2.3 s after the first sound**, because the interviewer first reacts in a few words. Asking directly would bring T-12 closer and T-11 further away.
-- **One turn took 6.79 s**, because Whisper needed 4.07 s. Why is not known. R57 should limit how long Whisper may try.
+- **The silence and Claude alone take about 1.9 s, more than T-11 allows.** Faster speech models cannot meet the target. Claude has to start before the turn ends, which is what speculative questions (ASK-7, R63) are for, or the silence has to be shorter, which cuts people off more often.
+- **The question comes about 2 s after the first sound**, because the interviewer first reacts in a few words. Asking directly would bring T-12 closer and T-11 further away.
+- **One turn of the first conversation took 6.79 s**, because Whisper needed 4.07 s. Why is not known. R57 should limit how long Whisper may try.
 
 ### What it does not show
 
-- There are only 8 turns at full speed, so the p90 rests on the one slow turn.
-- Both conversations used the first version of the script. It timed the end of speech when the sound was processed, not when it was recorded, so the real times are somewhat longer. It also took the first sentence with a question mark as the question. The script does both better since then (Codex's review), and that version has not been used on the laptop. The targets are missed by far more than this can change.
+- There are only 8 and 7 turns at full speed, so the p90 rests on one or two slow turns.
+- The first two conversations used the first version of the script. It timed the end of speech when the sound was processed, not when it was recorded, so the real times are somewhat longer. It also took the first sentence with a question mark as the question. The third one, later the same day, has both corrected (Codex's review) and gives the same picture.
 - How the conversation felt to Larry is not recorded. The rating against Chakra is part of R25a.
 
 ### How it was measured
 
 `spikes/voice/loop.py` (the README says how to run it): Larry answered questions about a program he knows, in the browser, with his own microphone. The numbers come from the tables the script saved on the laptop.
+
+## Interrupting the interviewer
+
+**Early result (R25a, 2026-12-27, Larry's laptop): T-13 is met in all 3 interruptions that were noticed.** Larry's rating against Chakra (T-14), and how often he tried to interrupt, are still to come.
+
+| Target | Measured | Result |
+|---|---|---|
+| T-13, interruption to silence: at most 0.3 s | 0.18 s, 0.24 s and 0.19 s | Met in all 3 noticed |
+
+### What it means
+
+- **The interviewer was silent 0.19 s (median) after the voice began.** Two of the three stopped it. The third was noticed only after the speech had ended by itself, so its time says when the speech ended, not how fast the script reacts.
+- **The response times stay the same with interrupting built in:** first sound after 2.47 s, question after 3.95 s (medians of 7 turns, p90 4.97 s for the question). T-11 and T-12 are still missed.
+- No noise or echo without words interrupted the interviewer.
+
+### What it does not show
+
+- Three interruptions are few. The script cannot know of attempts that it did not notice.
+- When the voice began is an estimate. In a trial in Claude's container with a synthetic voice, it was within 0.03 s of the true time, and one word that began softly took 0.38 s.
+
+### How it was measured
+
+`spikes/voice/loop.py` (the README says how to run it), in one conversation, at full speed and with the default settings.
