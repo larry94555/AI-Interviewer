@@ -48,6 +48,7 @@ interviewer spike capacity C:\path\to\a\repository
 interviewer ingest C:\path\to\a\repository
 interviewer topics summarize C:\path\to\the\workspace
 interviewer topics plan C:\path\to\the\workspace
+interviewer topics build C:\path\to\the\workspace
 interviewer tree check topics.json
 interviewer tree weights topics.json
 interviewer score topics.json grades.json
@@ -90,11 +91,17 @@ Each time Claude goes on after looking something up is another call for the usag
 
 An `ingest` while it runs does not change what it sums up: run `topics summarize` again after it. It refuses a workspace in which a file was changed by anything but `ingest`.
 
-`topics plan` has Claude plan the topics of an interview about the content, from the core ideas down to details: 3 to 8 main topics with their subtopics, on at most 4 levels and at most 60 in all (both can be changed, see Settings). It first sums up the parts that have no summary yet, as `topics summarize` does, so this one command is enough. Then the `topic_modeler` role's model gets all summaries and points, and may look things up in the same way. It prints each topic with what belongs to it, and then each part of the content that is in no topic, with its files and lines and Claude's reason for leaving it out. Check those: the interview will not ask about them. The topics have no claims yet, so this is not the `topics.json` that the commands below read.
+`topics plan` has Claude plan the topics of an interview about the content, from the core ideas down to details: 3 to 8 main topics with their subtopics, on at most 4 levels and at most 60 in all (both can be changed, see Settings). It first sums up the parts that have no summary yet, as `topics summarize` does, so this one command is enough. Then the `topic_modeler` role's model gets all summaries and points, and may look things up in the same way. It prints each topic with what belongs to it, and then each part of the content that is in no topic, with its files and lines and Claude's reason for leaving it out. Check those: the interview will not ask about them. The topics have no claims yet: `topics build` below writes those.
 
 The app checks the plan. If it breaks a rule, Claude is told which one and asked again, at most twice. That makes one call, or up to three, and more for lookups: at most 15 for each time it is asked. The plan is saved in `topic_answers` in the workspace, and a second run prints it without a call to Claude. A new one is made after any change to the content, the summaries, the model or these limits; to have one made without a change, delete that folder. Very large content, of more than roughly 50 parts, goes to this step without the points, and if the summaries alone are still too long, the command says so and stops: then `ingest` a part of it. That is at roughly 150 parts, or 80,000 lines, unless you change `max_summary_chars` (see Settings).
 
-`tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no topic id or claim id used twice. It also reports level shares that do not fit the tree (see below). A topic id looks like `A` or `A.1.2`, and a claim id like `A.1.2-c3`. It does not call Claude. The app cannot build a tree from content yet.
+`topics build` has Claude write the topic tree, `topics.json` in the workspace, which the commands below read. It first makes the summaries and the plan that are missing, as the two commands above do, so this one command is enough. Then the `topic_modeler` role's model writes 5 to 15 claims for every topic, each a short statement that a question can be about, with the file and lines that show it is true and how hard it is. That is one call for each main topic, so 3 to 8, and more for lookups and corrections, as for the plan. Up to three run at the same time. It ends with the parts of the content that are in no topic, the number of claims, and the path of the file.
+
+The app leaves out a claim when its lines are empty or do not exist, or when it says the same, word for word, as another claim under the same main topic. If a topic then has fewer than 5 claims or more than 15, Claude is told why and asked again, at most twice. The app cannot check that a claim is true: open some of the lines to see. If the command stops halfway, such as at a usage cap, run it again for the rest: the claims of each main topic are saved in `topic_answers` as soon as they are written.
+
+A `topics.json` that is there already is never replaced, because you may have changed it. So after a new `ingest`, or a change of the models or limits, move the file away and run `topics build` again. If nothing changed, that makes the same tree without a call to Claude; to have another one written, delete the folder `topic_answers` too.
+
+`tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no topic id or claim id used twice. It also reports level shares that do not fit the tree (see below). A topic id looks like `A` or `A.1.2`, and a claim id like `A.1.2-c3`. It does not call Claude.
 
 `tree weights` prints how many of the 100 points of the Mastery Score each topic counts for. Each level of the tree has a share of the points, by default 100, 80 / 20, 62 / 31 / 7 or 56 / 28 / 13 / 3 for 1 to 4 levels. The main topics split each level's share equally, and subtopics split their parent's part equally. A topic with no subtopics also gets the shares of the levels below it. It does not call Claude. Two optional settings in `topics.json` change the weights:
 
@@ -206,9 +213,9 @@ Every setting has a default, so no settings file is needed. To change one, creat
 | `data_dir` | `INTERVIEWER_DATA_DIR` | `~/ai-interviewer-data` | Folder for everything the app saves. A full path, or one starting with `~` (your user folder). |
 | `console_log_level` | `INTERVIEWER_CONSOLE_LOG_LEVEL` | `WARNING` | Least serious log lines shown on the console: `DEBUG`, `INFO`, `WARNING` or `ERROR`. |
 | `file_log_level` | `INTERVIEWER_FILE_LOG_LEVEL` | `INFO` | The same, for the log file. |
-| `max_topics` | `INTERVIEWER_MAX_TOPICS` | `60` | The most topics that `topics plan` may make, 3 to 500. The scores were tested on trees of up to 60. |
+| `max_topics` | `INTERVIEWER_MAX_TOPICS` | `60` | The most topics that `topics plan` and `topics build` may make, 3 to 500. The scores were tested on trees of up to 60. |
 | `max_levels` | `INTERVIEWER_MAX_LEVELS` | `4` | The most levels of topics and subtopics, 1 to 4. |
-| `max_summary_chars` | `INTERVIEWER_MAX_SUMMARY_CHARS` | `400000` | How many characters of summaries `topics plan` may give to Claude at once, 10000 to 10000000. 400000 is about 100,000 tokens. Content with more is refused. With a much higher value the model may not be able to take it all in, and the command then fails. |
+| `max_summary_chars` | `INTERVIEWER_MAX_SUMMARY_CHARS` | `400000` | How many characters of summaries `topics plan` and `topics build` may give to Claude at once, 10000 to 10000000. 400000 is about 100,000 tokens. Content with more is refused. With a much higher value the model may not be able to take it all in, and the command then fails. |
 
 Example (single quotes, so the backslashes in Windows paths are kept):
 
@@ -263,7 +270,7 @@ all = 500
 claude-opus-5-6 = 50
 ```
 
-When a cap is reached, the app stops before the next call and says which cap it was and how to go on. (`topics summarize` and `topics plan` can go over it by up to 3 calls for each run in a rare case, described there.) Every call is counted, with or without caps, in `model_calls.db` in the data folder. A call that fails or is interrupted counts too. `interviewer config models` prints the caps and today's calls.
+When a cap is reached, the app stops before the next call and says which cap it was and how to go on. (`topics summarize`, `topics plan` and `topics build` can go over it by up to 3 calls for each run in a rare case, described there.) Every call is counted, with or without caps, in `model_calls.db` in the data folder. A call that fails or is interrupted counts too. `interviewer config models` prints the caps and today's calls.
 
 ## Checks
 
