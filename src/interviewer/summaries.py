@@ -12,17 +12,17 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from interviewer.ingest import ContentError, copy_content
-from interviewer.jobs import together
+from interviewer.jobs import work_through
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ALL_MODELS, ModelConfig
 from interviewer.read_guard import MAX_CALLS
-from interviewer.usage import CapReached
 
 ROLE = "chunk_summarizer"
 CHUNK_CHARS = 40_000  # with headers and line numbers; about 10,000 tokens, as in Gate 2
@@ -202,31 +202,22 @@ async def summarize_chunks(
     print(f"Parts: {len(chunks)}, already summarized: {len(chunks) - len(missing)}")
     lookups = ", and more for lookups" if missing else ""
     print(f"Claude calls that follow: {len(missing)}, to {model}{lookups}", flush=True)
-    waiting = iter(missing)
-    failed: list[CapReached | ModelError] = []
 
-    async def worker() -> None:
-        for number in waiting:
-            chunk = chunks[number]
-            try:
-                summary = await _ask(client, chunk, number + 1, copy, content_hash)
-            except (CapReached, ModelError) as error:
-                failed.append(error)
-                return
-            save(summary.model_dump_json(indent=2), files[number])
-            done[number] = summary
-            print(
-                f"Part {number + 1} of {len(chunks)}: {chunk}, points: {len(summary.points)}",
-                flush=True,
-            )
-            if failed:  # no new calls, but those of the others were paid for: they are finished
-                return
+    async def job(number: int) -> None:
+        chunk = chunks[number]
+        summary = await _ask(client, chunk, number + 1, copy, content_hash)
+        save(summary.model_dump_json(indent=2), files[number])
+        done[number] = summary
+        print(
+            f"Part {number + 1} of {len(chunks)}: {chunk}, points: {len(summary.points)}",
+            flush=True,
+        )
 
     try:
         folder.mkdir(exist_ok=True)
-        await together([worker() for _ in range(_side_by_side(models, model))])
-        if failed:
-            raise failed[0]
+        await work_through(
+            [partial(job, number) for number in missing], side_by_side(models, model)
+        )
     except OSError as error:
         raise ContentError(f"cannot write in {folder}: {error.strerror}") from error
     finally:
@@ -288,7 +279,7 @@ async def _ask(
         )
 
 
-def _side_by_side(models: ModelConfig, model: str) -> int:
+def side_by_side(models: ModelConfig, model: str) -> int:
     """So few that each has all the calls a part can need. Else none might finish at a small cap."""
     limits = [cap.limit for cap in models.caps if cap.model in (ALL_MODELS, model)]
     return max(1, min([SIDE_BY_SIDE, *(limit // MAX_CALLS for limit in limits)]))

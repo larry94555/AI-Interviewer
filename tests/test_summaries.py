@@ -228,7 +228,7 @@ def test_a_small_cap_lets_fewer_parts_run_side_by_side(
 ) -> None:
     (tmp_path / "models.toml").write_text(caps, "utf-8")
     models = load_model_config(tmp_path)
-    assert summaries._side_by_side(models, "claude-haiku-5-5") == expected
+    assert summaries.side_by_side(models, "claude-haiku-5-5") == expected
 
 
 def test_an_ingest_during_the_run_does_not_reach_the_lookups(
@@ -270,7 +270,7 @@ def test_at_a_cap_the_calls_that_were_made_are_saved(
     workspace: Path, monkeypatch: pytest.MonkeyPatch, cap: int
 ) -> None:
     """More workers than calls allowed, and answers that take longer than reaching the cap."""
-    monkeypatch.setattr(summaries, "_side_by_side", lambda *_: 3)  # as when the day is almost used
+    monkeypatch.setattr(summaries, "side_by_side", lambda *_: 3)  # as when the day is almost used
     docs = Path(json.loads((workspace / "source" / "manifest.json").read_text("utf-8"))["source"])
     (docs / "c").mkdir()
     (docs / "c" / "three.md").write_text("word\n" * 2500, "utf-8")
