@@ -1,6 +1,6 @@
 # M0 results
 
-What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23), the speed and accuracy of the speech models (R24), what slows them down (R24a), and the times of a spoken conversation (R25). Barge in and the rating (R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
+What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23), the speed and accuracy of the speech models (R24), what slows them down (R24a), the times of a spoken conversation (R25), and how fast the interviewer stops when it is interrupted (R25a). Larry's rating (R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
 
 ## Harness exit
 
@@ -196,3 +196,26 @@ Medians of the stages, in seconds, for three conversations with Claude. The firs
 ### How it was measured
 
 `spikes/voice/loop.py` (the README says how to run it): Larry answered questions about a program he knows, in the browser, with his own microphone. The numbers come from the tables the script saved on the laptop.
+
+## Interrupting the interviewer
+
+**Early result (R25a, 2026-12-27, Larry's laptop): T-13 is met in all 3 interruptions that were noticed.** Larry's rating against Chakra (T-14), and how often he tried to interrupt, are still to come.
+
+| Target | Measured | Result |
+|---|---|---|
+| T-13, interruption to silence: at most 0.3 s | 0.18 s, 0.24 s and 0.19 s | Met in all 3 noticed |
+
+### What it means
+
+- **The interviewer was silent 0.19 s (median) after the voice began.** Two of the three stopped it. The third was noticed only after the speech had ended by itself, so its time says when the speech ended, not how fast the script reacts.
+- **The response times stay the same with interrupting built in:** first sound after 2.47 s, question after 3.95 s (medians of 7 turns, p90 4.97 s for the question). T-11 and T-12 are still missed.
+- No noise or echo without words interrupted the interviewer.
+
+### What it does not show
+
+- Three interruptions are few. The script cannot know of attempts that it did not notice.
+- When the voice began is an estimate. In a trial in Claude's container with a synthetic voice, it was within 0.03 s of the true time, and one word that began softly took 0.38 s.
+
+### How it was measured
+
+`spikes/voice/loop.py` (the README says how to run it), in one conversation, at full speed and with the default settings.
