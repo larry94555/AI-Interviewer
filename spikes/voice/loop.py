@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import json
 import logging
+import math
 import platform
 import re
 import struct
@@ -77,9 +78,14 @@ class Listener:
     def reset(self) -> None:
         self._sound: list[bytes] = []  # since the last cut
         self._talking = False  # there is speech in it
-        self.over: list[float] = []  # Silero's values since speech over the interviewer began
+        self.over: list[float] = []  # Silero's values since the voice began
         self.silence = 0.0  # seconds since the last speech
         self.any_speech = False  # in this turn
+
+    def _hear(self, frame: bytes) -> float:
+        chance = self._vad(frame)
+        self.over = [*self.over, chance] if chance >= STILL_SPEECH else []
+        return chance
 
     def overhear(self, frame: bytes) -> bool:
         """Take the next frame of the interviewer's turn. True when the person interrupts it.
@@ -87,8 +93,7 @@ class Listener:
         ``feed`` then goes on with the same stretch of speech, so its beginning is not lost.
         """
         self._sound.append(frame)
-        chance = self._vad(frame)
-        self.over = [*self.over, chance] if chance >= STILL_SPEECH else []
+        self._hear(frame)
         # The beginning is often unclear, so it is kept, but no more than about a second of it.
         self._sound = self._sound[-round(LEAD / FRAME_SECONDS) - min(30, len(self.over)) :]
         clear = sum(value >= self._over_speech for value in self.over[-OVER_WINDOW:])
@@ -111,7 +116,7 @@ class Listener:
     def feed(self, frame: bytes) -> bytes | None:
         """Take the next frame. Returns a stretch of speech when the pause after it began."""
         self._sound.append(frame)
-        if self._vad(frame) >= (STILL_SPEECH if self._talking else SPEECH):
+        if self._hear(frame) >= (STILL_SPEECH if self._talking else SPEECH):
             self._talking = self.any_speech = True
             self.silence = 0.0
             return None
@@ -148,7 +153,7 @@ class Turn:
     starts: list[float] = field(default_factory=list)  # when each sentence was heard
     marks: list[int] = field(default_factory=list)  # sentences before each QUESTION sign
     interrupted: bool = False  # by the person; ``starts`` then has only what was heard
-    silent: float | None = None  # seconds from the person's voice to silence, if it was speaking
+    silent: float | None = None  # seconds from the person's voice to silence, if it spoke
     wordless: bool = False  # Whisper found no words in the interruption
 
     @property
@@ -168,6 +173,13 @@ class Turn:
         here = [b - a for a, b in zip(times, times[1:], strict=False)]
         total = self.starts[0] - self.captured
         return (*here, total - sum(here), total)
+
+    def speech_after(self, began: float, stopped: float = math.inf) -> float | None:
+        """Seconds from ``began`` until the last sound, which can have ended before the stop."""
+        heard = zip(self.starts, self.lengths, strict=False)
+        ends = [min(start + length, stopped) for start, length in heard if start < stopped]
+        end = max(ends, default=began)
+        return end - began if end > began else None
 
     @property
     def pace(self) -> float:
@@ -226,7 +238,8 @@ class Conversation:
         self._frames: asyncio.Queue[bytes] = asyncio.Queue()
         self._starts: list[float] = []  # of the sentences that are playing
         self._played = asyncio.Event()
-        self._stopped: asyncio.Queue[tuple[float, bool]] = asyncio.Queue()
+        self._stopped: asyncio.Queue[float] = asyncio.Queue()
+        self._late: float | None = None  # as ``Turn.silent``, if the person began near the end
         self._captured = 0.0  # when the last frame was recorded, on the page's clock
 
     async def receive(self) -> None:
@@ -239,7 +252,7 @@ class Conversation:
             if "starts_at" in event:  # when this sentence is heard, on the page's clock
                 self._starts.append(float(event["starts_at"]))
             elif "stopped_at" in event:
-                self._stopped.put_nowait((float(event["stopped_at"]), bool(event["cut"])))
+                self._stopped.put_nowait(float(event["stopped_at"]))
             else:
                 self._played.set()
 
@@ -278,6 +291,8 @@ class Conversation:
             turn = Turn(time.perf_counter(), self._captured)
             while not self._listener.turn_over:
                 stretch = self._listener.feed(await self._frame())
+                if not (self._listener.any_speech or self._listener.over):
+                    self._late = None  # it was no speech
                 if self._listener.silence == 0:
                     turn.spoke = time.perf_counter()
                     turn.captured = self._captured
@@ -289,7 +304,9 @@ class Conversation:
             turn.heard = time.perf_counter()
             self._listener.reset()
             if text:  # otherwise it was a noise
+                before.silent = self._late or before.silent
                 return text, turn
+            self._late = None
             before.wordless = before.interrupted
 
     async def _transcribe_later(self, stretch: bytes) -> str:
@@ -301,6 +318,7 @@ class Conversation:
         """Speak the answer until all of it was heard, or the person interrupts it."""
         self._starts.clear()
         self._played.clear()
+        self._late = None
         written: asyncio.Queue[str | None] = asyncio.Queue()
 
         async def write() -> None:
@@ -321,14 +339,24 @@ class Conversation:
             if overhearing.done():
                 speaking.cancel()  # first, so that no sound follows the stop
                 await asyncio.wait((speaking,))
-                await self._stop_page(turn, await overhearing)
-                await stop()
+                began = await overhearing
+                # All at once, so that Claude stops even when the page is slow to answer.
+                _, _, stopped = await asyncio.gather(
+                    self._show(state="stop"), stop(), self._stopped.get()
+                )
+                turn.interrupted = True
+                turn.starts = [start for start in self._starts if start < stopped]
+                turn.silent = turn.speech_after(began, stopped)
+                if turn.silent:
+                    await self._show(interrupted=f"silent after {turn.silent:.2f} s")
                 await writing  # Claude's answer has to be read to its end
         finally:
             for task in (writing, speaking, overhearing):
                 task.cancel()
         if not turn.interrupted:
             turn.starts = list(self._starts)
+            if self._listener.over:  # perhaps the person, not noticed before the speech ended
+                self._late = turn.speech_after(self._began())
 
     async def _speak_all(
         self, written: asyncio.Queue[str | None], writing: asyncio.Task[None], turn: Turn
@@ -356,16 +384,10 @@ class Conversation:
         """Wait until the person interrupts. Returns when they began, on the page's clock."""
         while not self._listener.overhear(await self._frame()):
             pass
-        return self._captured - self._listener.over_seconds()
+        return self._began()
 
-    async def _stop_page(self, turn: Turn, began: float) -> None:
-        await self._show(state="stop")
-        stopped, cut = await self._stopped.get()
-        turn.interrupted = True
-        turn.starts = [start for start in self._starts if start < stopped]
-        if cut:
-            turn.silent = stopped - began
-            await self._show(interrupted=f"silent after {turn.silent:.2f} s")
+    def _began(self) -> float:
+        return self._captured - self._listener.over_seconds()
 
 
 def _median(values: Sequence[float | None]) -> float | None:
@@ -391,9 +413,17 @@ def report(turns: Sequence[Turn], options: str, full_speed: bool = True) -> str:
         f"| Turn | {columns} | Work for 1 s of speech | Gaps |",
         "|---|" + "---|" * 9,
     ]
+    total = sum(turn.captured > 0 for turn in turns)  # without the greeting
     answers = [turn for turn in turns if turn.captured and turn.starts]
-    if not answers:  # all interrupted before the first sound
-        return "\n".join([*lines[:3], *_interruptions(turns)]) + "\n"
+    left_out = [
+        f"- {total - len(answers)} of {total} turns are left out of T-11 and T-12, because the "
+        "person went on before the first sound."
+    ]
+    if len(answers) == total:
+        left_out = []
+    if not answers:
+        targets = [f"- {name}: not measured" for name in ("T-11, first sound", "T-12, question")]
+        return "\n".join([*lines[:3], *targets, *left_out, *_interruptions(turns)]) + "\n"
     table = [(*turn.stages, turn.question, turn.pace, turn.gaps) for turn in answers]
     for number, row in enumerate(table, 1):
         lines.append(f"| {number} | {' | '.join(map(_cell, row))} |")
@@ -404,43 +434,57 @@ def report(turns: Sequence[Turn], options: str, full_speed: bool = True) -> str:
     lines += [
         "",
         f"- T-11, first sound: median {sound:.2f} s, target {TARGET_AUDIO:.1f} s: "
-        f"{'met' if sound <= TARGET_AUDIO else 'missed'}",
+        f"{_verdict(sound <= TARGET_AUDIO, len(answers), total)}",
     ]
     if asked:
         slow = quantiles(asked, n=10, method="inclusive")[-1] if len(asked) > 1 else asked[0]
         good = median(asked) <= TARGET_QUESTION and slow <= TARGET_QUESTION_P90
-        verdict = "met" if good else "missed"
-        if len(asked) < len(answers):
-            verdict = f"{verdict} in the {len(asked)} measured turns, not established for all"
         lines.append(
             f"- T-12, question: median {median(asked):.2f} s and p90 {slow:.2f} s, targets "
             f"{TARGET_QUESTION:.1f} s and {TARGET_QUESTION_P90:.1f} s: "
-            f"{verdict}"
+            f"{_verdict(good, len(asked), total)}"
         )
     else:
         lines.append("- T-12, question: not measured")
+    lines += left_out
     if len(asked) < len(answers):
         lines.append(
-            f"- {len(answers) - len(asked)} of {len(answers)} turns are left out of T-12, because "
+            f"- {len(answers) - len(asked)} of {total} turns are left out of T-12, because "
             "Claude did not mark one question, or was interrupted before it."
         )
     return "\n".join([*lines, *_interruptions(turns)]) + "\n"
 
 
+def _verdict(good: bool, measured: int, total: int) -> str:
+    verdict = "met" if good else "missed"
+    if measured < total:
+        verdict += f" in the {measured} measured turns, not established for all"
+    return verdict
+
+
 def _interruptions(turns: Sequence[Turn]) -> list[str]:
     """T-13, from the greeting on."""
-    interrupted = [turn for turn in turns if turn.interrupted]
+    late = [turn for turn in turns if turn.silent is not None and not turn.interrupted]
+    interrupted = [turn for turn in turns if turn.interrupted] + late
     times = [turn.silent for turn in interrupted if turn.silent is not None]
     if times:
-        late = sum(seconds > TARGET_SILENCE for seconds in times)
+        missed = sum(seconds > TARGET_SILENCE for seconds in times)
         lines = [
             f"- T-13, interruption to silence: median {median(times):.2f} s, slowest "
             f"{max(times):.2f} s, target {TARGET_SILENCE:.1f} s: "
-            f"{f'missed in {late} of {len(times)}' if late else f'met in all {len(times)}'}",
+            f"{f'missed in {missed} of {len(times)}' if missed else f'met in all {len(times)}'}",
             f"- Each interruption, in seconds: {', '.join(map(_cell, times))}",
+            "- When the voice began is an estimate, so a time close to the target can be on either "
+            "side of it.",
         ]
     else:
         lines = ["- T-13, interruption to silence: not measured"]
+    lines.append(
+        f"- Interruptions noticed: {len(interrupted)}. If the person tried more often, the others "
+        "were missed."
+    )
+    if late:
+        lines.append(f"- {len(late)} of them were noticed only after the speech had ended.")
     if len(times) < len(interrupted):
         lines.append(
             f"- {len(interrupted) - len(times)} interruptions came while nothing was being spoken."

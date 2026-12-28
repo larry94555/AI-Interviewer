@@ -162,7 +162,7 @@ A page opens at `http://127.0.0.1:8765`, in Chrome or Edge. Press Start, allow t
 
 The console then shows a table, also saved as `voice\loop-<date>-<time>.md` in the data folder. For each turn it has the seconds each stage took from the end of your speech to the first sound, and when the question was heard. `Transport` is what sound needs between the browser and the script, both ways. The question is what follows the sign `|` that Claude is told to write before it; a turn without exactly one sign shows `-`. `Work for 1 s of speech` above 1 means that the voice cannot keep up, and `Gaps` is the silence between sentences because of it.
 
-Below the table are the interruptions, the greeting included: the seconds from the beginning of your voice to silence, how many came while nothing was being spoken (these have no time), and how many had no words in them, such as a cough. An echo of the interviewer's voice can make a time longer than it was.
+Below the table are the interruptions, the greeting included: the seconds from the beginning of your voice to silence, how many were noticed, how many came while nothing was being spoken (these have no time), and how many had no words in them, such as a cough. Count how often you try to interrupt: the script cannot know about the times it missed. When your voice began is an estimate, and an echo of the interviewer's voice can make a time longer than it was. A turn in which you went on before the first sound has no row in the table, and the lines below it say how many there were.
 
 ## Settings
 

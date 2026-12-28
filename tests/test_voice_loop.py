@@ -6,6 +6,7 @@ import socket
 import struct
 import urllib.request
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ import slowdown
 from fake_model import FakeModelClient
 from loop import Conversation, Listener, Turn
 
-from interviewer.model import ModelError, Reply
+from interviewer.model import ModelClient, ModelError, Reply
 
 LOUD, QUIET = b"\1" * (2 * loop.FRAME), bytes(2 * loop.FRAME)
 RECORDED, PLAYED = 100.0, 107.0  # on the page's clock
@@ -129,6 +130,9 @@ def recorded(sound: bytes) -> bytes:
     return struct.pack("<d", RECORDED) + sound
 
 
+PAUSE = [QUIET] * frames(1.0)
+
+
 class FakePage:
     """Plays each sentence at once and speaks the scripted turns when it is listening.
 
@@ -136,8 +140,12 @@ class FakePage:
     """
 
     def __init__(
-        self, turns: list[list[bytes]], over: dict[bytes, list[bytes]] | None = None
+        self,
+        turns: list[list[bytes]],
+        over: dict[bytes, list[bytes]] | None = None,
+        at_end: tuple[bytes, ...] = (LOUD, *PAUSE),  # too short to interrupt
     ) -> None:
+        self._at_end = at_end
         self._turns = iter(turns)
         self._over = over or {}
         self._cut = 0  # the number of the sentence that is talked over
@@ -157,10 +165,9 @@ class FakePage:
         state = self.shown[-1].get("state")
         if state == "stop":
             stopped_at = PLAYED + (self._cut or len(self.sounds)) + 0.5
-            stop = {"stopped_at": stopped_at, "cut": bool(self._cut)}
-            self._out.put_nowait(json.dumps(stop))
+            self._out.put_nowait(json.dumps({"stopped_at": stopped_at}))
         elif state == "end" and not self._cut:
-            for frame in [LOUD, *PAUSE]:  # too short to interrupt
+            for frame in self._at_end:
                 self._out.put_nowait(recorded(frame))
             self._out.put_nowait(json.dumps({"played": True}))
         elif state == "listening" and self._cut:
@@ -174,7 +181,7 @@ class FakePage:
             yield message
 
 
-def talk(page: FakePage, client: FakeModelClient, transcribe: Callable[[bytes], str]) -> list[Turn]:
+def talk(page: FakePage, client: ModelClient, transcribe: Callable[[bytes], str]) -> list[Turn]:
     turns: list[Turn] = []
 
     async def run() -> None:
@@ -194,7 +201,6 @@ def talk(page: FakePage, client: FakeModelClient, transcribe: Callable[[bytes], 
     return turns
 
 
-PAUSE = [QUIET] * frames(1.0)
 SHORT_PAUSE = [QUIET] * frames(0.4)
 
 
@@ -245,6 +251,65 @@ def test_the_person_interrupts_the_interviewer() -> None:
     assert any("interrupted" in message for message in page.shown)
 
 
+def test_claude_is_stopped_while_it_writes_and_before_the_page_answers() -> None:
+    class SlowPage(FakePage):
+        async def send(self, message: str | bytes) -> None:
+            if message == json.dumps({"state": "stop"}):
+                await interrupted.wait()  # else it never answers
+            await super().send(message)
+
+    class Session:
+        async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
+            prompts.append(prompt)
+            yield "Tell me why. " if len(prompts) == 1 else "Fine."
+            if len(prompts) == 1:
+                yield "And "
+                await interrupted.wait()  # it would go on writing
+            yield Reply("", interrupted=len(prompts) == 1)
+
+        async def interrupt(self) -> None:
+            interrupted.set()
+
+    class Client:
+        @asynccontextmanager
+        async def open_session(self, *args: object, **more: object) -> AsyncIterator[Session]:
+            yield Session()
+
+    prompts: list[str] = []
+    interrupted = asyncio.Event()
+    page = SlowPage([[LOUD] * 30 + PAUSE], {b"Tell me why.": [*[LOUD] * 40, *PAUSE]})
+    page_turns = talk(page, Client(), lambda sound: "words")
+    assert len(prompts) == 2 and prompts[1].endswith("] words")
+    assert page_turns[1].interrupted
+
+
+def test_speech_that_ends_before_the_interruption_is_noticed_is_measured() -> None:
+    began = RECORDED - 2 * loop.FRAME_SECONDS
+    client = FakeModelClient({"interviewer": [["Fine."]]})
+    page = FakePage([[LOUD] * 30 + PAUSE], at_end=(QUIET, LOUD, LOUD))
+    greeting, *_ = talk(page, client, lambda sound: "words")
+    assert greeting.silent == PLAYED + 1 + 1 - began  # it lasts 1 s
+    assert not greeting.interrupted  # it was heard to its end
+    assert client.prompts == [("interviewer", "words")]
+    text = loop.report([greeting], "")
+    assert "missed in 1 of 1" in text and "Interruptions noticed: 1." in text
+    assert "1 of them were noticed only after the speech had ended" in text
+    for noise in ([QUIET], [LOUD, *PAUSE]):  # a click, and a noise that Whisper has to judge
+        page = FakePage([[*noise, *[LOUD] * 30, *PAUSE]], at_end=(QUIET, LOUD, LOUD))
+        client = FakeModelClient({"interviewer": [["Fine."]]})
+        greeting, *_ = talk(page, client, lambda sound: "words" if sound.count(LOUD) > 9 else "")
+        assert greeting.silent is None
+
+
+def test_only_sound_that_was_heard_after_the_voice_began_counts() -> None:
+    turn = Turn(0.0, starts=[10.0, 11.5], lengths=[1.0, 1.0])
+    assert turn.speech_after(10.5, 10.75) == 0.25
+    assert turn.speech_after(10.9, 11.25) == pytest.approx(0.1)  # it ended before the stop
+    assert turn.speech_after(11.2, 11.4) is None  # between two sentences
+    assert turn.speech_after(11.2, 11.75) == pytest.approx(0.55)  # the next one began meanwhile
+    assert Turn(0.0).speech_after(5.0, 6.0) is None
+
+
 def test_a_noise_can_interrupt_the_greeting() -> None:
     page = FakePage([[LOUD] * 30 + PAUSE], {loop.GREETING.encode(): [*[LOUD] * 5, *PAUSE]})
     client = FakeModelClient({"interviewer": [["Fine."]]})
@@ -265,6 +330,13 @@ def test_going_on_while_claude_thinks_stops_it_before_it_speaks() -> None:
     assert last.texts == ["Fine."]
     text = loop.report([cut], "")
     assert "| 1 |" not in text and "T-13, interruption to silence: not measured" in text
+    assert "T-11, first sound: not measured" in text and "T-12, question: not measured" in text
+    assert "1 of 1 turns are left out of T-11 and T-12" in text
+    text = loop.report([Turn(0.0, starts=[1.0]), turn(0.2), cut, turn(0.4, ())], "")
+    assert "target 1.5 s: met in the 2 measured turns, not established for all" in text
+    assert "3.0 s: missed in the 1 measured turns, not established for all" in text
+    assert "1 of 3 turns are left out of T-11 and T-12" in text
+    assert "1 of 3 turns are left out of T-12" in text
     assert "1 interruptions came while nothing was being spoken" in text
 
 
@@ -449,6 +521,6 @@ def test_the_page_speaks_the_same_language() -> None:
         'state === "end"',
         'state === "listening"',
         'state === "stop"',
-        "stopped_at, cut",
+        "{ stopped_at }",
     ):
         assert name in page

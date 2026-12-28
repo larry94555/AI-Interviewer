@@ -68,13 +68,12 @@
       if (ended && playing.size === 0) { ended = false; socket.send(JSON.stringify({ played: true })); }
     };
     const stop = () => {
-      const cut = playing.size > 0;
       playing.forEach((source) => source.stop());
       playing.clear();
       free = 0;
       ended = false;
       const stopped_at = performance.now() / 1000 + (speaker.outputLatency || 0);
-      socket.send(JSON.stringify({ stopped_at, cut }));
+      socket.send(JSON.stringify({ stopped_at }));
     };
     socket.onopen = () => {
       frames.port.onmessage = ({ data }) => {
