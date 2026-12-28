@@ -14,7 +14,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 100% | 3 of 3 | 3.3% |
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 100% | 3 of 3 | 3.3% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.9% |
-| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 60% | 3 of 5 | 5.5% |
+| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 80% | 4 of 5 | 5.5% |
 | 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 0% | 0 of 5 | 5.5% |
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.4% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.5% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.5% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.7% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.8% |
-| | **Total** | | **91** | **29.7%** | **27 of 91** | **100%** |
+| | **Total** | | **91** | **30.8%** | **28 of 91** | **100%** |
 
 Sizes: 27 Simple, 64 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -301,12 +301,12 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 - **Can show:** Larry talks to the prototype and hears it answer; the measured end of speech times go in `planning/m0-results.md` (early read on T-11, T-12).
 - **Built:** `spikes/voice/loop.py` and `loop.html`: the page keeps the microphone open, Whisper transcribes each stretch of speech at the pause after it, Claude streams its answer and Kokoro speaks it sentence by sentence. Larry held two conversations with it on his laptop. At full speed the first sound came after 2.56 s and the question after 4.87 s (medians), so **T-11 and T-12 are missed**: the silence that ends a turn and Claude alone take 1.85 s. Kokoro keeps up, so Piper was not tried. The results are in `planning/m0-results.md`, recorded in PR #33.
 
-### R25a. Barge in prototype and rating (Medium) · item SPIKE-2 (part 3)
+### R25a. Barge in prototype and rating (Medium) · item SPIKE-2 (part 3) · Done in [PR #34](https://github.com/larry94555/ai-interviewer/pull/34) and PR_LINK
 - Added from Codex's review, 2026-12-14.
 - Adds barge in to the prototype: playback stops and the model stream is cancelled when Larry speaks.
 - Measures interruption to silence; Larry rates the loop side by side with his Chakra experience.
 - **Can show:** Larry interrupts the prototype, it stops, and the measured times and his rating go in `planning/m0-results.md` (early read on T-13, T-14).
-- **Progress:** barge in and its measurement are built in [PR #34](https://github.com/larry94555/ai-interviewer/pull/34). On Larry's laptop the 3 interruptions that were noticed took 0.18 to 0.24 s (T-13: 0.3 s). Left: how often he tried, and his rating against Chakra.
+- **Built:** in PR #34, `spikes/voice/loop.py` goes silent and stops Claude when Larry speaks, tells Claude what he had heard, and measures the time to silence. On his laptop all 3 of his interruptions were noticed and took 0.18 to 0.24 s, so **T-13 is met**. He finds it comparable to Chakra for both response speed and interrupting, so **T-14 is met**, although T-11 and T-12 are missed. Both are early reads; the app is measured in R65. The rating is recorded in PR_LINK.
 
 ### R27. M0 results and decisions (Simple) · items SPIKE-4, GATE-3
 - Completes `planning/m0-results.md` with every estimate the proposal marks *estimate*: model update time, time to results, end of speech latencies, subscription usage.

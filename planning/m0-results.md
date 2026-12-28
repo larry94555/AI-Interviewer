@@ -1,6 +1,6 @@
 # M0 results
 
-What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23), the speed and accuracy of the speech models (R24), what slows them down (R24a), the times of a spoken conversation (R25), and how fast the interviewer stops when it is interrupted (R25a). Larry's rating (R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
+What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23), the speed and accuracy of the speech models (R24), what slows them down (R24a), the times of a spoken conversation (R25), and how fast the interviewer stops when it is interrupted, with Larry's rating against Chakra (R25a). The summary of the whole M0 exit (R27) is added by its own PR.
 
 ## Harness exit
 
@@ -191,7 +191,7 @@ Medians of the stages, in seconds, for three conversations with Claude. The firs
 
 - There are only 8 and 7 turns at full speed, so the p90 rests on one or two slow turns.
 - The first two conversations used the first version of the script. It timed the end of speech when the sound was processed, not when it was recorded, so the real times are somewhat longer. It also took the first sentence with a question mark as the question. The third one, later the same day, has both corrected (Codex's review) and gives the same picture.
-- How the conversation felt to Larry is not recorded. The rating against Chakra is part of R25a.
+- How these conversations felt to Larry is not recorded. His rating of a later one is under [Interrupting the interviewer](#interrupting-the-interviewer).
 
 ### How it was measured
 
@@ -199,21 +199,24 @@ Medians of the stages, in seconds, for three conversations with Claude. The firs
 
 ## Interrupting the interviewer
 
-**Early result (R25a, 2026-12-27, Larry's laptop): T-13 is met in all 3 interruptions that were noticed.** Larry's rating against Chakra (T-14), and how often he tried to interrupt, are still to come.
+**Early result (R25a, 2026-12-27, Larry's laptop): T-13 and T-14 are met.** Larry interrupted 3 times and all 3 were noticed. He finds the prototype comparable to Chakra, for the response speed and for interrupting.
 
 | Target | Measured | Result |
 |---|---|---|
-| T-13, interruption to silence: at most 0.3 s | 0.18 s, 0.24 s and 0.19 s | Met in all 3 noticed |
+| T-13, interruption to silence: at most 0.3 s | 0.18 s, 0.24 s and 0.19 s | Met in all 3 |
+| T-14, Chakra parity: Larry rates responsiveness and interruption comparable | Comparable for both | Met |
 
 ### What it means
 
 - **The interviewer was silent 0.19 s (median) after the voice began.** Two of the three stopped it. The third was noticed only after the speech had ended by itself, so its time says when the speech ended, not how fast the script reacts.
 - **The response times stay the same with interrupting built in:** first sound after 2.47 s, question after 3.95 s (medians of 7 turns, p90 4.97 s for the question). T-11 and T-12 are still missed.
+- **The response speed feels comparable to Chakra although T-11 and T-12 are missed.** So these two targets are stricter than what Larry needs to find it comparable. They stay as they are until he decides otherwise.
 - No noise or echo without words interrupted the interviewer.
 
 ### What it does not show
 
-- Three interruptions are few. The script cannot know of attempts that it did not notice.
+- Three interruptions in one conversation are few.
+- The rating is Larry's impression after this conversation. Chakra was not timed. R65 rates the real app.
 - When the voice began is an estimate. In a trial in Claude's container with a synthetic voice, it was within 0.03 s of the true time, and one word that began softly took 0.38 s.
 
 ### How it was measured
