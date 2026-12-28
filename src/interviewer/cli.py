@@ -246,7 +246,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 asyncio.run(capacity_spike(client, models, args.repo))
         elif args.command == "serve":
-            serve(config.settings.port)
+            serve(config.settings)
         elif args.command == "ingest":
             _ingest(args.path, config.settings.content_dir)
         elif args.command == "tree":
