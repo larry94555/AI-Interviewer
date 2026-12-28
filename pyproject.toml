@@ -27,7 +27,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["interviewer", "bench", "slowdown"]
+source = ["interviewer", "bench", "slowdown", "loop"]
 branch = true
 
 [tool.coverage.report]
@@ -48,6 +48,6 @@ files = ["src", "tests", "spikes"]
 
 # The voice spike's own packages, which the check does not need.
 [[tool.mypy.overrides]]
-module = ["faster_whisper.*", "kokoro_onnx", "onnxruntime", "sounddevice"]
+module = ["faster_whisper.*", "kokoro_onnx", "numpy", "onnxruntime", "sounddevice", "websockets.*"]
 ignore_missing_imports = true
 follow_imports = "skip"

@@ -1,6 +1,6 @@
 # M0 results
 
-What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23) and the speed and accuracy of the speech models (R24). The other voice results (R25, R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
+What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23) the speed and accuracy of the speech models (R24), and what slows them down (R24a). The other voice results (R25, R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
 
 ## Harness exit
 
@@ -91,7 +91,7 @@ For one kind of candidate the stated confidence can be well off, because the gra
 
 ## Speech models
 
-**Result (2026-12-27, Larry's laptop and voice): the Whisper size is `base.en`. Under load, both Whisper and Kokoro are too slow.**
+**Result (2026-12-27, Larry's laptop and voice): the Whisper size is `base.en`. Under load, both Whisper and Kokoro were too slow; switching off Windows' power saving for the program fixed that in the one case tested, see [What slows speech down](#what-slows-speech-down).**
 
 | Model | Load | Median | Slowest | Per second of audio | Word errors |
 |---|---|---|---|---|---|
@@ -111,7 +111,7 @@ For one kind of candidate the stated confidence can be well off, because the gra
 - **The response time targets are at risk.** With the medians measured alone, the first sentence would be heard about 2.6 to 3.8 s after the person stops: 0.6 to 0.8 s of silence, during which Whisper can finish, an assumed 1 to 2 s for Claude (the proposal's estimate) and 1.0 s for Kokoro. T-11 asks for 1.5 s and T-12 for 2.0 s. A short first sentence helps, because Kokoro's time grows with the length of the sentence.
 - **Technical words:** both sizes missed "queue" ("cue", "Q"). `small.en` also heard "nullable" as "knowable" and "cache" as "task". Passing the content's key terms to Whisper (VOICE-3) is meant to help and was not tested here.
 
-**Why the load costs so much is not known.** `small.en`, measured first, hardly slowed down in the median but once took 5.54 s; `base.en`, measured next, took 2.9 times as long as alone, and Kokoro, measured last, 4.5 times. So the slowdown was uneven, and the load may not have been the same for all three. The table does not say whether Claude Code, the browser, or Windows slowing down a hot processor or a background window was the cause. The load is also harsher than an interview: there Claude is mostly idle while Whisper works. R24a has to find the cause before a fallback is chosen.
+**Why the load costs so much was not known at this point** (R24a looks into it, below). `small.en`, measured first, hardly slowed down in the median but once took 5.54 s; `base.en`, measured next, took 2.9 times as long as alone, and Kokoro, measured last, 4.5 times. So the slowdown was uneven, and the load may not have been the same for all three. The table does not say whether Claude Code, the browser, or Windows slowing down a hot processor or a background window was the cause. The load is also harsher than an interview: there Claude is mostly idle while Whisper works. R24a has to find the cause before a fallback is chosen.
 
 ### How it was measured
 
@@ -124,3 +124,38 @@ For one kind of candidate the stated confidence can be well off, because the gra
 **How the size is chosen**, fixed before the measurement: the size with the fewest word errors among those with a median of at most 1.0 s under load. Sizes within 1 point of each other count as equally accurate, and then the faster one is taken. If none is within 1.0 s, the faster one is taken and the table says so. The limit is about the 0.6 to 0.8 s of silence that ends a turn, during which Whisper can already work, plus 0.2 s.
 
 What it does not show: people speak less evenly in an interview than when they read aloud, and the app will transcribe while the person speaks, which R25 measures.
+
+## What slows speech down
+
+**Result (R24a, 2026-12-27, Larry's laptop): with the browser busy, speech was 3 to 4 times faster once Windows' power saving was switched off for the program, and about as fast as alone. So the speech process switches it off. That this is the only cause is not shown.**
+
+Whisper: median for a passage. Kokoro: seconds of work for each second of speech. Processor: average speed, where 100% is its base speed. Full speed: the script forbids Windows to save power on it.
+
+| Load | Full speed | Whisper | Kokoro | Kokoro, 4 threads | Processor |
+|---|---|---|---|---|---|
+| alone | no | 0.65 s | 0.35 s | 0.52 s | 116% |
+| Claude | no | 1.53 s | 1.51 s | 1.06 s | 83% |
+| browser | no | 1.53 s | 1.45 s | 1.03 s | 83% |
+| browser | yes | 0.58 s | 0.36 s | 0.38 s | 113% |
+| Claude and browser | both | not counted | not counted | not counted | |
+| alone, again | no | 1.56 s | 1.77 s | 1.14 s | 84% |
+
+### What it means
+
+- **Windows' power setting for the process matters a lot on this laptop.** It is the only thing the script changed between the two browser rows: 1.53 s against 0.58 s, and 1.45 s against 0.36 s.
+- **A load is not needed for the slowdown.** The last row has none and is as slow as the rows with one. Whether a load adds to it is open.
+- **Heat alone does not explain it:** the fast browser row came after two slow ones. It may still play a part, also in the slow last row.
+- **The app switches power saving off for its speech process** (`SetProcessInformation` with `ProcessPowerThrottling`, as `spikes/voice/slowdown.py` does).
+- **Kokoro stays, with its default threads.** At full speed it needs 0.36 s for each second of speech, and 4 threads do not help (0.38 s). Nothing here calls for Piper.
+- **R24's numbers under load** (1.65 s and 1.45 s) are close to the slow rows here, so they may have the same cause.
+
+### What it does not show
+
+- **Claude and the browser together were not counted.** Whenever Claude Code started while the tab was open, the tab stopped reporting that it was in view, in all 6 attempts. Why is not known. The voice loop (R25) measures a normal conversation, where Claude is mostly idle during speech, and not this case.
+- Claude alone was not measured at full speed.
+- Which window was in front was not recorded. Windows is known to save power on programs in the background, which would explain why the first row was fast and the later ones slow, but this run does not prove it.
+- The rows were measured once and in one order, not repeated or reversed.
+
+### How it was measured
+
+`spikes/voice/slowdown.py` (the README says how to run it), once, in 9 minutes: each passage of R24 once and 5 sentences twice for each row, with the laptop left alone. An earlier run the same day gave no results: it stopped with an error in its sixth step, and lost the others.

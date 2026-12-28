@@ -9,13 +9,14 @@ import ctypes
 import logging
 import platform
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from statistics import median
+from statistics import fmean, median
 from typing import Any
 
 import bench
@@ -29,6 +30,7 @@ WHISPER = "base.en"  # chosen in R24
 # slow ones, and work that is split evenly over both waits for the slow ones.
 THREADS = (0, 4)
 BOTH = "Claude and browser"
+ATTEMPTS = 3  # at each row, when the load was not there all the time
 
 
 @dataclass(frozen=True)
@@ -73,25 +75,30 @@ def processor_speed() -> Iterator[Callable[[], float | None]]:
 
 
 @contextmanager
-def counted_speed(pdh: Any) -> Iterator[Callable[[], float | None]]:
-    """``processor_speed`` from Windows' performance counters. A failed step is logged."""
+def counted_speed(pdh: Any, every: float = 1.0) -> Iterator[Callable[[], float | None]]:
+    """``processor_speed`` from Windows' performance counters. Failed steps are logged.
+
+    Read every second, because Windows cannot work out the average of a minute or more: its
+    count overflows (0x800007D6, seen on the laptop).
+    """
     query, counter = ctypes.c_void_p(), ctypes.c_void_p()
+    speeds: list[float] = []
+    failures: set[tuple[str, str]] = set()
+    end = threading.Event()
 
     def good(step: str, status: int) -> bool:
         if status:
-            code = f"0x{status & 0xFFFFFFFF:08X}"
-            log_event(logging.WARNING, "voice.processor.unavailable", step=step, status=code)
+            failures.add((step, f"0x{status & 0xFFFFFFFF:08X}"))
         return not status
 
     def collect() -> bool:
         return good("collect", pdh.PdhCollectQueryData(query))
 
-    def average() -> float | None:
+    def read() -> None:
         value = CounterValue()
         # A double (0x200) that may be over 100 (0x8000): a processor can exceed its base speed.
         if (
-            ready
-            and collect()
+            collect()
             and good(
                 "format",
                 pdh.PdhGetFormattedCounterValue(counter, 0x8200, None, ctypes.byref(value)),
@@ -99,29 +106,40 @@ def counted_speed(pdh: Any) -> Iterator[Callable[[], float | None]]:
             # 1 is new data, which is as valid as 0
             and good("value", 0 if value.status == 1 else value.status)
         ):
-            return float(value.value)
-        return None
+            speeds.append(float(value.value))
+
+    def read_on() -> None:
+        while not end.wait(every):
+            read()
 
     path = r"\Processor Information(_Total)\% Processor Performance"
     opened = good("open", pdh.PdhOpenQueryW(None, None, ctypes.byref(query)))
+    reader = threading.Thread(target=read_on, daemon=True)
     try:
-        ready = (
+        if (
             opened
             and good("add", pdh.PdhAddEnglishCounterW(query, path, None, ctypes.byref(counter)))
             and collect()
-        )
-        yield average
+        ):
+            reader.start()
+        yield lambda: fmean(speeds) if speeds else None
     finally:
+        end.set()
+        if reader.ident:
+            reader.join()
         if opened:
             pdh.PdhCloseQuery(query)
+        for step, status in sorted(failures):
+            level = logging.INFO if speeds else logging.WARNING  # only some readings were lost
+            log_event(level, "voice.processor.unavailable", step=step, status=status)
 
 
 def pace(runs: Sequence[bench.Run]) -> float:
     return sum(run.seconds for run in runs) / sum(run.audio_seconds for run in runs)
 
 
-def measure(client: ModelClient, folder: Path) -> tuple[list[Row], list[str]]:
-    """The rows of the table, and the signs that the load was there."""
+def measure(client: ModelClient, folder: Path, rows: list[Row], evidence: list[str]) -> None:
+    """Add the rows of the table, and the signs that the load was there."""
     clips = bench.load_clips(folder / "recordings")
     print("Loading the models (the first time they are downloaded)", flush=True)
     transcribe = bench.load_whisper(WHISPER)
@@ -130,10 +148,24 @@ def measure(client: ModelClient, folder: Path) -> tuple[list[Row], list[str]]:
         f"Kokoro, {threads or 'default'} threads": bench.load_kokoro(models, threads)
         for threads in THREADS
     }
-    rows: list[Row] = []
-    evidence: list[str] = []
 
     def add(load: str, *activities: Activity, full_speed: bool = False) -> None:
+        """A row, or none when the load was missing in each attempt: the others still count."""
+        for _ in range(ATTEMPTS):
+            try:
+                row, signs = measure_row(load, activities, full_speed)
+            except BenchError as error:
+                print(f"Not counted: {error}", flush=True)
+                evidence.append(f"- {load}, not counted: {error}")
+            else:
+                rows.append(row)
+                evidence.extend(signs)
+                return
+
+    def measure_row(
+        load: str, activities: Sequence[Activity], full_speed: bool
+    ) -> tuple[Row, list[str]]:
+        signs: list[str] = []
         name = f"{load}, full speed" if full_speed else load
         print(f"Measuring: {name}", flush=True)
         set_full_speed(full_speed)
@@ -144,7 +176,7 @@ def measure(client: ModelClient, folder: Path) -> tuple[list[Row], list[str]]:
             runs = work()
             end = time.perf_counter()
             for activity in activities:
-                evidence.append(f"- {name}, {model}: {activity.check(start, end)}")
+                signs.append(f"- {name}, {model}: {activity.check(start, end)}")
             return runs
 
         with processor_speed() as speed:
@@ -155,7 +187,7 @@ def measure(client: ModelClient, folder: Path) -> tuple[list[Row], list[str]]:
             )
             processor = speed()
         whisper = median(run.seconds for run in heard)
-        rows.append(Row(load, full_speed, whisper, paces, processor))
+        return Row(load, full_speed, whisper, paces, processor), signs
 
     try:
         add("alone")
@@ -170,7 +202,6 @@ def measure(client: ModelClient, folder: Path) -> tuple[list[Row], list[str]]:
         add("alone, again")  # shows whether the laptop drifted, though not why
     finally:
         set_full_speed(False)
-    return rows, evidence
 
 
 def report(rows: Sequence[Row], evidence: Sequence[str]) -> str:
@@ -196,24 +227,33 @@ def report(rows: Sequence[Row], evidence: Sequence[str]) -> str:
         if row.load == BOTH
         for value, threads in zip(row.paces, THREADS, strict=True)
     ]
-    fastest, threads, full_speed = min(choices)
-    lines += [
-        "",
-        f"Fastest voice with both: {fastest:.2f} s for each second of speech, with "
-        f"{f'{threads} threads' if threads else 'the default threads'} and full speed "
-        f"{'on' if full_speed else 'off'}.",
-    ]
-    if fastest >= 1:
-        lines.append("No setting keeps up with speech under this load.")
+    lines.append("")
+    if choices:
+        fastest, threads, full_speed = min(choices)
+        lines.append(
+            f"Fastest voice with both: {fastest:.2f} s for each second of speech, with "
+            f"{f'{threads} threads' if threads else 'the default threads'} and full speed "
+            f"{'on' if full_speed else 'off'}."
+        )
+        if fastest >= 1:
+            lines.append("No setting keeps up with speech under this load.")
+    else:
+        lines.append(f"No fastest voice: '{BOTH}' could not be measured.")
     lines += ["", "Signs of the load:", "", *evidence]
     return "\n".join(lines) + "\n"
 
 
 def slowdown(client: ModelClient, folder: Path) -> None:
-    text = report(*measure(client, folder))
-    file = folder / "slowdown.md"
-    file.write_text(text, encoding="utf-8")
-    print(f"\n{text}\nSaved: {file}")
+    rows: list[Row] = []
+    evidence: list[str] = []
+    try:
+        measure(client, folder, rows, evidence)
+    finally:  # what was measured before a failure is still worth having
+        if rows:
+            text = report(rows, evidence)
+            file = folder / "slowdown.md"
+            file.write_text(text, encoding="utf-8")
+            print(f"\n{text}\nSaved: {file}")
 
 
 if __name__ == "__main__":

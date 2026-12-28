@@ -160,10 +160,9 @@ def test_activity_needs_signs_without_a_long_pause(
 
 
 def test_a_browser_tab_that_reports_nothing_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(bench, "MAX_PAUSE", 0.05)
+    monkeypatch.setattr(bench, "TAB_SECONDS", 0.05)
     monkeypatch.setattr(bench, "PAGE_STOP_SECONDS", 0.05)
     monkeypatch.setattr("webbrowser.open", lambda url: False)
-    monkeypatch.setattr("builtins.input", lambda _: "")
     with pytest.raises(BenchError, match="does not report moving text"):
         with bench.browser_busy():
             pytest.fail("measured without a browser")
@@ -259,7 +258,6 @@ def test_the_browser_tab_has_stopped_after_the_block(
 ) -> None:
     tab_stopped = threading.Event()
     monkeypatch.setattr("webbrowser.open", fake_tab(tab_stopped))
-    monkeypatch.setattr("builtins.input", lambda _: "")
     with suppress(ModelError):
         with bench.browser_busy():
             assert not tab_stopped.is_set()
@@ -271,7 +269,6 @@ def test_the_browser_tab_has_stopped_after_the_block(
 def test_a_browser_tab_that_does_not_stop_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bench, "PAGE_STOP_SECONDS", 0.05)
     monkeypatch.setattr("webbrowser.open", fake_tab(threading.Event(), confirms=False))
-    monkeypatch.setattr("builtins.input", lambda _: "")
     with pytest.raises(BenchError, match="did not say that it stopped"):
         with bench.browser_busy():
             pass
@@ -313,7 +310,6 @@ def fake_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Pat
     )
     stop = threading.Event()
     monkeypatch.setattr("webbrowser.open", fake_tab(stop))
-    monkeypatch.setattr("builtins.input", lambda _: "")
 
     class EndlessClient(FakeModelClient):
         def next_answer(self, role: str, prompt: str) -> list[str]:

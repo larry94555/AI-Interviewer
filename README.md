@@ -138,9 +138,28 @@ With the same setup and recordings, this finds out why speech gets slow while Cl
 python spikes/voice/slowdown.py
 ```
 
-It measures Whisper `base.en` and the Kokoro voice alone, with Claude Code busy, with the browser busy, and with both. With the browser it measures twice: `Full speed` is `yes` where the script forbids Windows to save power on it, which Windows may do to a program in the background. The voice runs with its default number of threads and with 4. Keep the browser tab in view and leave the laptop alone while it runs, plugged in, for roughly 10 minutes. It uses Claude like `bench.py run` does.
+It measures Whisper `base.en` and the Kokoro voice alone, with Claude Code busy, with the browser busy, and with both. With the browser it measures twice: `Full speed` is `yes` where the script forbids Windows to save power on it, which Windows may do to a program in the background. The voice runs with its default number of threads and with 4. Plug the laptop in, keep the browser tab in view when it opens, and leave the laptop alone while it runs, for roughly 10 minutes. It goes on by itself. If the tab was out of view, that step is repeated up to 2 times and then left out of the table. It uses Claude like `bench.py run` does.
 
 The table is printed and saved in `voice\slowdown.md` in the data folder. For the voice it shows the seconds of work for each second of speech: above 1, the voice cannot keep up and pauses. `Processor` is its average speed, where 100% is its base speed; a laptop that gets hot or saves power drops. It is `unavailable` when Windows gave no valid number; the log then says why. `alone, again` is measured after the browser page has stopped. If it differs from `alone`, the laptop itself changed during the run, for example by heat, and the rows between are less comparable.
+
+### Voice loop prototype
+
+Talk with Claude in the browser and hear it answer (roadmap R25). This is throwaway code that measures how long an answer takes. It needs a microphone. Install the packages again first, because one is new:
+
+```
+python -m pip install -r spikes/voice/requirements.txt
+python spikes/voice/loop.py
+```
+
+A page opens at `http://127.0.0.1:8765`, in Chrome or Edge. Press Start, allow the microphone, and answer the interviewer's questions about a program you know. Let it finish first: it does not listen while it speaks and cannot be interrupted yet. Your turn ends after 0.7 seconds of silence. Press Stop or close the tab when you are done. Each answer is one call to the `interviewer` role's model. What you say is turned into text on this computer, and the text is sent to Claude, but no sound is. Neither is saved.
+
+| Option | Meaning |
+|---|---|
+| `--threads 4` | Threads for the voice. The default is one per core. |
+| `--no-full-speed` | Lets Windows save power on the script, which makes speech much slower. To compare. |
+| `--silence 1.2` | Seconds of silence that end your turn, if it cuts you off while you think. The wait grows by as much. |
+
+The console then shows a table, also saved as `voice\loop-<date>-<time>.md` in the data folder. For each turn it has the seconds each stage took from the end of your speech to the first sound, and when the question was heard. `Transport` is what sound needs between the browser and the script, both ways. The question is what follows the sign `|` that Claude is told to write before it; a turn without exactly one sign shows `-`. `Work for 1 s of speech` above 1 means that the voice cannot keep up, and `Gaps` is the silence between sentences because of it.
 
 ## Settings
 

@@ -87,6 +87,7 @@ MAX_PAUSE = 10.0  # seconds without a sign of the load before a measurement does
 START_SECONDS = 60.0  # for Claude's first words, with the start of Claude Code
 STOP_SECONDS = 15.0
 PAGE_STOP_SECONDS = 5.0
+TAB_SECONDS = 120.0  # for the browser tab to open and come into view
 LOAD_PROMPT = "In at least 1000 words, explain another part of how a database works."
 
 
@@ -192,7 +193,7 @@ class Activity:
         if not times or pause > MAX_PAUSE:
             raise BenchError(
                 f"{self.name} was not busy for {pause:.1f} s of the measurement, so its numbers "
-                "would not be under load. Keep the browser tab in view and run it again."
+                "would not be under load. Keep the browser tab in view."
             )
         return f"{self.name} {len(times)} times, longest pause {pause:.1f} s"
 
@@ -232,11 +233,12 @@ def browser_busy() -> Iterator[Activity]:
         try:
             url = f"http://127.0.0.1:{server.server_port}/"
             webbrowser.open(url)
-            input(
+            print(
                 f"A browser tab with moving text has opened (if not, open {url}). Keep it in "
-                "view and press Enter here. "
+                "view: the measurement goes on by itself.",
+                flush=True,
             )
-            if not activity.first.wait(MAX_PAUSE):
+            if not activity.first.wait(TAB_SECONDS):
                 raise BenchError("the browser tab does not report moving text. Was it in view?")
             yield activity
             stop.set()
