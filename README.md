@@ -106,11 +106,11 @@ A `topics.json` that is there already is never replaced, because you may have ch
 
 While `serve` runs, the app can read and change the topic trees at `/api/trees`. The page for it follows; until then it is for trying out:
 
-- `GET /api/trees` lists the workspaces that have a tree.
+- `GET /api/trees` lists the workspaces that have a tree. A workspace that is a link to another folder is left out.
 - `GET /api/trees/<name>` gives the tree, the points of each topic (`weights`), the rules it breaks (`problems`, normally none) and its `version`.
 - `PUT /api/trees/<name>` saves a changed tree, sent whole as `{"version": ..., "tree": ...}`. Only the app's own page may do this.
 
-A change is saved only if the tree keeps the rules of `tree check` and each claim leads to lines that exist and are not empty; otherwise the answer names what is wrong. It is also refused when the tree was changed elsewhere after it was read, or when `ingest` has read other content since. If the number of levels changes and the level shares do not, the default shares for the new number are filled in. Each earlier tree is kept in the folder `topic_versions` in the workspace, as `0001.json` and so on: to go back to one, copy it over `topics.json`. `"needs_review"` in the tree says whether you still want to look it over before an interview. It is `true` for a new tree, and nothing uses it until interviews are built.
+A change is saved only if the tree keeps the rules of `tree check`, each claim leads to lines that exist and are not empty, and no two claims say the same, word for word; otherwise the answer names what is wrong. It is also refused when the tree was changed elsewhere after it was read, or when `ingest` has read other content since. If the number of levels changes and the level shares do not, the default shares for the new number are filled in. Each earlier tree is kept in the folder `topic_versions` in the workspace, as `0001.json` and so on: to go back to one, copy it over `topics.json`. `"needs_review"` in the tree says whether you still want to look it over before an interview. It is `true` for a new tree, and nothing uses it until interviews are built.
 
 `tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no topic id or claim id used twice. It also reports level shares that do not fit the tree (see below). A topic id looks like `A` or `A.1.2`, and a claim id like `A.1.2-c3`. It does not call Claude.
 

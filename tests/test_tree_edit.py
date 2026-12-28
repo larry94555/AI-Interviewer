@@ -1,6 +1,7 @@
 """Reading and changing a topic tree the way the app's page does it, over HTTP."""
 
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -147,6 +148,18 @@ def source(file: str, first: int, last: int) -> Callable[[Json], object]:
         (source("other.md", 1, 1), "A-c1: other.md has no text at lines 1 to 1"),
         (source("synthetic.md", 602, 603), "A-c1: synthetic.md has no text at lines 602 to 603"),
         (source("synthetic.md", 601, 601), "has no text at lines 601 to 601"),  # an empty line
+        (
+            lambda tree: first_claim(tree).update(source={"file": "none.pdf", "page": 999}),
+            "A-c1: its source must be lines of a file",
+        ),
+        (
+            lambda tree: first_claim(tree).update(source={"file": "synthetic.md", "seconds": 1.5}),
+            "A-c1: its source must be lines of a file",
+        ),
+        (
+            lambda tree: tree["topics"][1]["claims"][0].update(text="statement  a-C1"),
+            "B-c1: says the same as A-c1",
+        ),
         (lambda tree: tree["topics"][0].update(importance=0), "tree.topics[0].importance: "),
         (lambda tree: first_claim(tree).update(text=" "), "tree.topics[0].claims[0].text: "),
         (lambda tree: tree.update(more=1), "tree.more: "),
@@ -202,11 +215,19 @@ def test_a_tree_that_was_broken_by_hand_is_shown_with_its_problems(
 ) -> None:
     file = workspace / "topics.json"
     tree = json.loads(file.read_text("utf-8"))
+    pool = tree["topics"][0]["claims"]
+    right = [dict(claim) for claim in pool]
+    pool[0]["source"] = {"file": "none.pdf", "page": 1}
+    pool[1]["text"] = pool[2]["text"]
     file.write_text(json.dumps({**tree, "level_shares": [100]}), "utf-8")
     view = read(page, workspace)
     assert view["weights"] == {}
-    assert "level shares: level_shares has 1 shares" in view["problems"][0]
+    shares, page_source, repeated = view["problems"]
+    assert "level shares: level_shares has 1 shares" in shares
+    assert page_source == "A-c1: its source must be lines of a file"
+    assert repeated == "A-c3: says the same as A-c2"
     view["tree"]["level_shares"] = [80, 20]
+    view["tree"]["topics"][0]["claims"] = right
     assert put(page, workspace, view)["problems"] == []
 
 
@@ -216,6 +237,41 @@ def test_only_the_trees_of_the_workspaces_can_be_opened(
 ) -> None:
     (workspace.parents[1] / "topics.json").write_text("{}", "utf-8")
     assert page.get(f"/api/trees/{name}").status_code == 404
+
+
+def link(folder: Path, target: Path) -> None:
+    if sys.platform == "win32":  # a junction, which needs no special rights, unlike a symlink
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(folder))
+    else:
+        folder.symlink_to(target, target_is_directory=True)
+
+
+def test_a_workspace_that_is_a_link_is_not_opened(
+    tmp_path: Path, page: TestClient, workspace: Path
+) -> None:
+    view = read(page, workspace)
+    outside = tmp_path / "outside"
+    workspace.rename(outside)
+    link(workspace, outside)
+    before = (outside / "topics.json").read_bytes()
+    assert page.get("/api/trees").json() == []
+    assert page.get(f"/api/trees/{workspace.name}").status_code == 404
+    put(page, workspace, view, 404)
+    assert (outside / "topics.json").read_bytes() == before
+
+
+def test_earlier_trees_are_not_kept_through_a_link(
+    tmp_path: Path, page: TestClient, workspace: Path
+) -> None:
+    before = (workspace / "topics.json").read_bytes()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link(workspace / "topic_versions", outside)
+    assert "is a link" in put(page, workspace, read(page, workspace), 409)["error"]
+    assert list(outside.iterdir()) == []
+    assert (workspace / "topics.json").read_bytes() == before
 
 
 def test_there_are_no_trees_before_the_first_ingest(page: TestClient) -> None:

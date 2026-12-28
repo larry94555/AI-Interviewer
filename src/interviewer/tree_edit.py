@@ -22,6 +22,7 @@ from interviewer.tree import (
     check_fits,
     explain,
     load_tree,
+    normalized,
     shape_problems,
     topic_weights,
 )
@@ -61,8 +62,12 @@ def read_edit(data: bytes) -> TreeEdit:
 
 
 def tree_names(content_dir: Path) -> list[str]:
-    """The names of the workspaces that have a topic tree."""
-    return sorted(file.parent.name for file in content_dir.glob(f"*/{TREE_FILE}"))
+    """The names of the workspaces that have a topic tree.
+
+    One that a link leads to is not listed: it can be anywhere on the computer.
+    """
+    files = content_dir.resolve().glob(f"*/{TREE_FILE}")
+    return sorted(file.parent.name for file in files if file.resolve() == file)
 
 
 def read_tree(content_dir: Path, name: str) -> TreeView:
@@ -117,7 +122,7 @@ def _workspace(content_dir: Path, name: str) -> Path:
     # Only a name from the list, so that none can lead to another folder.
     if name not in tree_names(content_dir):
         raise NoTree(f"There is no topic tree {name!r}. `interviewer topics build` makes one")
-    return content_dir / name
+    return content_dir.resolve() / name
 
 
 def _read(file: Path, files: list[tuple[str, bytes]]) -> TreeView:
@@ -136,25 +141,33 @@ def _read(file: Path, files: list[tuple[str, bytes]]) -> TreeView:
 
 
 def _problems(tree: TopicTree, files: list[tuple[str, bytes]]) -> list[str]:
-    """The shape rules that it breaks, and the claims whose lines do not exist or are empty."""
+    """The shape rules that it breaks, and the claims that are repeated or lead to no text."""
     problems = [f"{node}: {what}" for node, what in shape_problems(tree)]
     lines = {name: data.decode().removesuffix("\n").split("\n") for name, data in files}
-    for _, topic in tree.walk():
-        for claim in topic.claims:
-            source = claim.source
-            if isinstance(source, LineSource):
-                of_file = lines.get(source.file, [])
-                named = of_file[source.first_line - 1 : source.last_line]
-                if source.last_line > len(of_file) or not any(line.strip() for line in named):
-                    problems.append(
-                        f"{claim.id}: {source.file} has no text at lines {source.first_line} to "
-                        f"{source.last_line}"
-                    )
+    seen: dict[str, str] = {}  # the id of the first claim with a text
+    for claim in (claim for _, topic in tree.walk() for claim in topic.claims):
+        first = seen.setdefault(normalized(claim.text), claim.id)
+        if first != claim.id:  # one used twice is a problem of the shape
+            problems.append(f"{claim.id}: says the same as {first}")
+        source = claim.source
+        if not isinstance(source, LineSource):  # no content that is read so far has pages or times
+            problems.append(f"{claim.id}: its source must be lines of a file")
+            continue
+        of_file = lines.get(source.file, [])
+        named = of_file[source.first_line - 1 : source.last_line]
+        if source.last_line > len(of_file) or not any(line.strip() for line in named):
+            problems.append(
+                f"{claim.id}: {source.file} has no text at lines {source.first_line} to "
+                f"{source.last_line}"
+            )
     return problems
 
 
 def _keep(file: Path) -> None:
     folder = file.with_name(EARLIER)
+    if folder.resolve() != folder:
+        log_event(logging.ERROR, "tree.edit.failed", file=file, error="a link")
+        raise ContentError(f"{folder} is a link to another place, so the change is not saved")
     folder.mkdir(exist_ok=True)
     numbers = [int(old.stem) for old in folder.glob("*.json") if old.stem.isdecimal()]
     (folder / f"{max(numbers, default=0) + 1:04}.json").write_bytes(file.read_bytes())

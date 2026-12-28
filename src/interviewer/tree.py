@@ -192,6 +192,11 @@ def explain(error: ValidationError) -> str:
     return "".join(lines)
 
 
+def normalized(text: str) -> str:
+    """The same for claims that say the same, word for word."""
+    return " ".join(text.casefold().split())
+
+
 def shape_problems(tree: TopicTree, claims: bool = True) -> list[tuple[str, str]]:
     """Every broken shape rule, as the node that breaks it and what is wrong.
 

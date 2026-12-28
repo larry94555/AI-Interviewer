@@ -40,6 +40,7 @@ from interviewer.tree import (
     check_fits,
     level_shares,
     load_tree,
+    normalized,
     shape_problems,
 )
 
@@ -249,7 +250,7 @@ async def _write_claims(
             pools |= found[0]
             unusable += found[1]
             for pool in found[0].values():
-                taken |= {_normalized(claim.text): claim.text for claim in pool}
+                taken |= {normalized(claim.text): claim.text for claim in pool}
         finished = True
     finally:
         if not finished:
@@ -285,7 +286,7 @@ def _read_claims(
     for id_, topic in branch.items():
         right = []
         for claim in given[id_]:
-            text = _normalized(claim.text)
+            text = normalized(claim.text)
             if text not in seen and _leads_to_text(claim, lines):
                 right.append(claim)
                 seen.add(text)
@@ -311,10 +312,6 @@ def _read_claims(
     if problems:
         raise Unusable("".join(problems))
     return pools, unusable
-
-
-def _normalized(text: str) -> str:
-    return " ".join(text.casefold().split())
 
 
 def _leads_to_text(claim: ClaimAnswer, lines: _Lines) -> bool:
