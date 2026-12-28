@@ -1,6 +1,6 @@
 # M0 results
 
-What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23) the speed and accuracy of the speech models (R24), and what slows them down (R24a). The other voice results (R25, R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
+What milestone M0 measured, against its exit criteria. The two feasibility gates are in [gates.md](gates.md). So far this file holds the harness exit (roadmap R23), the speed and accuracy of the speech models (R24), what slows them down (R24a), and the times of a spoken conversation (R25). Barge in and the rating (R25a) and the summary of the whole M0 exit (R27) are added by their own PRs.
 
 ## Harness exit
 
@@ -159,3 +159,37 @@ Whisper: median for a passage. Kokoro: seconds of work for each second of speech
 ### How it was measured
 
 `spikes/voice/slowdown.py` (the README says how to run it), once, in 9 minutes: each passage of R24 once and 5 sentences twice for each row, with the laptop left alone. An earlier run the same day gave no results: it stopped with an error in its sixth step, and lost the others.
+
+## Voice loop
+
+**Result (R25, 2026-12-27, Larry's laptop): the voice loop works, but both targets for the response time are missed.** This is an early read; the app is measured in R65.
+
+| Target | Measured | Result |
+|---|---|---|
+| T-11, end of speech to first sound: median at most 1.5 s | 2.56 s | Missed |
+| T-12, end of speech to the question: median at most 2.0 s, p90 at most 3.0 s | 4.87 s and 6.05 s | Missed |
+
+Medians of the stages, in seconds, for two conversations with Claude Haiku 5.5:
+
+| Full speed | Turns | Silence | Whisper | Claude | Kokoro | Browser | First sound | Question | Work for 1 s of speech | Gaps |
+|---|---|---|---|---|---|---|---|---|---|---|
+| yes | 8 | 0.70 | 0.10 | 1.15 | 0.56 | 0.07 | 2.56 | 4.87 | 0.29 | 0.00 |
+| no | 13 | 0.71 | 1.12 | 1.06 | 2.91 | 0.09 | 5.98 | 10.71 | 1.66 | 3.07 |
+
+### What it means
+
+- **Kokoro keeps up in a conversation at full speed:** 0.29 s of work for each second of speech, and gaps of at most 0.15 s in a turn. Piper (VOICE-4) is not needed. Without full speed it falls behind, with about 3 s of silence between sentences, which agrees with R24a.
+- **Whisper is nearly free:** it works during the silence that ends the turn, and adds 0.10 s.
+- **The silence and Claude alone take 1.85 s, more than T-11 allows.** Faster speech models cannot meet the target. Claude has to start before the turn ends, which is what speculative questions (ASK-7, R63) are for, or the silence has to be shorter, which cuts people off more often.
+- **The question comes 2.3 s after the first sound**, because the interviewer first reacts in a few words. Asking directly would bring T-12 closer and T-11 further away.
+- **One turn took 6.79 s**, because Whisper needed 4.07 s. Why is not known. R57 should limit how long Whisper may try.
+
+### What it does not show
+
+- There are only 8 turns at full speed, so the p90 rests on the one slow turn.
+- Both conversations used the first version of the script. It timed the end of speech when the sound was processed, not when it was recorded, so the real times are somewhat longer. It also took the first sentence with a question mark as the question. The script does both better since then (Codex's review), and that version has not been used on the laptop. The targets are missed by far more than this can change.
+- How the conversation felt to Larry is not recorded. The rating against Chakra is part of R25a.
+
+### How it was measured
+
+`spikes/voice/loop.py` (the README says how to run it): Larry answered questions about a program he knows, in the browser, with his own microphone. The numbers come from the tables the script saved on the laptop.

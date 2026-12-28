@@ -14,7 +14,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 100% | 3 of 3 | 3.3% |
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 100% | 3 of 3 | 3.3% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.9% |
-| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 40% | 2 of 5 | 5.5% |
+| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 60% | 3 of 5 | 5.5% |
 | 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 0% | 0 of 5 | 5.5% |
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.4% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.5% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.5% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.7% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.8% |
-| | **Total** | | **91** | **28.6%** | **26 of 91** | **100%** |
+| | **Total** | | **91** | **29.7%** | **27 of 91** | **100%** |
 
 Sizes: 27 Simple, 64 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -294,12 +294,12 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 - **Can show:** the table in `planning/m0-results.md`, with the cause of the slowdown and the voice setting for R25.
 - **Built:** `spikes/voice/slowdown.py` in PR #31; its fixes after the first laptop run, and the results, in PR #32. On Larry's laptop **switching off Windows' power saving for the program** made the difference: with that, Whisper takes 0.58 s for a passage and Kokoro 0.36 s for each second of speech with the browser busy, against 1.53 s and 1.45 s. Kokoro keeps its default threads. That it is the only cause is not shown: Claude at full speed was not measured, Claude and the browser together could not be counted, and the rows were not repeated.
 
-### R25. Voice loop prototype (Medium) · item SPIKE-2 (part 2)
+### R25. Voice loop prototype (Medium) · item SPIKE-2 (part 2) · Done in [PR #32](https://github.com/larry94555/ai-interviewer/pull/32) and [PR #NN](https://github.com/larry94555/ai-interviewer/pull/NN)
 - A throwaway browser page and local script: always on microphone with echo cancellation, Silero VAD, streaming STT and Kokoro speech, in a simple speak and answer loop.
 - Measures end of speech to first audio.
 - Uses the voice setting that R24a finds. If Kokoro still cannot keep up with speech in the loop, tries Piper (VOICE-4).
 - **Can show:** Larry talks to the prototype and hears it answer; the measured end of speech times go in `planning/m0-results.md` (early read on T-11, T-12).
-- **Progress:** in [PR #32](https://github.com/larry94555/ai-interviewer/pull/32), the prototype is written and held a simulated conversation with the real speech models in Claude's container. Left: Larry's conversation on his laptop, and its times. 
+- **Built:** `spikes/voice/loop.py` and `loop.html`: the page keeps the microphone open, Whisper transcribes each stretch of speech at the pause after it, Claude streams its answer and Kokoro speaks it sentence by sentence. Larry held two conversations with it on his laptop. At full speed the first sound came after 2.56 s and the question after 4.87 s (medians), so **T-11 and T-12 are missed**: the silence that ends a turn and Claude alone take 1.85 s. Kokoro keeps up, so Piper was not tried. The results are in `planning/m0-results.md`, recorded in PR #NN.
 
 ### R25a. Barge in prototype and rating (Medium) · item SPIKE-2 (part 3)
 - Added from Codex's review, 2026-12-14.
@@ -542,6 +542,7 @@ Voice in the real app, built on the measurements from R24 and R25: speech in and
 - faster-whisper in the size chosen in R24, int8 on CPU, transcribing short chunks while the person speaks, with the topic tree's key terms as the prompt; fallbacks as listed in VOICE-3.
 - Model loaded once and kept warm.
 - The speech process switches off Windows' power saving for itself: with the browser busy it was 3 to 4 times slower without that (R24a).
+- Limits how long Whisper may work on one stretch of speech: in R25 one took 4 s.
 - Log lines: `stt.load`, `stt.partial`, `stt.final`.
 - **Can show:** a recorded answer streamed through the service gives partial text while "speaking" and a final text at the end; tests use the WAV fixtures.
 
