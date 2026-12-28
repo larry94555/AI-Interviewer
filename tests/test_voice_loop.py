@@ -221,8 +221,11 @@ def test_a_question_that_is_not_marked_once_is_not_measured(marks: tuple[int, ..
     assert "T-12, question: not measured" in text
     assert "1 of 1 turns are left out of T-12" in text
     assert "Full speed: no" in text
-    text = loop.report([unclear, turn(0.4)], "")
-    assert "T-12, question: median 2.90 s and p90 2.90 s" in text
+    fast = turn(0.4)
+    fast.starts[1] = fast.captured + 1.5
+    text = loop.report([unclear, fast], "")
+    assert "T-12, question: median 1.50 s and p90 1.50 s" in text
+    assert "3.0 s: met in the 1 measured turns, not established for all" in text
     assert "1 of 2 turns are left out" in text
 
 

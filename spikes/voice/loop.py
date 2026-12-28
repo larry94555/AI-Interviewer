@@ -308,10 +308,13 @@ def report(turns: Sequence[Turn], options: str, full_speed: bool = True) -> str:
     if asked:
         slow = quantiles(asked, n=10, method="inclusive")[-1] if len(asked) > 1 else asked[0]
         good = median(asked) <= TARGET_QUESTION and slow <= TARGET_QUESTION_P90
+        verdict = "met" if good else "missed"
+        if len(asked) < len(turns):
+            verdict = f"{verdict} in the {len(asked)} measured turns, not established for all"
         lines.append(
             f"- T-12, question: median {median(asked):.2f} s and p90 {slow:.2f} s, targets "
             f"{TARGET_QUESTION:.1f} s and {TARGET_QUESTION_P90:.1f} s: "
-            f"{'met' if good else 'missed'}"
+            f"{verdict}"
         )
     else:
         lines.append("- T-12, question: not measured")
