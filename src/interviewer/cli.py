@@ -27,7 +27,7 @@ from interviewer.agent_sdk import AgentSdkClient
 from interviewer.calibration import NOT_CALIBRATED
 from interviewer.calibration_fit import fit_calibration
 from interviewer.capacity import capacity_spike
-from interviewer.config import ConfigError, LoadedConfig, load_config
+from interviewer.config import ConfigError, LoadedConfig, Settings, load_config
 from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
 from interviewer.harness_report import write_report
 from interviewer.harness_results import FitError, Source, save_fit
@@ -229,7 +229,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if args.topics_command == "summarize":
                     _summarize(client, models, args.workspace)
                 else:
-                    _plan_topics(client, models, args.workspace)
+                    _plan_topics(client, models, config.settings, args.workspace)
             elif args.spike_command == "session":
                 asyncio.run(session_spike(client))
             else:
@@ -327,8 +327,10 @@ def _summarize(client: ModelClient, models: ModelConfig, workspace: Path) -> Non
     print(f"Saved in: {workspace / 'summaries'}")
 
 
-def _plan_topics(client: ModelClient, models: ModelConfig, workspace: Path) -> None:
-    plan = asyncio.run(plan_topics(client, models, workspace))
+def _plan_topics(
+    client: ModelClient, models: ModelConfig, settings: Settings, workspace: Path
+) -> None:
+    plan = asyncio.run(plan_topics(client, models, settings, workspace))
     for id_, topic in plan.topics.items():
         print(f"{'  ' * (topic.level - 1)}{id_} {topic.title}: {topic.about}")
     for chunk, reason in plan.left_out:

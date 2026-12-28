@@ -27,13 +27,16 @@ from interviewer.logs import log_event, only_warnings
 from interviewer.policy import INTERVIEW_POLICY, POLICIES, TARGET_ACCURACY, PolicyRun
 from interviewer.score import Grade, mastery_score, topic_scores
 from interviewer.simulate import simulate
-from interviewer.tree import MAX_TOPICS, TopicTree, synthetic_tree
+from interviewer.tree import TopicTree, synthetic_tree
 
 # Of every 10 runs, the last 3 are held out: nothing may be fitted on them (EVAL-4).
 HELD_OUT = (8, 9, 0)
 
 # Far enough apart that the runs of one seed are never those of another.
 MAX_RUNS = 1_000_000
+
+# The most topics in a tree: the size that the target for the Mastery Score's error is about (T-2).
+MAX_TOPICS = 60
 
 # The estimated number of questions is checked in the held out ones of the first runs only, because
 # that takes far longer than the interview itself.
