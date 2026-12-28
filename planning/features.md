@@ -277,7 +277,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
-| 2026-12-28 | R29: INGEST-2 In progress. `interviewer ingest` reads the code of a local repository or a zip file, without build output and what git ignores. The map of its key symbols is now R29a (Larry split R29), and exploring the code with the file tools is part of R30. |
+| 2026-12-28 | R29: INGEST-2 In progress. `interviewer ingest` reads the code of a local repository or a zip file, without build output and what git ignores. **Decision (Larry): a file or folder that git ignores is read when it is itself given to the command.** The map of its key symbols is now R29a (Larry split R29), and exploring the code with the file tools is part of R30. |
 | 2026-12-28 | R28: INGEST-1 and INGEST-3 Done. `interviewer ingest <path>` copies the Markdown and text files of a folder into a content workspace with a manifest, and refreshes it when run again. |
 | 2026-12-28 | R25a results: SPIKE-2 Done. All 3 of Larry's interruptions were noticed, with silence after 0.18 to 0.24 s (T-13: 0.3 s), and he rates the voice loop comparable to Chakra for response speed and interrupting (T-14). |
 | 2026-12-28 | R27: SPIKE-4 Done, GATE-3 updated. `planning/m0-results.md` sums up the M0 exit: both gates and the harness pass, T-11 and T-12 are missed, and T-14 waits for Larry's rating. **Decision (Larry): building goes on with the typed interview (M1)** although T-11 and T-12 are missed. Both targets stay, and the speed is worked on with the voice features of M2 (ASK-7). |
