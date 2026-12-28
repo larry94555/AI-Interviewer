@@ -3,6 +3,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 from zipfile import ZIP_BZIP2, ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -220,9 +221,10 @@ def test_a_junction_is_a_link(
         ingest(docs / "guide", content_dir)
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Windows has no named pipes in folders")
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no named pipes in folders")
 def test_a_named_pipe_is_never_read(docs: Path, content_dir: Path) -> None:
-    os.mkfifo(docs / "pipe.txt")
+    if sys.platform != "win32":  # for the type check on Windows, which does not know the skip
+        os.mkfifo(docs / "pipe.txt")
     assert ingest(docs, content_dir).skipped == [("pipe.txt", "not a regular file")]
     with pytest.raises(ContentError, match="not a regular file"):
         ingest(docs / "pipe.txt", content_dir)
@@ -372,7 +374,7 @@ def test_a_zip_cannot_write_outside_the_workspace(docs: Path, content_dir: Path)
         "/root.md",
         "C:/drive.md",
         "a/../../b.md",
-        "a\\b.md",
+        "a\\..\\..\\b.md",
         "CON.md",
         "dot./a.md",
     ]
@@ -394,7 +396,7 @@ def test_a_zip_cannot_write_outside_the_workspace(docs: Path, content_dir: Path)
     assert reasons.pop("good.md") == "another file has the same path"
     assert reasons.pop("link.md") == "a link"
     assert set(reasons.values()) == {"its path is not safe to use"}
-    # On Windows, reading a zip turns "\\" into "/", which makes that one safe or a repeat.
+    # On Windows, reading a zip turns "\\" into "/", which gives two of them the same path.
     assert len(reasons) >= len(unsafe) - 1
     new = set(docs.parent.rglob("*")) - before
     assert all(path == content_dir or path.is_relative_to(content_dir) for path in new)
