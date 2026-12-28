@@ -1,6 +1,6 @@
 import asyncio
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -59,6 +59,7 @@ class BrokenClient:
         system_prompt: str,
         schema: dict[str, Any] | None = None,
         read_folder: Path | None = None,
+        before_call: Callable[[], Awaitable[object]] | None = None,
     ) -> AsyncIterator["BrokenClient"]:
         yield self
 

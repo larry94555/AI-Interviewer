@@ -5,7 +5,7 @@ import logging
 import sqlite3
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, closing, contextmanager
 from datetime import date
 from pathlib import Path
@@ -29,7 +29,9 @@ class CountsBusy(ConfigError):
 
 
 class CappedModelClient:
-    """A ``ModelClient`` that counts each prompt before it passes it on to the real one.
+    """A ``ModelClient`` that counts each call before the real one makes it.
+
+    That is one for each prompt, and one more each time Claude goes on after looking something up.
 
     One client is one run: its run count starts at 0 and ends with it.
     """
@@ -47,9 +49,18 @@ class CappedModelClient:
         system_prompt: str,
         schema: dict[str, Any] | None = None,
         read_folder: Path | None = None,
+        before_call: Callable[[], Awaitable[object]] | None = None,
     ) -> AsyncIterator["_CappedSession"]:
         model = self._config.model_for(role)
-        opening = self._client.open_session(role, system_prompt, schema, read_folder)
+
+        async def count_further_call() -> None:
+            await capped.count()
+            if before_call:
+                await before_call()
+
+        opening = self._client.open_session(
+            role, system_prompt, schema, read_folder, count_further_call
+        )
         async with opening as session:
             capped = _CappedSession(self, session, model)
             try:
@@ -116,7 +127,7 @@ class _CappedSession:
         # Runs when the stream is first read, which is also when the real call starts.
         self._waiting, self._interrupted = True, False
         try:
-            counted = await self._count()
+            counted = await self.count()
         finally:
             self._waiting = False
         if not counted:
@@ -125,7 +136,7 @@ class _CappedSession:
         async for item in self._session.send(prompt):
             yield item
 
-    async def _count(self) -> bool:
+    async def count(self) -> bool:
         """Count the call, waiting for the file if needed. False if interrupted before that."""
         give_up = time.monotonic() + LOCK_WAIT_S
         while not self._interrupted:

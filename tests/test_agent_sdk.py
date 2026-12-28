@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,7 @@ from interviewer.logs import setup_logging
 from interviewer.model import ModelError, Reply
 from interviewer.model_config import load_model_config
 from interviewer.read_guard import ReadGuard
+from interviewer.usage import CapReached
 
 PLAN = {"apiProvider": "firstParty", "subscriptionType": "Claude Max"}
 HAIKU = "claude-haiku-5-5"
@@ -105,13 +106,14 @@ def ask(
     *prompts: str,
     schema: dict[str, Any] | None = None,
     read_folder: Path | None = None,
+    before_call: Callable[[], Awaitable[object]] | None = None,
 ) -> list[Any]:
     """Everything that each prompt's stream gave, in one session."""
     setup_logging(Settings(tmp_path / "ai-interviewer-data", "ERROR", "INFO"))
 
     async def run() -> list[Any]:
         client = AgentSdkClient(load_model_config(tmp_path))
-        opening = client.open_session("interviewer", "Be brief.", schema, read_folder)
+        opening = client.open_session("interviewer", "Be brief.", schema, read_folder, before_call)
         async with opening as session:
             return [[item async for item in session.send(prompt)] for prompt in prompts]
 
@@ -187,6 +189,25 @@ def test_with_a_folder_it_gets_only_guarded_read_tools(tmp_path: Path, fake: Fak
     assert guard.check("Read", {"file_path": "a.md"}) == {
         "file_path": str(tmp_path.resolve() / "a.md")
     }
+
+
+def test_calls_after_the_first_are_announced_and_can_be_refused(
+    tmp_path: Path, fake: FakeSdk
+) -> None:
+    started = sdk.StreamEvent("u", "s", {"type": "message_start"})
+    left = [None, None]
+
+    async def before_call() -> None:
+        if not left:
+            raise CapReached("no calls left")
+        left.pop()
+
+    fake.answers = [[started, started, started, *ANSWER], [started, started, *ANSWER]]
+    with pytest.raises(CapReached, match="no calls left"):
+        ask(tmp_path, "What?", "Sure?", read_folder=tmp_path, before_call=before_call)
+    ends = [line for line in events(tmp_path) if line["event"] == "model.call.end"]
+    assert [line.get("error") for line in ends] == [None, "CapReached"]
+    assert "interrupt" in fake.calls  # it must not go on by itself
 
 
 @pytest.mark.parametrize("schema", [{"type": "object"}, {}])

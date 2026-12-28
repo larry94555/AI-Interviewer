@@ -8,7 +8,7 @@ import logging
 import os
 import time
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -25,7 +25,7 @@ from claude_agent_sdk import (
 from interviewer.logs import log_event
 from interviewer.model import ModelError, Reply
 from interviewer.model_config import ModelConfig
-from interviewer.read_guard import READ_TOOLS, ReadGuard
+from interviewer.read_guard import MAX_CALLS, READ_TOOLS, ReadGuard
 
 _USAGE = (
     "input_tokens",
@@ -47,8 +47,6 @@ _CLAUDE_CODE_ENV = {
     "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK": "1",
     "CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK": "1",
 }
-# Looking up a file is a turn, and so is the answer. Only a session that goes astray needs so many.
-MAX_TURNS_WITH_TOOLS = 30
 
 
 class AgentSdkClient:
@@ -64,11 +62,13 @@ class AgentSdkClient:
         system_prompt: str,
         schema: dict[str, Any] | None = None,
         read_folder: Path | None = None,
+        before_call: Callable[[], Awaitable[object]] | None = None,
     ) -> AsyncIterator["_AgentSdkSession"]:
         model = self._config.model_for(role)
         _check_address()
         start = time.perf_counter()
-        client = ClaudeSDKClient(_options(model, system_prompt, schema, read_folder))
+        guard = ReadGuard(read_folder, before_call) if read_folder else None
+        client = ClaudeSDKClient(_options(model, system_prompt, schema, guard))
         try:
             try:
                 await client.connect()
@@ -78,7 +78,7 @@ class AgentSdkClient:
                 log_event(logging.ERROR, "model.connect.failed", role=role, error=name)
                 raise ModelError(f"cannot start Claude Code: {error}") from error
             _check_sign_in(info)
-            session = _AgentSdkSession(client, role, model, structured=schema is not None)
+            session = _AgentSdkSession(client, role, model, schema is not None, guard)
             log_event(
                 logging.INFO, "model.session.open", role=role, model=model, seconds=_since(start)
             )
@@ -100,11 +100,11 @@ class AgentSdkClient:
 
 
 def _options(
-    model: str, system_prompt: str, schema: dict[str, Any] | None, read_folder: Path | None
+    model: str, system_prompt: str, schema: dict[str, Any] | None, guard: ReadGuard | None
 ) -> ClaudeAgentOptions:
     """Claude Code as a plain model: nothing taken from the user's own setup, and no tools.
 
-    With a folder it gets the read tools, and the guard checks each use of them.
+    With a guard it gets the read tools, in the guard's folder, and the guard checks each use.
     """
     options = ClaudeAgentOptions(
         model=model,
@@ -118,14 +118,13 @@ def _options(
         verbatim_prompts=True,  # "@file" and "/command" in a prompt are only text
         extra_args={"no-session-persistence": None},  # conversations are not saved on disk
     )
-    if read_folder is not None:
-        folder = read_folder.resolve()
-        options.cwd = folder
+    if guard:
+        options.cwd = guard.folder
         options.tools = list(READ_TOOLS)
         options.permission_mode = "dontAsk"  # what the guard does not allow is denied
         # "block": a guard that fails allows nothing.
-        options.hooks = {"PreToolUse": [HookMatcher(hooks=[ReadGuard(folder)], on_failure="block")]}
-        options.max_turns = MAX_TURNS_WITH_TOOLS
+        options.hooks = {"PreToolUse": [HookMatcher(hooks=[guard], on_failure="block")]}
+        options.max_turns = MAX_CALLS
     return options
 
 
@@ -167,11 +166,19 @@ def _check_sign_in(info: dict[str, Any] | None) -> None:
 
 
 class _AgentSdkSession:
-    def __init__(self, client: ClaudeSDKClient, role: str, model: str, structured: bool) -> None:
+    def __init__(
+        self,
+        client: ClaudeSDKClient,
+        role: str,
+        model: str,
+        structured: bool,
+        guard: ReadGuard | None,
+    ) -> None:
         self._client = client
         self._role = role
         self._model = model
         self._structured = structured
+        self._guard = guard
         self._running = False
         self._interrupted_at: float | None = None
         self.calls = 0
@@ -184,6 +191,8 @@ class _AgentSdkSession:
             raise RuntimeError("the previous answer was not read to its end")
         self._running, self._interrupted_at = True, None
         self.calls += 1
+        if self._guard:
+            self._guard.new_answer()
         start = time.perf_counter()
         self._log("start")
         text = ""
@@ -195,6 +204,12 @@ class _AgentSdkSession:
             async for message in self._client.receive_response():
                 if self.closed:  # what had already arrived may not be read any more
                     break
+                if self._guard and isinstance(message, StreamEvent):
+                    if message.event.get("type") == "message_start":
+                        await self._guard.call_started()
+                    if self._guard.error:  # else it goes on by itself until it is closed
+                        await self._client.interrupt()
+                        break
                 if isinstance(message, StreamEvent):
                     if self._interrupted_at is not None:
                         continue  # only the result still matters
@@ -218,6 +233,11 @@ class _AgentSdkSession:
             raise ModelError(f"Claude Code stopped working: {error}") from error
         if self.closed:
             raise RuntimeError("the session is closed")
+        if self._guard and self._guard.error:
+            stopped_by = self._guard.error
+            name = type(stopped_by).__name__
+            self._log("end", logging.ERROR, seconds=_since(start), error=name)
+            raise stopped_by
         if result is None:
             self._log("end", logging.ERROR, seconds=_since(start), error="no_result")
             raise ModelError("the Claude session ended before the answer was complete")
@@ -234,7 +254,8 @@ class _AgentSdkSession:
             raise ModelError("Claude did not answer in the form that was asked for")
         else:
             data = result.structured_output if self._structured else None
-            yield Reply(text, data=data, usage=usage)
+            lookups = self._guard.lookups if self._guard else 0
+            yield Reply(text, data=data, lookups=lookups, usage=usage)
 
     async def interrupt(self) -> None:
         if self._running and not self.closed:

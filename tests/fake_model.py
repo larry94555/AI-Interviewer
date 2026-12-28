@@ -1,7 +1,7 @@
 """A ``ModelClient`` that plays back scripted answers, so tests never call Claude."""
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -15,8 +15,14 @@ ScriptedAnswer = list[str] | dict[str, Any]
 class FakeModelClient:
     """Each role has its own script, so roles that run side by side don't take each other's."""
 
-    def __init__(self, script: Mapping[str, Sequence[ScriptedAnswer]], delay: float = 0) -> None:
+    def __init__(
+        self,
+        script: Mapping[str, Sequence[ScriptedAnswer]],
+        delay: float = 0,
+        lookups: int = 0,
+    ) -> None:
         self.delay = delay  # seconds before each piece of an answer
+        self.lookups = lookups  # of each answer in a session with a folder, one after the other
         self._answers = {role: iter(answers) for role, answers in script.items()}
         self.read_folders: list[Path | None] = []  # one for each session
         self.prompts: list[tuple[str, str]] = []  # (role, prompt), in the order they were sent
@@ -28,9 +34,12 @@ class FakeModelClient:
         system_prompt: str,
         schema: dict[str, Any] | None = None,
         read_folder: Path | None = None,
+        before_call: Callable[[], Awaitable[object]] | None = None,
     ) -> AsyncIterator["FakeModelSession"]:
         self.read_folders.append(read_folder)
         session = FakeModelSession(self, role, structured=schema is not None)
+        session.lookups = self.lookups if read_folder else 0
+        session.before_call = before_call
         try:
             yield session
         finally:
@@ -51,6 +60,8 @@ class FakeModelSession:
         self._running = False
         self._interrupted = False
         self.closed = False
+        self.lookups = 0
+        self.before_call: Callable[[], Awaitable[object]] | None = None
 
     async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
         assert not self.closed, "the session is closed"
@@ -60,6 +71,10 @@ class FakeModelSession:
             f"{self._role}: script a dict for a session with a schema, a list of text without"
         )
         self._running, self._interrupted = True, False
+        for _ in range(self.lookups):
+            await self._wait()
+            if self.before_call:
+                await self.before_call()
         text = ""
         for piece in answer if isinstance(answer, list) else []:
             await self._wait()
@@ -72,7 +87,9 @@ class FakeModelSession:
         if self._interrupted:
             yield Reply(text, interrupted=True)
         else:
-            yield Reply(text, data=answer if isinstance(answer, dict) else None)
+            yield Reply(
+                text, data=answer if isinstance(answer, dict) else None, lookups=self.lookups
+            )
 
     async def _wait(self) -> None:
         await asyncio.sleep(self._client.delay)  # let other tasks run, as waiting for Claude would

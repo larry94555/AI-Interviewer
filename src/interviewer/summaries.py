@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import secrets
+import tempfile
 import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from interviewer.ingest import ContentError, load_content
+from interviewer.ingest import ContentError, copy_content
 from interviewer.jobs import together
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelError, Reply
@@ -76,6 +77,9 @@ class ChunkSummary(Summary):
     """A saved summary, with the part of the content that it is about."""
 
     spans: list[Span]
+    # If Claude also looked at other files: the hash of the whole content. Whatever changes in it,
+    # also a new file, could have been found by a search, so the summary is then made again.
+    content: str | None
 
 
 @dataclass
@@ -177,14 +181,26 @@ async def summarize(
     client: ModelClient, models: ModelConfig, workspace: Path
 ) -> list[ChunkSummary]:
     """The summary of every part, in order. Only the parts with no saved summary go to Claude."""
-    chunks = split(load_content(workspace))
+    # Claude looks things up in a copy, so that all of it is of the version that is summed up.
+    # Errors are ignored: a copy that Windows cannot delete yet must not fail a run that is done.
+    with tempfile.TemporaryDirectory(prefix="interviewer-", ignore_cleanup_errors=True) as copy:
+        return await _summarize(client, models, workspace, Path(copy))
+
+
+async def _summarize(
+    client: ModelClient, models: ModelConfig, workspace: Path, copy: Path
+) -> list[ChunkSummary]:
+    content = copy_content(workspace, copy)
+    content_hash = hashlib.sha256(json.dumps(content).encode()).hexdigest()
+    chunks = split(content)
     folder = workspace / "summaries"
     model = models.model_for(ROLE)
     files = [folder / f"{_key(chunk, model)}.json" for chunk in chunks]
-    done = [_load(file, chunk) for file, chunk in zip(files, chunks, strict=True)]
+    done = [_load(file, chunk, content_hash) for file, chunk in zip(files, chunks, strict=True)]
     missing = [number for number, summary in enumerate(done) if summary is None]
     print(f"Parts: {len(chunks)}, already summarized: {len(chunks) - len(missing)}")
-    print(f"Claude calls that follow: {len(missing)}, to {model}", flush=True)
+    lookups = ", and more for lookups" if missing else ""
+    print(f"Claude calls that follow: {len(missing)}, to {model}{lookups}", flush=True)
     waiting = iter(missing)
     failed: list[CapReached | ModelError] = []
 
@@ -192,7 +208,7 @@ async def summarize(
         for number in waiting:
             chunk = chunks[number]
             try:
-                summary = await _ask(client, chunk, number + 1, workspace / "source")
+                summary = await _ask(client, chunk, number + 1, copy, content_hash)
             except (CapReached, ModelError) as error:
                 failed.append(error)
                 return
@@ -218,7 +234,9 @@ async def summarize(
     return [summary for summary in done if summary is not None]
 
 
-async def _ask(client: ModelClient, chunk: Chunk, number: int, source: Path) -> ChunkSummary:
+async def _ask(
+    client: ModelClient, chunk: Chunk, number: int, copy: Path, content_hash: str
+) -> ChunkSummary:
     start = time.perf_counter()
     log_event(
         logging.INFO,
@@ -231,12 +249,13 @@ async def _ask(client: ModelClient, chunk: Chunk, number: int, source: Path) -> 
     wrong = 0
     finished = False
     data = None
+    lookups = 0
     try:
         schema = Summary.model_json_schema()
-        async with client.open_session(ROLE, SYSTEM_PROMPT, schema, source) as session:
+        async with client.open_session(ROLE, SYSTEM_PROMPT, schema, copy) as session:
             async for item in session.send(_marked(chunk.text)):
                 if isinstance(item, Reply):
-                    data = item.data
+                    data, lookups = item.data, item.lookups
         try:
             answer = Summary.model_validate(data)
         except ValidationError as error:
@@ -249,7 +268,12 @@ async def _ask(client: ModelClient, chunk: Chunk, number: int, source: Path) -> 
                 f"Claude gave no summary of part {number} with points that lead to its lines"
             )
         finished = True
-        return ChunkSummary(summary=answer.summary, points=points, spans=chunk.spans)
+        return ChunkSummary(
+            summary=answer.summary,
+            points=points,
+            spans=chunk.spans,
+            content=content_hash if lookups else None,
+        )
     finally:
         log_event(
             logging.INFO if finished else logging.ERROR,
@@ -257,6 +281,7 @@ async def _ask(client: ModelClient, chunk: Chunk, number: int, source: Path) -> 
             part=number,
             points=len(points),
             wrong_pointers=wrong,
+            lookups=lookups,
             seconds=round(time.perf_counter() - start, 3),
             finished=finished,
         )
@@ -275,13 +300,14 @@ def _key(chunk: Chunk, model: str) -> str:
     return hashlib.sha256(asked.encode()).hexdigest()[:32]
 
 
-def _load(file: Path, chunk: Chunk) -> ChunkSummary | None:
-    """None if there is none yet, or a damaged one, which is made again."""
+def _load(file: Path, chunk: Chunk, content_hash: str) -> ChunkSummary | None:
+    """None if there is none yet, or one that is damaged or out of date, which is made again."""
     try:
         saved = ChunkSummary.model_validate_json(file.read_bytes())
     except (OSError, ValidationError):
         return None
     right = saved.spans == chunk.spans and all(chunk.holds(point) for point in saved.points)
+    right = right and saved.content in (None, content_hash)
     return saved if right and saved.summary.strip() else None
 
 
