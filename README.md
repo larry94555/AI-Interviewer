@@ -60,7 +60,7 @@ interviewer harness fit
 interviewer harness calibrate
 ```
 
-`serve` starts the app and opens it in your browser, at `http://127.0.0.1:8760`. For now the page only shows whether it is connected; the pages for the topic tree, the chat and the settings follow. The server can already read and change the topic trees, and have Claude write a part of one again (see below). The app runs until you press Ctrl+C in the console. Start it again and an open page connects by itself. Only this computer can reach it: it refuses other computers, and other web sites that are open in your browser. If another program uses the port, change `port` (see Settings).
+`serve` starts the app and opens it in your browser, at `http://127.0.0.1:8760`. The page shows your topic trees, where you can change them and have Claude write a part of one again (see below); the chat and the settings follow. The app runs until you press Ctrl+C in the console. Start it again and an open page connects by itself. Only this computer can reach it: it refuses other computers, and other web sites that are open in your browser. If another program uses the port, change `port` (see Settings).
 
 `ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
 
@@ -104,7 +104,15 @@ The app leaves out a claim when its lines are empty, do not exist or belong to a
 
 A `topics.json` that is there already is never replaced, because you may have changed it. If `ingest` has read other content since, `topics build` says that the tree no longer fits and stops, because its claims could lead to the wrong lines. (`content_hash` in the file tells it which content the tree was made from: leave that as it is.) Then, or after a change of the models or limits, move the file away and run `topics build` again. If `ingest` replaces the content during the build, no tree is saved: run it again. If nothing changed, that makes the same tree without a call to Claude; to have another one written, delete the folder `topic_answers` too.
 
-While `serve` runs, the app can read and change the topic trees at `/api/trees`. The page for it follows; until then it is for trying out:
+To look a topic tree over, run `interviewer serve` and pick the content, if you have more than one. The page shows every topic with its claims and its points. Click a topic to open it:
+
+- **Change** its title, and the text, difficulty and source of its claims: the file and lines that show the claim is true. For a main topic, also its importance: 2 counts twice as much as 1.
+- **Add or remove** claims, and remove topics. A removed topic takes all topics below it with it.
+- **Write again with Claude** gives it new claims and new topics below it. This uses your Claude plan, and the page asks first. Save or discard your changes before. While Claude writes, you can read the tree but not change it; you can close the page meanwhile, but not the app.
+
+Above the topics are the points of each level, which must add to 100, and whether you have looked the tree over (`needs_review`, see below). Nothing is saved until you press **Save**, which also updates the points of the topics. If the change breaks a rule, the page says which one, and what you typed stays.
+
+The page uses these addresses of the app:
 
 - `GET /api/trees` lists the workspaces that have a tree. A workspace that is a link to another folder is left out.
 - `GET /api/trees/<name>` gives the tree, the points of each topic (`weights`), the rules it breaks (`problems`, normally none) and its `version`.
@@ -116,7 +124,7 @@ A change is saved only if the tree keeps the rules of `tree check`, each claim l
 
 No new claim is about lines that `topics build` left out of the interview; it lists them as `left_out` in `topics.json`. A tree that was built before the app did so has no such list. Then a new claim can only be about parts of the content that some claim in the tree is about already.
 
-When a topic is written again, its title, its id and its importance stay, and Claude writes new claims for it and chooses the topics below it anew. To have it cover something else, change its title first. The rest of the tree stays as it is, and you can go on changing it meanwhile; but if you change the topic itself, its new version is not saved. The result is checked like any other change, the tree as it was is kept in `topic_versions`, and `needs_review` is `true` again. If the tree then has another number of levels, the default shares for that number are filled in, also in place of your own.
+When a topic is written again, its title, its id and its importance stay, and Claude writes new claims for it and chooses the topics below it anew. To have it cover something else, change its title first. The rest of the tree stays as it is. If the tree is changed meanwhile, such as in another tab, that change is kept; but if it was to the topic itself, the new version of the topic is not saved. The result is checked like any other change, the tree as it was is kept in `topic_versions`, and `needs_review` is `true` again. If the tree then has another number of levels, the default shares for that number are filled in, also in place of your own.
 
 This uses the `topic_modeler` role's model: one call, up to three if the answer breaks a rule, and more for lookups, as for `topics build`. Parts of the content that the topic is about and that have no summary, such as after a change of the model, are summed up first. Each time counts as a run of its own for the usage caps. Only one topic of a tree is written at a time. Stopping the app stops it too, and nothing is saved, unless it was at the last step, `saving`. The app reads `models.toml` when it starts, so start it again after you raise a cap.
 
@@ -300,7 +308,7 @@ With the virtual environment active, run every check (tests with coverage, lint,
 scripts\check.bat
 ```
 
-It ends with `CHECK PASSED` or `CHECK FAILED`. Tests marked `manual` (they need Claude or a microphone) are left out; they are run by hand.
+It ends with `CHECK PASSED` or `CHECK FAILED`. Tests marked `manual` (they need Claude or a microphone) are left out; they are run by hand. The tests of the page run it in Microsoft Edge, which is part of Windows, without showing a window.
 
 ## Changing the page
 

@@ -1,4 +1,5 @@
 import type { ServerMessage } from "./protocol";
+import { start } from "./tree";
 
 const RECONNECT_MS = 2000;
 
@@ -27,3 +28,4 @@ function connect(): void {
 }
 
 connect();
+void start();
