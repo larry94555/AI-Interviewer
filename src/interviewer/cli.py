@@ -26,11 +26,12 @@ from interviewer.accuracy import (
 from interviewer.agent_sdk import AgentSdkClient
 from interviewer.calibration import NOT_CALIBRATED
 from interviewer.calibration_fit import fit_calibration
-from interviewer.capacity import ContentError, capacity_spike
+from interviewer.capacity import capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, load_config
 from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
 from interviewer.harness_report import write_report
 from interviewer.harness_results import FitError, Source, save_fit
+from interviewer.ingest import TEXT_SUFFIXES, ContentError, ingest
 from interviewer.logs import log_event, setup_logging
 from interviewer.metrics import GroupedMetrics
 from interviewer.model import ModelClient, ModelError, Reply
@@ -89,6 +90,12 @@ def build_parser() -> argparse.ArgumentParser:
         "repo",
         type=Path,
         help="the folder of a git repository; the text files git tracks in it are sent to Claude",
+    )
+    content = commands.add_parser(
+        "ingest", help="read a folder of Markdown and text files, or read it again"
+    )
+    content.add_argument(
+        "path", type=Path, help=f"the folder, or one file ({', '.join(TEXT_SUFFIXES)})"
     )
     tree = commands.add_parser("tree", help="look at a topic tree")
     tree_commands = tree.add_subparsers(dest="tree_command", required=True)
@@ -206,6 +213,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 asyncio.run(session_spike(client))
             else:
                 asyncio.run(capacity_spike(client, models, args.repo))
+        elif args.command == "ingest":
+            _ingest(args.path, config.settings.content_dir)
         elif args.command == "tree":
             if args.tree_command == "weights":
                 _show_weights(args.file)
@@ -271,6 +280,21 @@ async def _ask(client: ModelClient, prompt: str) -> None:
                     print(item, end="", flush=True)
         finally:
             print()  # also after half an answer, so that an error starts on its own line
+
+
+def _ingest(source: Path, content_dir: Path) -> None:
+    result = ingest(source, content_dir)
+    print("   Lines       Bytes  File")
+    for file in result.files:
+        print(f"{file.lines:8,}{file.bytes:12,}  {file.path}")
+    lines = sum(file.lines for file in result.files)
+    size = sum(file.bytes for file in result.files)
+    print(f"{lines:8,}{size:12,}  Total, files: {len(result.files)}")
+    for path, reason in result.skipped:
+        print(f"Skipped {path}: {reason}")
+    if result.other_files:
+        print(f"Skipped files of other types: {result.other_files}")
+    print(f"{'Refreshed' if result.refreshed else 'Created'} workspace: {result.workspace}")
 
 
 def _check_tree(file: Path) -> None:

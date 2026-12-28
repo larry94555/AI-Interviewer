@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from interviewer.ingest import ContentError
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelError, ModelSession, Reply
 from interviewer.model_config import ModelConfig
@@ -77,10 +78,6 @@ CLAIMS_SCHEMA = _object(claims=_list_of(_CLAIM))
 GRADE_SCHEMA = _object(
     grade={"enum": ["Met", "Partially met", "Not met", "Not answered"]}, quote=_TEXT, reason=_TEXT
 )
-
-
-class ContentError(Exception):
-    """The content cannot be used. The message is written for the user."""
 
 
 @dataclass

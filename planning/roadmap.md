@@ -15,7 +15,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 100% | 3 of 3 | 3.3% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.9% |
 | 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.5% |
-| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 0% | 0 of 5 | 5.5% |
+| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 5 | 20% | 1 of 5 | 5.5% |
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.4% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.5% |
 | 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.7% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.5% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.7% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.8% |
-| | **Total** | | **91** | **31.9%** | **29 of 91** | **100%** |
+| | **Total** | | **91** | **33.0%** | **30 of 91** | **100%** |
 
 Sizes: 27 Simple, 64 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -323,12 +323,13 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 
 **Milestone test:** `interviewer ingest` then `interviewer topics build` on this project's repository gives a `topics.json` that passes the shape checks, with pools of 5 to 15 claims and proposed level shares.
 
-### R28. Content workspace and Markdown ingest (Simple) · items INGEST-1, INGEST-3
+### R28. Content workspace and Markdown ingest (Simple) · items INGEST-1, INGEST-3 · Done in [PR #37](https://github.com/larry94555/ai-interviewer/pull/37)
 - A content workspace per piece of content under the data folder, holding its normalized working form and a manifest.
 - Markdown and plain text files copied in with stable paths and line numbers.
 - `interviewer ingest <path>` creates or refreshes the workspace.
 - Log lines: `ingest.start`, `ingest.file`, `ingest.end`.
 - **Can show:** `interviewer ingest docs/` creates a workspace and prints the files and their sizes.
+- **Built:** `src/interviewer/ingest.py` and `interviewer ingest <path>`, for a folder or a single file. The workspace is `content\<name>-<code>` in the data folder, with a folder `source` that holds the copies in `files` and a `manifest.json` that gives each file's size, number of lines and SHA-256. Running it again replaces only `source`, as a whole, so that what later steps save beside it stays, and a run that fails keeps the earlier copies (Codex's review). Files that cannot be used are named with the reason, links are never followed, and the app's own `content` folder is refused as a source. As planned, except that with its tests it is about 500 lines, so Medium to review. For R29: files of other types, such as code, are only counted so far, and a folder such as `node_modules` is not left out yet. For R30 and R31: a refresh keeps their files, so they must notice by the SHA-256 values that the content changed.
 
 ### R29. Code ingest and code map (Medium) · item INGEST-2
 - Accepts a zip file or a local repository; unzips into the workspace, skipping build output and binaries.

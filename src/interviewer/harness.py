@@ -5,11 +5,10 @@ No Claude calls. The results are what the scores are checked against and fitted 
 
 import json
 import logging
-import sqlite3
 import tempfile
 import time
 from collections.abc import Iterator, Sequence
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import cache
 from itertools import count
@@ -23,6 +22,7 @@ from interviewer.accuracy import (
     accuracy,
 )
 from interviewer.estimate_check import EstimateCheck, check_estimates
+from interviewer.locks import LockError, one_at_a_time
 from interviewer.logs import log_event, only_warnings
 from interviewer.policy import INTERVIEW_POLICY, POLICIES, TARGET_ACCURACY, PolicyRun
 from interviewer.score import Grade, mastery_score, topic_scores
@@ -41,9 +41,6 @@ MAX_TOPICS = 60
 # The estimated number of questions is checked in the held out ones of the first runs only, because
 # that takes far longer than the interview itself.
 ESTIMATE_RUNS = 200
-
-# How long to wait for another run that is publishing its files. That takes it far less.
-LOCK_SECONDS = 10.0
 
 Split = Literal["training", "held_out"]
 
@@ -247,25 +244,12 @@ def publishing(results_file: Path, report_file: Path) -> Iterator[tuple[Path, Pa
             results = Path(unfinished, results_file.name)
             report = Path(unfinished, report_file.name)
             yield results, report
-            with _one_at_a_time(folder / "publishing.lock"):
+            with one_at_a_time(folder / "publishing.lock"):
                 report_file.unlink(missing_ok=True)
                 results.replace(results_file)
                 report.replace(report_file)
+    except LockError as error:
+        raise HarnessError(str(error)) from error
     except OSError as error:
         where = error.filename2 or error.filename or folder
         raise HarnessError(f"cannot write {where}: {error.strerror}") from error
-
-
-@contextmanager
-def _one_at_a_time(lock_file: Path) -> Iterator[None]:
-    """Wait until no other process is in here, so that the files of two runs cannot mix.
-
-    The lock is that of an empty SQLite database, which works the same on Windows and Linux. The
-    system lets go of it when a process ends, however it ends, so the file itself can stay.
-    """
-    try:
-        with closing(sqlite3.connect(lock_file, LOCK_SECONDS, isolation_level=None)) as lock:
-            lock.execute("BEGIN EXCLUSIVE")
-            yield
-    except sqlite3.Error as error:
-        raise HarnessError(f"cannot lock {lock_file}: {error}") from error

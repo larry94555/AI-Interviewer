@@ -10,8 +10,9 @@ import pytest
 from fake_model import FakeModelClient, FakeModelSession, ScriptedAnswer
 
 from interviewer import capacity, cli
-from interviewer.capacity import ContentError, capacity_spike, read_repo
+from interviewer.capacity import capacity_spike, read_repo
 from interviewer.cli import main
+from interviewer.ingest import ContentError
 from interviewer.model import ModelError, Reply
 from interviewer.model_config import load_model_config
 

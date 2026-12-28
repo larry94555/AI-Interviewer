@@ -292,7 +292,7 @@ def test_a_run_that_cannot_get_the_lock_changes_nothing(
 ) -> None:
     files = (tmp_path / "results.jsonl", tmp_path / "report.html")
     _publish(files, "earlier")
-    monkeypatch.setattr("interviewer.harness.LOCK_SECONDS", 0)
+    monkeypatch.setattr("interviewer.locks.LOCK_SECONDS", 0)
     with closing(sqlite3.connect(tmp_path / "publishing.lock", isolation_level=None)) as other:
         other.execute("BEGIN EXCLUSIVE")
         with pytest.raises(HarnessError, match="cannot lock .*publishing.lock"):

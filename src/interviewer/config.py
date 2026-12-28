@@ -32,6 +32,10 @@ class Settings:
         return self.data_dir / "model_calls.db"
 
     @property
+    def content_dir(self) -> Path:
+        return self.data_dir / "content"
+
+    @property
     def harness_file(self) -> Path:
         return self.data_dir / "harness" / "results.jsonl"
 
