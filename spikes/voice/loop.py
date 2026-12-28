@@ -1,11 +1,12 @@
-"""Voice loop prototype: talk to Claude in the browser and hear it answer (roadmap R25, SPIKE-2).
+"""Voice loop prototype: talk to Claude in the browser and hear it answer (R25, R25a, SPIKE-2).
 
 ``python spikes/voice/loop.py`` opens loop.html, which sends the microphone here all the time and
 plays what comes back. A turn: Silero VAD finds the pauses, Whisper transcribes each stretch of
 speech at the pause after it, a longer pause ends the turn, Claude streams its answer, and Kokoro
-speaks it sentence by sentence. The times of each turn are saved in the data folder.
+speaks it sentence by sentence. When the person speaks before the answer is over, the page goes
+silent and Claude is stopped. The times of each turn are saved in the data folder.
 
-Throwaway code. The interviewer cannot be interrupted yet: that is R25a.
+Throwaway code.
 """
 
 import argparse
@@ -16,9 +17,10 @@ import platform
 import re
 import struct
 import sys
+import threading
 import time
 import webbrowser
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from http import HTTPStatus
@@ -37,10 +39,13 @@ PORT = 8765  # fixed, so that the browser remembers that it may use the micropho
 FRAME = 512  # samples, 32 ms: what Silero VAD works with at 16 kHz
 FRAME_SECONDS = FRAME / bench.SAMPLE_RATE
 SPEECH, STILL_SPEECH = 0.5, 0.35  # Silero's own thresholds: to start, and to go on
+OVER_SPEECH = 0.7  # to interrupt the interviewer: its own voice can leak into the microphone
+OVER_FRAMES, OVER_WINDOW = 4, 8  # so many frames of the last ones: a click or a tap does not
 CUT = 0.3  # seconds of silence after which Whisper can start on what was said
 TURN_END = 0.7  # seconds of silence that end the turn (proposal: 0.6 to 0.8)
 LEAD = 0.2  # seconds kept from before the speech: its first sound is often soft
 TARGET_AUDIO, TARGET_QUESTION, TARGET_QUESTION_P90 = 1.5, 2.0, 3.0  # T-11 and T-12
+TARGET_SILENCE = 0.3  # T-13
 
 QUESTION = "|"  # Claude writes it before the question; it is not spoken
 GREETING = "Hi! Think of a program that you know well. What does it do?"
@@ -50,23 +55,58 @@ SYSTEM_PROMPT = (
     "react in one sentence of at most five words. Then write the sign | and after it exactly one "
     "short question or request about what the person said, for example: Nice, that is clear. | "
     "How does the cache expire? The person's words come from speech recognition and can contain "
-    "mistakes."
+    "mistakes. A note in square brackets says that the person interrupted you, and what they had "
+    "heard by then: they do not know the rest. Respond to what they say."
 )
 
 
 class Listener:
     """Cuts the sound of the microphone at the pauses, and tells when the turn is over."""
 
-    def __init__(self, vad: Callable[[bytes], float], turn_end: float = TURN_END) -> None:
+    def __init__(
+        self,
+        vad: Callable[[bytes], float],
+        turn_end: float = TURN_END,
+        over_speech: float = OVER_SPEECH,
+    ) -> None:
         self._vad = vad
         self._turn_end = turn_end
+        self._over_speech = over_speech
         self.reset()
 
     def reset(self) -> None:
         self._sound: list[bytes] = []  # since the last cut
         self._talking = False  # there is speech in it
+        self.over: list[float] = []  # Silero's values since speech over the interviewer began
         self.silence = 0.0  # seconds since the last speech
         self.any_speech = False  # in this turn
+
+    def overhear(self, frame: bytes) -> bool:
+        """Take the next frame of the interviewer's turn. True when the person interrupts it.
+
+        ``feed`` then goes on with the same stretch of speech, so its beginning is not lost.
+        """
+        self._sound.append(frame)
+        chance = self._vad(frame)
+        self.over = [*self.over, chance] if chance >= STILL_SPEECH else []
+        # The beginning is often unclear, so it is kept, but no more than about a second of it.
+        self._sound = self._sound[-round(LEAD / FRAME_SECONDS) - min(30, len(self.over)) :]
+        clear = sum(value >= self._over_speech for value in self.over[-OVER_WINDOW:])
+        self._talking = self.any_speech = clear >= OVER_FRAMES
+        return self._talking
+
+    def over_seconds(self) -> float:
+        """How long the person has been speaking when ``overhear`` tells that they interrupt.
+
+        Silero notices a voice up to 0.13 s late. So the sound right before counts too, for at
+        most LEAD, while it is at least a tenth as loud. An echo can make this longer, not shorter.
+        """
+        loud = [max(map(abs, memoryview(frame).cast("h"))) for frame in self._sound]
+        begin = max(0, len(loud) - len(self.over))
+        level = max(loud[begin:]) / 10
+        while begin and loud[begin - 1] >= level:
+            begin -= 1
+        return (len(loud) - begin) * FRAME_SECONDS
 
     def feed(self, frame: bytes) -> bytes | None:
         """Take the next frame. Returns a stretch of speech when the pause after it began."""
@@ -107,6 +147,9 @@ class Turn:
     lengths: list[float] = field(default_factory=list)  # seconds of speech of each sentence
     starts: list[float] = field(default_factory=list)  # when each sentence was heard
     marks: list[int] = field(default_factory=list)  # sentences before each QUESTION sign
+    interrupted: bool = False  # by the person; ``starts`` then has only what was heard
+    silent: float | None = None  # seconds from the person's voice to silence, if it was speaking
+    wordless: bool = False  # Whisper found no words in the interruption
 
     @property
     def question(self) -> float | None:
@@ -133,7 +176,7 @@ class Turn:
     @property
     def gaps(self) -> float:
         """Seconds of silence between sentences because the next one was not ready."""
-        ends = [start + length for start, length in zip(self.starts, self.lengths, strict=True)]
+        ends = [start + length for start, length in zip(self.starts, self.lengths, strict=False)]
         return sum(max(0.0, b - a) for a, b in zip(ends, self.starts[1:], strict=False))
 
 
@@ -152,6 +195,16 @@ async def sentences(pieces: AsyncIterator[str | Reply]) -> AsyncIterator[str]:
                 yield sentence.strip()
     if text.strip():
         yield text.strip()
+
+
+def note(before: Turn) -> str:
+    """What Claude is told in front of the person's words when they interrupted its turn."""
+    if not before.interrupted:
+        return ""
+    if not before.starts:
+        return "[I went on before you spoke.] "
+    *whole, last = before.texts[: len(before.starts)]
+    return f"[I interrupted you. I heard: {' '.join([*whole, 'the beginning of:', last])}] "
 
 
 class Conversation:
@@ -173,6 +226,8 @@ class Conversation:
         self._frames: asyncio.Queue[bytes] = asyncio.Queue()
         self._starts: list[float] = []  # of the sentences that are playing
         self._played = asyncio.Event()
+        self._stopped: asyncio.Queue[tuple[float, bool]] = asyncio.Queue()
+        self._captured = 0.0  # when the last frame was recorded, on the page's clock
 
     async def receive(self) -> None:
         """Take in what the page sends, until it closes."""
@@ -183,18 +238,23 @@ class Conversation:
             event = json.loads(message)
             if "starts_at" in event:  # when this sentence is heard, on the page's clock
                 self._starts.append(float(event["starts_at"]))
+            elif "stopped_at" in event:
+                self._stopped.put_nowait((float(event["stopped_at"]), bool(event["cut"])))
             else:
                 self._played.set()
 
     async def run(self, client: ModelClient) -> None:
         try:
             async with client.open_session("interviewer", SYSTEM_PROMPT) as session:
-                await self._say(self._greeting(), Turn(time.perf_counter()))
+                before = Turn(time.perf_counter())
+                await self._say(self._greeting(), before, session.interrupt)
                 while True:
-                    text, turn = await self._listen()
+                    self._turn_done(before)
+                    text, turn = await self._listen(before)
                     await self._show(you=text)
-                    await self._say(sentences(session.send(text)), turn)
-                    self._turn_done(turn)
+                    prompt = note(before) + text
+                    await self._say(sentences(session.send(prompt)), turn, session.interrupt)
+                    before = turn
         except (CapReached, ModelError) as error:
             await self._show(error=str(error))
             raise
@@ -205,33 +265,40 @@ class Conversation:
     async def _show(self, **message: object) -> None:
         await self._socket.send(json.dumps(message))
 
-    async def _listen(self) -> tuple[str, Turn]:
-        """Wait for a whole turn with words in it."""
+    async def _frame(self) -> bytes:
+        message = await self._frames.get()
+        (self._captured,) = struct.unpack("<d", message[:8])
+        return message[8:]
+
+    async def _listen(self, before: Turn) -> tuple[str, Turn]:
+        """Wait for a whole turn with words in it. It may have begun by interrupting ``before``."""
         while True:
-            self._listener.reset()
             await self._show(state="listening")
             stretches: list[asyncio.Task[str]] = []
-            turn = Turn(time.perf_counter())
+            turn = Turn(time.perf_counter(), self._captured)
             while not self._listener.turn_over:
-                frame = await self._frames.get()
-                stretch = self._listener.feed(frame[8:])
+                stretch = self._listener.feed(await self._frame())
                 if self._listener.silence == 0:
                     turn.spoke = time.perf_counter()
-                    (turn.captured,) = struct.unpack("<d", frame[:8])
+                    turn.captured = self._captured
                 if stretch:
                     stretches.append(asyncio.create_task(self._transcribe_later(stretch)))
             turn.ended = time.perf_counter()
             await self._show(state="thinking")
             text = " ".join(filter(None, await asyncio.gather(*stretches)))
             turn.heard = time.perf_counter()
+            self._listener.reset()
             if text:  # otherwise it was a noise
                 return text, turn
+            before.wordless = before.interrupted
 
     async def _transcribe_later(self, stretch: bytes) -> str:
         return await asyncio.to_thread(self._transcribe, stretch)
 
-    async def _say(self, answer: AsyncIterator[str], turn: Turn) -> None:
-        """Speak each sentence as soon as it is written, and wait until all were heard."""
+    async def _say(
+        self, answer: AsyncIterator[str], turn: Turn, stop: Callable[[], Awaitable[None]]
+    ) -> None:
+        """Speak the answer until all of it was heard, or the person interrupts it."""
         self._starts.clear()
         self._played.clear()
         written: asyncio.Queue[str | None] = asyncio.Queue()
@@ -245,29 +312,60 @@ class Conversation:
                 written.put_nowait(None)
 
         writing = asyncio.create_task(write())
+        speaking = asyncio.create_task(self._speak_all(written, writing, turn))
+        overhearing = asyncio.create_task(self._overhear())
         try:
-            while (sentence := await written.get()) is not None:
-                if sentence == QUESTION:
-                    turn.marks.append(len(turn.texts))
-                    continue
-                start = time.perf_counter()
-                sound, seconds = await asyncio.to_thread(self._speak, sentence)
-                turn.voiced = turn.voiced or time.perf_counter()
-                turn.work.append(time.perf_counter() - start)
-                turn.lengths.append(seconds)
-                turn.texts.append(sentence)
-                await self._show(interviewer=sentence)
-                await self._socket.send(sound)
-            await writing  # raises what went wrong
+            await asyncio.wait((speaking, overhearing), return_when=asyncio.FIRST_COMPLETED)
+            if speaking.done():
+                await speaking  # raises what went wrong
+            if overhearing.done():
+                speaking.cancel()  # first, so that no sound follows the stop
+                await asyncio.wait((speaking,))
+                await self._stop_page(turn, await overhearing)
+                await stop()
+                await writing  # Claude's answer has to be read to its end
         finally:
-            writing.cancel()
+            for task in (writing, speaking, overhearing):
+                task.cancel()
+        if not turn.interrupted:
+            turn.starts = list(self._starts)
+
+    async def _speak_all(
+        self, written: asyncio.Queue[str | None], writing: asyncio.Task[None], turn: Turn
+    ) -> None:
+        """Speak each sentence as soon as it is written, and wait until all were heard."""
+        while (sentence := await written.get()) is not None:
+            if sentence == QUESTION:
+                turn.marks.append(len(turn.texts))
+                continue
+            start = time.perf_counter()
+            sound, seconds = await asyncio.to_thread(self._speak, sentence)
+            turn.voiced = turn.voiced or time.perf_counter()
+            turn.work.append(time.perf_counter() - start)
+            turn.lengths.append(seconds)
+            turn.texts.append(sentence)
+            await self._show(interviewer=sentence)
+            await self._socket.send(sound)
+        await asyncio.shield(writing)  # raises what went wrong; an interruption must not end it
         if not turn.texts:
             raise ModelError("Claude gave an empty answer")
         await self._show(state="end")
         await self._played.wait()
-        turn.starts = list(self._starts)
-        while not self._frames.empty():  # what the microphone heard meanwhile
-            self._frames.get_nowait()
+
+    async def _overhear(self) -> float:
+        """Wait until the person interrupts. Returns when they began, on the page's clock."""
+        while not self._listener.overhear(await self._frame()):
+            pass
+        return self._captured - self._listener.over_seconds()
+
+    async def _stop_page(self, turn: Turn, began: float) -> None:
+        await self._show(state="stop")
+        stopped, cut = await self._stopped.get()
+        turn.interrupted = True
+        turn.starts = [start for start in self._starts if start < stopped]
+        if cut:
+            turn.silent = stopped - began
+            await self._show(interrupted=f"silent after {turn.silent:.2f} s")
 
 
 def _median(values: Sequence[float | None]) -> float | None:
@@ -293,13 +391,16 @@ def report(turns: Sequence[Turn], options: str, full_speed: bool = True) -> str:
         f"| Turn | {columns} | Work for 1 s of speech | Gaps |",
         "|---|" + "---|" * 9,
     ]
-    table = [(*turn.stages, turn.question, turn.pace, turn.gaps) for turn in turns]
+    answers = [turn for turn in turns if turn.captured and turn.starts]
+    if not answers:  # all interrupted before the first sound
+        return "\n".join([*lines[:3], *_interruptions(turns)]) + "\n"
+    table = [(*turn.stages, turn.question, turn.pace, turn.gaps) for turn in answers]
     for number, row in enumerate(table, 1):
         lines.append(f"| {number} | {' | '.join(map(_cell, row))} |")
     middle = [_median(column) for column in zip(*table, strict=True)]
     lines.append(f"| Median | {' | '.join(map(_cell, middle))} |")
-    sound = median(turn.stages[-1] for turn in turns)
-    asked = [turn.question for turn in turns if turn.question is not None]
+    sound = median(turn.stages[-1] for turn in answers)
+    asked = [turn.question for turn in answers if turn.question is not None]
     lines += [
         "",
         f"- T-11, first sound: median {sound:.2f} s, target {TARGET_AUDIO:.1f} s: "
@@ -309,7 +410,7 @@ def report(turns: Sequence[Turn], options: str, full_speed: bool = True) -> str:
         slow = quantiles(asked, n=10, method="inclusive")[-1] if len(asked) > 1 else asked[0]
         good = median(asked) <= TARGET_QUESTION and slow <= TARGET_QUESTION_P90
         verdict = "met" if good else "missed"
-        if len(asked) < len(turns):
+        if len(asked) < len(answers):
             verdict = f"{verdict} in the {len(asked)} measured turns, not established for all"
         lines.append(
             f"- T-12, question: median {median(asked):.2f} s and p90 {slow:.2f} s, targets "
@@ -318,12 +419,35 @@ def report(turns: Sequence[Turn], options: str, full_speed: bool = True) -> str:
         )
     else:
         lines.append("- T-12, question: not measured")
-    if len(asked) < len(turns):
+    if len(asked) < len(answers):
         lines.append(
-            f"- {len(turns) - len(asked)} of {len(turns)} turns are left out of T-12, because "
-            "Claude did not mark one question."
+            f"- {len(answers) - len(asked)} of {len(answers)} turns are left out of T-12, because "
+            "Claude did not mark one question, or was interrupted before it."
         )
-    return "\n".join(lines) + "\n"
+    return "\n".join([*lines, *_interruptions(turns)]) + "\n"
+
+
+def _interruptions(turns: Sequence[Turn]) -> list[str]:
+    """T-13, from the greeting on."""
+    interrupted = [turn for turn in turns if turn.interrupted]
+    times = [turn.silent for turn in interrupted if turn.silent is not None]
+    if times:
+        late = sum(seconds > TARGET_SILENCE for seconds in times)
+        lines = [
+            f"- T-13, interruption to silence: median {median(times):.2f} s, slowest "
+            f"{max(times):.2f} s, target {TARGET_SILENCE:.1f} s: "
+            f"{f'missed in {late} of {len(times)}' if late else f'met in all {len(times)}'}",
+            f"- Each interruption, in seconds: {', '.join(map(_cell, times))}",
+        ]
+    else:
+        lines = ["- T-13, interruption to silence: not measured"]
+    if len(times) < len(interrupted):
+        lines.append(
+            f"- {len(interrupted) - len(times)} interruptions came while nothing was being spoken."
+        )
+    if wordless := sum(turn.wordless for turn in interrupted):
+        lines.append(f"- {wordless} interruptions had no words: a noise, or an echo.")
+    return lines
 
 
 def load_vad() -> Callable[[bytes], float]:
@@ -352,6 +476,7 @@ def load_speech(
     """Whisper and Kokoro, both used once, because the first call is slower."""
     import numpy
 
+    one_at_a_time = threading.Lock()  # an interrupted sentence may still be in the making
     whisper = bench.load_whisper(slowdown.WHISPER)
     kokoro = bench.open_kokoro(folder, threads)
 
@@ -359,7 +484,8 @@ def load_speech(
         return whisper(numpy.frombuffer(sound, "int16").astype("float32") / 32768)
 
     def speak(sentence: str) -> tuple[bytes, float]:
-        audio, rate = kokoro.create(sentence, voice=bench.VOICE)
+        with one_at_a_time:
+            audio, rate = kokoro.create(sentence, voice=bench.VOICE)
         return (audio * 32767).clip(-32768, 32767).astype("int16").tobytes(), len(audio) / rate
 
     transcribe(bytes(2 * bench.SAMPLE_RATE))
@@ -429,24 +555,40 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--silence", type=float, default=TURN_END, help="seconds that end your turn (default: 0.7)"
     )
+    parser.add_argument(
+        "--interrupt",
+        type=float,
+        default=OVER_SPEECH,
+        help="how sure it must be that you speak to be interrupted, 0 to 1 (default: 0.7)",
+    )
     args = parser.parse_args(argv)
     if args.silence < CUT:
         parser.error(f"--silence must be at least {CUT}")
+    if not 0 < args.interrupt <= 1:
+        parser.error("--interrupt must be above 0 and at most 1")
     options = " ".join(sys.argv[1:] if argv is None else argv)
 
     def loop(client: ModelClient, folder: Path) -> None:
         print("Loading the speech models", flush=True)
         slowdown.set_full_speed(args.full_speed)
         transcribe, speak = load_speech(folder / "models", args.threads)
-        listener = Listener(load_vad(), args.silence)
+        listener = Listener(load_vad(), args.silence, args.interrupt)
         file = folder / f"loop-{datetime.now():%Y%m%d-%H%M%S}.md"
         turns: list[Turn] = []
 
+        def save() -> str:
+            text = report(turns, options, args.full_speed)
+            file.write_text(text, encoding="utf-8")
+            return text
+
         def turn_done(turn: Turn) -> None:
             turns.append(turn)
-            file.write_text(
-                report(turns, options, args.full_speed), encoding="utf-8"
-            )  # kept if this one crashes
+            save()  # kept if this one crashes
+            if turn.interrupted:
+                seconds = turn.silent and round(turn.silent, 3)
+                log_event(logging.INFO, "voice.interrupted", seconds=seconds)
+            if not (turn.captured and turn.starts):
+                return  # the greeting, or interrupted before the first sound
             names = ("silence", "whisper", "claude", "kokoro", "transport", "first_sound")
             stages = {name: round(s, 3) for name, s in zip(names, turn.stages, strict=True)}
             log_event(logging.INFO, "voice.turn", **stages, pace=round(turn.pace, 2))
@@ -456,8 +598,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 serve(client, lambda s: Conversation(s, listener, transcribe, speak, turn_done))
             )
         finally:
-            if turns:
-                print(f"\n{report(turns, options, args.full_speed)}\nSaved: {file}")
+            if len(turns) > 1 or any(turn.interrupted for turn in turns):
+                print(f"\n{save()}\nSaved: {file}")
 
     return bench.run_script("loop", loop)
 
