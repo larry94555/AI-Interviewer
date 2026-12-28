@@ -209,6 +209,12 @@ async def sentences(pieces: AsyncIterator[str | Reply]) -> AsyncIterator[str]:
         yield text.strip()
 
 
+def _log_interruption(turn: Turn) -> None:
+    """Once for each: when it stops the interviewer, or when a late one turns out to have words."""
+    seconds = turn.silent and round(turn.silent, 3)
+    log_event(logging.INFO, "voice.interrupted", seconds=seconds, late=not turn.interrupted)
+
+
 def note(before: Turn) -> str:
     """What Claude is told in front of the person's words when they interrupted its turn."""
     if not before.interrupted:
@@ -304,7 +310,9 @@ class Conversation:
             turn.heard = time.perf_counter()
             self._listener.reset()
             if text:  # otherwise it was a noise
-                before.silent = self._late or before.silent
+                if self._late:
+                    before.silent = self._late
+                    _log_interruption(before)
                 return text, turn
             self._late = None
             before.wordless = before.interrupted
@@ -347,6 +355,7 @@ class Conversation:
                 turn.interrupted = True
                 turn.starts = [start for start in self._starts if start < stopped]
                 turn.silent = turn.speech_after(began, stopped)
+                _log_interruption(turn)
                 if turn.silent:
                     await self._show(interrupted=f"silent after {turn.silent:.2f} s")
                 await writing  # Claude's answer has to be read to its end
@@ -628,9 +637,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         def turn_done(turn: Turn) -> None:
             turns.append(turn)
             save()  # kept if this one crashes
-            if turn.interrupted:
-                seconds = turn.silent and round(turn.silent, 3)
-                log_event(logging.INFO, "voice.interrupted", seconds=seconds)
             if not (turn.captured and turn.starts):
                 return  # the greeting, or interrupted before the first sound
             names = ("silence", "whisper", "claude", "kokoro", "transport", "first_sound")
@@ -642,7 +648,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 serve(client, lambda s: Conversation(s, listener, transcribe, speak, turn_done))
             )
         finally:
-            if len(turns) > 1 or any(turn.interrupted for turn in turns):
+            if len(turns) > 1 or any(turn.interrupted or turn.silent for turn in turns):
                 print(f"\n{save()}\nSaved: {file}")
 
     return bench.run_script("loop", loop)

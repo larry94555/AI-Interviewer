@@ -453,9 +453,46 @@ def test_the_script_saves_the_times_but_no_words(
     assert "Options: --threads 4. Full speed: yes" in text and "| 2 |" in text
     log = (data / "logs" / "interviewer.log").read_text(encoding="utf-8")
     assert log.count('"voice.turn"') == 2 and '"claude": 0.4' in log
-    assert log.count('"voice.interrupted"') == 1 and '"seconds": 0.21' in log
     assert "in seconds: 0.21" in text
     assert "secret" not in text + log
+
+
+def test_a_late_interruption_of_the_greeting_is_saved_and_logged_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def serve(client: object, make: Callable[[Any], Conversation]) -> None:
+        page = FakePage([[LOUD] * 30 + PAUSE], at_end=(QUIET, LOUD, LOUD))
+        conversation = make(page)
+        running = asyncio.create_task(conversation.run(Silent()))
+        receiving = asyncio.create_task(conversation.receive())
+        await asyncio.wait_for(asked.wait(), 10)  # and the person presses Stop
+        for task in (running, receiving):
+            task.cancel()
+        await asyncio.wait((running, receiving))
+
+    class Silent(FakeModelClient):
+        def __init__(self) -> None:
+            super().__init__({"interviewer": [["Fine."]]})
+
+        def next_answer(self, role: str, prompt: str) -> Any:
+            asked.set()
+            return super().next_answer(role, prompt)
+
+    asked = asyncio.Event()
+    speech = (lambda sound: "words"), (lambda sentence: (sentence.encode(), 1.0))
+    monkeypatch.setattr(slowdown, "set_full_speed", lambda on: None)
+    monkeypatch.setattr(loop, "load_speech", lambda folder, threads: speech)
+    monkeypatch.setattr(loop, "load_vad", lambda: hear)
+    monkeypatch.setattr(loop, "serve", serve)
+    data = tmp_path / "ai-interviewer-data"
+    (data / "voice").mkdir(parents=True)
+    assert loop.main([]) == 0
+    (file,) = (data / "voice").glob("loop-*.md")
+    text = file.read_text(encoding="utf-8")
+    assert text in capsys.readouterr().out
+    assert "Interruptions noticed: 1." in text and "after the speech had ended" in text
+    log = (data / "logs" / "interviewer.log").read_text(encoding="utf-8")
+    assert log.count('"voice.interrupted"') == 1 and '"late": true' in log
 
 
 @pytest.fixture
