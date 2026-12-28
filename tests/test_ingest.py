@@ -290,7 +290,7 @@ def test_code_is_read_and_gets_a_map(
     result = ingest(docs, content_dir)
     code_map = result.workspace / "source" / "code_map.md"
     assert (result.workspace / "source" / "files" / "app.py").exists()
-    assert "## app.py\n\nPython, lines: 4\n\n```\n     3  def run() -> None\n```\n" in (
+    assert "## `app.py`\n\nPython, lines: 4\n\n```\n     3  def run() -> None\n```\n" in (
         code_map.read_text("utf-8")
     )
     assert "intro.md" not in code_map.read_text("utf-8")

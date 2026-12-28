@@ -84,8 +84,17 @@ _CONTAINERS = {
     "internal_module",
     "module",
 }
+# ... which give a name to a value, in the field named here, that can be a function, a class or an
+# object with functions in it, ...
+_NAMED_VALUES = {
+    "assignment_expression": "right",
+    "pair": "value",
+    "public_field_definition": "value",
+    "variable_declarator": "value",
+}
+_VALUE_WRAPPERS = {"as_expression", "parenthesized_expression", "satisfies_expression"}
 # ... and what can stand around a symbol without being one, such as an "if" or an "export".
-_WRAPPERS = {
+_WRAPPERS = _VALUE_WRAPPERS | {
     "ERROR",
     "ambient_declaration",
     "block",
@@ -99,6 +108,7 @@ _WRAPPERS = {
     "finally_clause",
     "if_statement",
     "lexical_declaration",
+    "object",
     "statement_block",
     "try_statement",
     "variable_declaration",
@@ -155,17 +165,22 @@ def _symbols(root: Node) -> Iterator[Symbol]:
         inside: list[Node] = []
         if node.type in _WRAPPERS:
             inside = node.named_children
-        elif node.type in ("variable_declarator", "public_field_definition"):
-            value = node.child_by_field_name("value")
-            exported = node.parent and node.parent.parent
+        elif node.type in _NAMED_VALUES:
+            whole = node.child_by_field_name(_NAMED_VALUES[node.type])
+            value = _unwrapped(whole)
+            exported = node.type == "variable_declarator" and node.parent and node.parent.parent
             if value and value.type in _FUNCTIONS:
                 body = value.child_by_field_name("body")
                 yield _symbol(node, depth, body)
                 if body and value.type in _CONTAINERS:
                     inside = body.named_children
                     depth += 1
+            elif value and _has_functions(value):
+                yield _symbol(node, depth, whole)
+                inside = value.named_children
+                depth += 1
             elif exported and exported.type == "export_statement":
-                yield _symbol(node, depth, value)
+                yield _symbol(node, depth, whole)
         elif node.type in _SYMBOLS:
             body = node.child_by_field_name("body") or node.child_by_field_name("value")
             yield _symbol(node, depth, body)
@@ -173,6 +188,26 @@ def _symbols(root: Node) -> Iterator[Symbol]:
                 inside = body.named_children
                 depth += 1
         left += [(child, depth) for child in reversed(inside)]
+
+
+def _unwrapped(value: Node | None) -> Node | None:
+    """The value itself, without the parentheses or the type around it."""
+    while value and value.type in _VALUE_WRAPPERS:
+        value = value.named_children[0] if value.named_children else None
+    return value
+
+
+def _has_functions(value: Node) -> bool:
+    """Whether it is an object with functions in it, and so more than data."""
+    left = [value] if value.type == "object" else []
+    while left:
+        for member in left.pop().named_children:
+            inner = _unwrapped(member.child_by_field_name("value"))
+            if member.type == "method_definition" or (inner and inner.type in _FUNCTIONS):
+                return True
+            if inner and inner.type == "object":
+                left.append(inner)
+    return False
 
 
 def _symbol(node: Node, depth: int, body: Node | None) -> Symbol:
@@ -196,6 +231,14 @@ def _signature(text: str) -> str:
     return text if len(text) <= SIGNATURE_LENGTH else text[: SIGNATURE_LENGTH - 3] + "..."
 
 
+def _literal(path: str) -> str:
+    """The path as Markdown code, so that a name like __init__.py is shown as it is."""
+    shown = "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in path)
+    ticks = "`" * (max(map(len, re.findall("`+", shown)), default=0) + 1)
+    space = " " if "`" in (shown[0], shown[-1]) else ""
+    return f"{ticks}{space}{shown}{space}{ticks}"
+
+
 def code_map(modules: list[Module]) -> str:
     """The map as Markdown. The symbols are in code blocks, where nothing in them is markup."""
     languages = Counter(module.language for module in modules)
@@ -205,7 +248,9 @@ def code_map(modules: list[Module]) -> str:
     ]
     for module in modules:
         errors = ", not fully understood: symbols may be missing" if module.has_errors else ""
-        parts.append(f"## {module.path}\n\n{module.language}, lines: {module.lines}{errors}\n")
+        parts.append(
+            f"## {_literal(module.path)}\n\n{module.language}, lines: {module.lines}{errors}\n"
+        )
         if module.symbols:
             rows = [f"{s.line:6}  {'  ' * s.depth}{s.signature}\n" for s in module.symbols]
             parts.append(f"```\n{''.join(rows)}```\n")

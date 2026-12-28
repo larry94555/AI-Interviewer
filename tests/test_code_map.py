@@ -98,6 +98,55 @@ def test_markup_in_javascript(name: str) -> None:
     assert _symbols(name, text) == [(1, 0, "App = ()"), (2, 0, "function Page()")]
 
 
+OBJECTS = """const store = { get(id) { return id; }, save: (id) => id, size: 3 };
+const data = { a: 1, b: { c: 2 } };
+const api = { users: { list: async () => [] }, data: { d: 1 } };
+export default { name: "Page", setup() {}, methods: { open: function () {} } };
+module.exports = { run() {} };
+exports.stop = function (now) {};
+Store.prototype.load = () => 1;
+count = 5;
+"""
+
+
+@pytest.mark.parametrize("name", ["a.js", "a.ts"])
+def test_functions_in_objects(name: str) -> None:
+    assert _symbols(name, OBJECTS) == [
+        (1, 0, "store"),
+        (1, 1, "get(id)"),
+        (1, 1, "save: (id)"),
+        (3, 0, "api"),
+        (3, 1, "users"),
+        (3, 2, "list: async ()"),
+        (4, 0, "setup()"),
+        (4, 0, "methods"),
+        (4, 1, "open: function ()"),
+        (5, 0, "module.exports"),
+        (5, 1, "run()"),
+        (6, 0, "exports.stop = function (now)"),
+        (7, 0, "Store.prototype.load = ()"),
+    ]
+
+
+def test_an_object_with_a_type_around_it() -> None:
+    text = "export const a = { b() {} } as const;\nexport default ({ c() {} }) satisfies D;\n"
+    assert _symbols("a.ts", text) == [(1, 0, "a"), (1, 1, "b()"), (2, 0, "c()")]
+
+
+@pytest.mark.parametrize(
+    ("path", "shown"),
+    [
+        ("pkg/__init__.py", "`pkg/__init__.py`"),
+        ("[a](b).py", "`[a](b).py`"),
+        ("a`b``c.py", "```a`b``c.py```"),
+        ("`a.py", "`` `a.py ``"),
+        ("a\nb.py", "`a\\nb.py`"),
+    ],
+)
+def test_paths_are_shown_as_they_are(path: str, shown: str) -> None:
+    assert f"\n## {shown}\n" in code_map([read_module(path, b"x\n", 1)])
+
+
 @pytest.mark.parametrize(
     ("name", "line", "signature"),
     [
@@ -147,7 +196,7 @@ The number before each symbol is its line in the file.
 - Python: 2
 - Shell: 1
 
-## src/a.py
+## `src/a.py`
 
 Python, lines: 2
 
@@ -156,11 +205,11 @@ Python, lines: 2
      2    def b(self)
 ```
 
-## src/c.py
+## `src/c.py`
 
 Python, lines: 1
 
-## run.sh
+## `run.sh`
 
 Shell, lines: 1
 """
