@@ -306,7 +306,7 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 - Adds barge in to the prototype: playback stops and the model stream is cancelled when Larry speaks.
 - Measures interruption to silence; Larry rates the loop side by side with his Chakra experience.
 - **Can show:** Larry interrupts the prototype, it stops, and the measured times and his rating go in `planning/m0-results.md` (early read on T-13, T-14).
-- **Progress:** barge in and its measurement are built in PR_LINK. Left: Larry's conversation on his laptop, with its times and his rating in `planning/m0-results.md`.
+- **Progress:** barge in and its measurement are built in [PR #34](https://github.com/larry94555/ai-interviewer/pull/34). Left: Larry's conversation on his laptop, with its times and his rating in `planning/m0-results.md`.
 
 ### R27. M0 results and decisions (Simple) · items SPIKE-4, GATE-3
 - Completes `planning/m0-results.md` with every estimate the proposal marks *estimate*: model update time, time to results, end of speech latencies, subscription usage.
