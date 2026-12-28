@@ -283,6 +283,25 @@ def test_a_missing_folder_is_an_error(capsys: pytest.CaptureFixture[str]) -> Non
     assert "there is no file or folder nowhere" in capsys.readouterr().err
 
 
+def test_code_is_read_and_gets_a_map(
+    docs: Path, content_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (docs / "app.py").write_bytes(b"import os\r\n\r\ndef run() -> None:\r\n    pass\r\n")
+    result = ingest(docs, content_dir)
+    code_map = result.workspace / "source" / "code_map.md"
+    assert (result.workspace / "source" / "files" / "app.py").exists()
+    assert "## `app.py`\n\nPython, lines: 4\n\n```\n     3  def run() -> None\n```\n" in (
+        code_map.read_text("utf-8")
+    )
+    assert "intro.md" not in code_map.read_text("utf-8")
+    assert main(["ingest", "docs"]) == 0
+    assert "code_map.md (files: 1, symbols: 1)" in capsys.readouterr().out
+
+    (docs / "app.py").unlink()  # with no code left, there is no map either
+    ingest(docs, content_dir)
+    assert not code_map.exists()
+
+
 def test_build_output_is_left_out(docs: Path, content_dir: Path) -> None:
     for folder in ("node_modules", "guide/Build", "app.egg-info"):
         (docs / folder).mkdir()
@@ -358,7 +377,7 @@ def test_a_zip_is_read_like_a_folder(docs: Path, content_dir: Path) -> None:
     assert [entry.path for entry in result.files] == ["repo/README.md", "repo/src/app.py"]
     copied = result.workspace / "source" / "files" / "repo" / "src" / "app.py"
     assert copied.read_bytes() == b"def run():\n    pass\n"
-    assert result.other_files == 1
+    assert (result.symbols, result.other_files) == (1, 1)
     assert result.skipped == [("repo/blank.md", "empty"), ("repo/node_modules", "build output")]
     assert ingest(file, content_dir).refreshed
 

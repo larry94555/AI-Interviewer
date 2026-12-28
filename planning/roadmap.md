@@ -15,7 +15,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 100% | 3 of 3 | 3.3% |
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.8% |
 | 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.4% |
-| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 6 | 33.3% | 2 of 6 | 6.5% |
+| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 6 | 50% | 3 of 6 | 6.5% |
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.3% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.4% |
 | 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.6% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.4% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.6% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.7% |
-| | **Total** | | **92** | **33.7%** | **31 of 92** | **100%** |
+| | **Total** | | **92** | **34.8%** | **32 of 92** | **100%** |
 
 Sizes: 27 Simple, 65 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -337,10 +337,11 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 - **Can show:** `interviewer ingest repo.zip` creates a workspace with the code files of the repository and prints their lines and sizes.
 - **Built:** `interviewer ingest` also takes a `.zip` file, and reads code as well as documents, from a folder, a zip or a single file. Left out are folders of build output, by name, and what git ignores, because that can be private and later steps send content to Claude (a file or folder that is itself given to the command is read all the same); a zip has no such ignore rules. A zip is read file by file and never unpacked under a path of its own; unsafe and conflicting paths in it are skipped, and one with more than 200 MB of text and code is refused. As planned, except that Larry split off the code map as R29a (2026-12-28), because the two together were too large for one review.
 
-### R29a. Code map (Medium) · item INGEST-2 (part 2)
+### R29a. Code map (Medium) · item INGEST-2 (part 2) · Done in [PR #39](https://github.com/larry94555/ai-interviewer/pull/39)
 - Split from R29 by Larry, 2026-12-28.
 - Generates a code map: files, modules and key symbols, by language aware parsing for Python and TypeScript and a plain fallback for other languages.
 - **Can show:** `interviewer ingest repo.zip` produces `code_map.md` listing modules and key symbols with file and line.
+- **Built:** `src/interviewer/code_map.py`; `interviewer ingest` writes `source\code_map.md` with each code file's classes, functions, methods and types and their lines. Python, TypeScript and JavaScript are read by the `tree-sitter` parser (new dependencies); other languages by a plain search for lines that start like a definition, which misses methods in Java and functions in C. A file the parser had trouble with is marked. As planned. For R30: the map is made from scratch by each `ingest`, and is missing when there is no code.
 
 ### R30. Chunk summaries (Medium) · items INGEST-2 (part 3), TOPIC-5 (part 1), MODEL-9 (part 1)
 - Map step: summarize each chunk (file, directory, chapter) with the model configured for this role (MODEL-4), keeping source pointers.

@@ -52,7 +52,7 @@ All features start as **Planned** unless marked Conditional.
 | ID | Feature | M | Ref | Status |
 |---|---|---|---|---|
 | INGEST-1 | Content workspace per piece of content, holding its normalized working form. | M1 | 4.1 (#1) | Done (R28: `interviewer ingest` creates or refreshes it in the data folder; each later format adds its own working form) |
-| INGEST-2 | **Code** from a zip file or a local repository: unzip, explore with the Agent SDK file tools (Read, Grep, Glob); working form is the source tree plus a generated map (files, modules, key symbols). | M1 | 3.3 | In progress (R29: `interviewer ingest` reads the code of a repository or a zip; the map comes in R29a, exploring it with the file tools in R30) |
+| INGEST-2 | **Code** from a zip file or a local repository: unzip, explore with the Agent SDK file tools (Read, Grep, Glob); working form is the source tree plus a generated map (files, modules, key symbols). | M1 | 3.3 | In progress (R29: `interviewer ingest` reads the code of a repository or a zip; R29a: it writes the map, `code_map.md`; exploring it with the file tools in R30) |
 | INGEST-3 | **Markdown and plain text** documents. | M1 | 10 | Done (R28: copied as UTF-8 with the same paths and line numbers) |
 | INGEST-4 | **PDF, Word, slides, HTML** to Markdown with page or slide anchors: MarkItDown for speed, Docling for layout heavy PDFs; Claude can also read PDFs directly. | M3 | 3.3 | Planned |
 | INGEST-5 | **Web site:** fetch and convert to Markdown, one file per page, with crawl depth as a setting. | M3 | 3.3 | Planned |
@@ -277,6 +277,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-28 | R29a: INGEST-2 stays In progress. `interviewer ingest` also writes `code_map.md`, a map of the code files and their key symbols with their lines. |
 | 2026-12-28 | R29: INGEST-2 In progress. `interviewer ingest` reads the code of a local repository or a zip file, without build output and what git ignores. **Decision (Larry): a file or folder that git ignores is read when it is itself given to the command.** The map of its key symbols is now R29a (Larry split R29), and exploring the code with the file tools is part of R30. |
 | 2026-12-28 | R28: INGEST-1 and INGEST-3 Done. `interviewer ingest <path>` copies the Markdown and text files of a folder into a content workspace with a manifest, and refreshes it when run again. |
 | 2026-12-28 | R25a results: SPIKE-2 Done. All 3 of Larry's interruptions were noticed, with silence after 0.18 to 0.24 s (T-13: 0.3 s), and he rates the voice loop comparable to Chakra for response speed and interrupting (T-14). |
