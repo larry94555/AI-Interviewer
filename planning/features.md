@@ -277,7 +277,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
-| 2026-12-28 | R30a: INGEST-2 Done, MODEL-9 stays In progress. While Claude sums up a part it can look things up in the workspace with Read, Grep and Glob, and nowhere else. MODEL-12 keeps its meaning: each further call to Claude that a lookup leads to counts for the caps. |
+| 2026-12-28 | R30a: INGEST-2 Done, MODEL-9 stays In progress. While Claude sums up a part it can look things up in the workspace with Read, Grep and Glob, and nowhere else. MODEL-12 keeps its meaning: each further call to Claude that a lookup leads to counts for the caps. **Decision (Larry): in the rare case that Claude asks for a tool that does not exist, one run may start up to 3 calls past a cap;** they are counted. |
 | 2026-12-28 | R30: TOPIC-5 and MODEL-9 In progress. `interviewer topics summarize` has Claude sum up each part of the content, with the file and lines of each point, and saves the summaries for the next run. Exploring the content with the file tools (INGEST-2, MODEL-9) is split off as R30a. |
 | 2026-12-28 | R29a: INGEST-2 stays In progress. `interviewer ingest` also writes `code_map.md`, a map of the code files and their key symbols with their lines. |
 | 2026-12-28 | R29: INGEST-2 In progress. `interviewer ingest` reads the code of a local repository or a zip file, without build output and what git ignores. **Decision (Larry): a file or folder that git ignores is read when it is itself given to the command.** The map of its key symbols is now R29a (Larry split R29), and exploring the code with the file tools is part of R30. |

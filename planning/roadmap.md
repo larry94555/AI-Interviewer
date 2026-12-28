@@ -78,6 +78,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R27 | **Decided** 2026-12-14 (Larry): the proposal's open issues 1 to 5 are closed: 1 and 2 are his laptop and Max plan, 3 is his level share rule, 4 and 5 are replaced by his scoring rule (rows R10 and R13). |
 | R28 | **Decided** 2026-12-28 (Larry): Milestone 6 starts although the voice prototype misses T-11 and T-12. The targets stay, and the speed is worked on in Milestone 12 (R63) and measured again in R65. Rejected: fixing the speed first, because Milestones 6 to 11 are typed and do not depend on it, and relaxing the targets. |
 | R29 | **Decided** 2026-12-28 (Larry): `ingest` leaves out what git ignores, but reads a file or folder that git ignores when Larry names it himself (INGEST-2). Rejected: refusing it, because naming it is a deliberate choice. |
+| R30a | **Decided** 2026-12-28 (Larry): in the rare case that Claude asks for a tool that does not exist, one `topics summarize` run may start up to 3 calls past a usage cap (MODEL-12). They are counted. Rejected: no exception at all, which could cost speed or the lookups. |
 | R40 | **Decided** 2026-12-14 (Larry): target Accuracy 90 by default, set in `interviewer.toml`, to be lowered if interviews run too long. |
 | R40 | **Decided** 2026-12-14 (Larry): an interview stops at the time budget, or earlier only when every topic it can still reach is covered to the target Accuracy. Accuracy alone never stops it. Rejected: stopping as soon as Accuracy reaches the target, which would leave unreached topics at 0. |
 
