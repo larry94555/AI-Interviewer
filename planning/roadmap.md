@@ -386,12 +386,13 @@ The browser app: a local server, the tree review screen and the chat window. Aft
 
 **Milestone test:** `interviewer serve` opens the app; Larry reviews and edits the tree built in Milestone 6, changes a setting, then chats with Claude.
 
-### R33. Local server and WebSocket (Medium) · items PLAT-2, PLAT-3
+### R33. Local server and WebSocket (Medium) · items PLAT-2, PLAT-3 · Done in [PR #45](https://github.com/larry94555/ai-interviewer/pull/45)
 - FastAPI server bound to `localhost` only, single user, no sign in for anyone else.
 - WebSocket protocol with typed messages for text, audio and interrupt events (audio and interrupt are defined here and used in Milestone 12).
 - Serves a minimal TypeScript page bundled with `esbuild` *(default)*; `interviewer serve` starts it and opens the browser.
 - Log lines: `server.start`, `ws.connect`, `ws.disconnect`.
 - **Can show:** `interviewer serve` opens a page on `localhost` that shows "connected"; the server refuses connections from other machines.
+- **Built:** `src/interviewer/server.py` and `interviewer serve`, which opens `http://127.0.0.1:8760`; the port is a new setting, `port`. The messages are in `src/interviewer/protocol.py`, all as JSON, sound as base64 *(default)*, and the same types are in `web/protocol.ts`. The page's source is in `web`, and its bundle is in the repository, so only a change to the page needs Node.js *(default)*; a test fails when the bundle is older than the source. As planned, with one addition: other web sites open in the same browser are refused too, because they can reach `127.0.0.1`. For R34 to R36a: that check is on the WebSocket only, so a request over HTTP that changes something must check its `Origin` as well.
 
 ### R34. Tree review and edit on the server (Medium) · item TOPIC-8 (part 1)
 - API to read the tree, edit topics and claims, change level shares, set level 1 importance weights and regenerate a subtree; every edit is validated with the shape and weight checks.
