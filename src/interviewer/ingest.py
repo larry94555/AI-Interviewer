@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import tempfile
 import time
 from collections.abc import Iterator
@@ -16,6 +17,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from interviewer.locks import LockError, one_at_a_time
 from interviewer.logs import log_event
 
 TEXT_SUFFIXES = (".md", ".markdown", ".txt")
@@ -28,7 +30,7 @@ class ContentError(Exception):
 
 @dataclass(frozen=True)
 class IngestedFile:
-    path: str  # relative to the source and to the workspace's "files", with forward slashes
+    path: str  # relative to the source and to "source/files" in the workspace, with forward slashes
     bytes: int  # these three are of the working form
     lines: int
     sha256: str
@@ -51,6 +53,8 @@ def ingest(source: Path, content_dir: Path) -> Ingest:
     try:
         result = _ingest(source, content_dir)
         return result
+    except LockError as error:
+        raise ContentError(str(error)) from error
     except OSError as error:
         where = error.filename2 or error.filename or content_dir
         raise ContentError(f"cannot read or write {where}: {error.strerror}") from error
@@ -68,17 +72,21 @@ def ingest(source: Path, content_dir: Path) -> Ingest:
 
 
 def _ingest(source: Path, content_dir: Path) -> Ingest:
-    root = source.resolve()
-    if not root.exists():
+    if _is_link(source):
+        raise ContentError(f"{source} is a link: give the file or folder it leads to")
+    if not source.exists():
         raise ContentError(f"there is no file or folder {source}")
-    content_dir.mkdir(parents=True, exist_ok=True)
+    root = source.resolve()
     content_dir = content_dir.resolve()
+    if root.is_relative_to(content_dir):
+        raise ContentError(f"{source} is in the app's own folder {content_dir}: give the original")
+    content_dir.mkdir(parents=True, exist_ok=True)
     files: list[IngestedFile] = []
     skipped: list[tuple[str, str]] = []
     other_files = 0
     base = root if root.is_dir() else root.parent
     with tempfile.TemporaryDirectory(dir=content_dir, prefix="unfinished-") as unfinished:
-        new_files = Path(unfinished, "files")
+        new = Path(unfinished, "source")
         for path, problem in _walk(root, content_dir):
             name = path.relative_to(base).as_posix()
             if not problem and path.suffix.lower() not in TEXT_SUFFIXES:
@@ -87,6 +95,8 @@ def _ingest(source: Path, content_dir: Path) -> Ingest:
             text = b""
             if not problem:
                 try:
+                    if not path.is_file():  # reading a named pipe could wait forever
+                        raise ValueError("not a regular file")
                     text = _working_form(path.read_bytes())
                 except OSError as error:
                     problem = f"cannot be read: {error.strerror}"
@@ -96,7 +106,7 @@ def _ingest(source: Path, content_dir: Path) -> Ingest:
                 skipped.append((name, problem))
                 log_event(logging.INFO, "ingest.file", path=name, skipped=problem)
                 continue
-            target = new_files / name
+            target = new / "files" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(text)
             lines = text.count(b"\n") + (not text.endswith(b"\n"))
@@ -108,8 +118,8 @@ def _ingest(source: Path, content_dir: Path) -> Ingest:
                 f"no text to read in {source} (file types: {', '.join(TEXT_SUFFIXES)}){reasons}"
             )
         workspace = content_dir / _workspace_name(root)
-        refreshed = workspace.exists()
-        _publish(Path(unfinished), workspace, _manifest(root, files))
+        (new / "manifest.json").write_text(_manifest(root, files), "utf-8")
+        refreshed = _publish(new, workspace)
     return Ingest(workspace, refreshed, files, skipped, other_files)
 
 
@@ -117,6 +127,10 @@ def _workspace_name(root: Path) -> str:
     """The same for the same source every time, and another one for a folder of the same name."""
     digest = hashlib.sha256(os.path.normcase(root).encode("utf-8", "surrogatepass")).hexdigest()
     return f"{root.name or 'content'}-{digest[:8]}"
+
+
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()  # a junction is a link of Windows
 
 
 def _walk(root: Path, content_dir: Path) -> Iterator[tuple[Path, str]]:
@@ -132,8 +146,7 @@ def _walk(root: Path, content_dir: Path) -> Iterator[tuple[Path, str]]:
             path = here / name
             if name.startswith(".") or path == content_dir:
                 continue
-            # The real path of a link or a Windows junction is another one, maybe outside.
-            if path.resolve() != path:
+            if _is_link(path):
                 yield path, "a link"
             else:
                 inside.append(name)
@@ -141,7 +154,7 @@ def _walk(root: Path, content_dir: Path) -> Iterator[tuple[Path, str]]:
         for name in sorted(names):
             if not name.startswith("."):
                 path = here / name
-                yield path, "" if path.resolve() == path else "a link"
+                yield path, "a link" if _is_link(path) else ""
     for error in unreadable:
         yield Path(error.filename), f"cannot be read: {error.strerror}"
 
@@ -170,15 +183,27 @@ def _manifest(root: Path, files: list[IngestedFile]) -> str:
     return json.dumps(manifest, indent=2) + "\n"
 
 
-def _publish(unfinished: Path, workspace: Path, manifest: str) -> None:
-    """Replace only the files and the manifest, which goes last: without it nothing is complete."""
-    new_manifest = unfinished / "manifest.json"
-    new_manifest.write_text(manifest, "utf-8")
-    workspace.mkdir(exist_ok=True)
-    files = workspace / "files"
-    if files.exists():
-        # First, because Windows refuses it while a file is open. Then nothing has changed yet.
-        files.rename(unfinished / "earlier")
-    (workspace / "manifest.json").unlink(missing_ok=True)
-    (unfinished / "files").rename(files)
-    new_manifest.replace(workspace / "manifest.json")
+def _publish(new: Path, workspace: Path) -> bool:
+    """Put the new source folder in the place of the earlier one, and tell if there was one.
+
+    Files and manifest are replaced together, as one folder. If that fails, the earlier folder
+    goes back. If even that fails, it stays beside it as "earlier", and the next run puts it back.
+    """
+    with one_at_a_time(workspace.parent / "publishing.lock"):
+        workspace.mkdir(exist_ok=True)
+        current, earlier = workspace / "source", workspace / "earlier"
+        if current.exists():
+            shutil.rmtree(earlier, ignore_errors=True)  # left over from a run that did succeed
+        elif earlier.exists():
+            earlier.rename(current)
+        refreshed = current.exists()
+        if refreshed:
+            current.rename(earlier)  # Windows refuses it while a file in it is open
+        try:
+            new.rename(current)
+        except OSError:
+            if refreshed:
+                earlier.rename(current)
+            raise
+        shutil.rmtree(earlier, ignore_errors=True)
+        return refreshed

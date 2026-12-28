@@ -7,6 +7,14 @@ import pytest
 
 from interviewer.cli import main
 from interviewer.ingest import ContentError, ingest
+from interviewer.locks import one_at_a_time
+
+
+def _link(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except OSError:
+        pytest.skip("Windows allows links only in developer mode")
 
 
 @pytest.fixture
@@ -30,9 +38,9 @@ def test_files_keep_their_paths_and_line_numbers(docs: Path, content_dir: Path) 
         ("intro.md", 3),
         ("guide/Setup.TXT", 2),
     ]
-    copied = (result.workspace / "files" / "intro.md").read_bytes()
+    copied = (result.workspace / "source" / "files" / "intro.md").read_bytes()
     assert copied == b"# Intro\n\nHello\n"
-    manifest = json.loads((result.workspace / "manifest.json").read_text("utf-8"))
+    manifest = json.loads((result.workspace / "source" / "manifest.json").read_text("utf-8"))
     assert (manifest["version"], manifest["source"]) == (1, str(docs.resolve()))
     assert manifest["files"][0] == {
         "path": "intro.md",
@@ -50,10 +58,11 @@ def test_refresh_replaces_the_files_and_keeps_the_rest(docs: Path, content_dir: 
     (docs / "new.markdown").write_text("New")
     result = ingest(docs, content_dir)
     assert (result.workspace, result.refreshed) == (workspace, True)
-    assert not (workspace / "files" / "intro.md").exists()
-    assert (workspace / "files" / "new.markdown").read_text() == "New"
+    assert not (workspace / "source" / "files" / "intro.md").exists()
+    assert (workspace / "source" / "files" / "new.markdown").read_text() == "New"
     assert (workspace / "topics.json").exists()
-    assert list(content_dir.iterdir()) == [workspace]  # nothing unfinished is left
+    assert set(content_dir.iterdir()) == {workspace, content_dir / "publishing.lock"}
+    assert {path.name for path in workspace.iterdir()} == {"source", "topics.json"}
 
 
 def test_folders_of_the_same_name_get_their_own_workspace(docs: Path, content_dir: Path) -> None:
@@ -86,7 +95,7 @@ def test_encodings_and_line_endings(
 ) -> None:
     (docs / "intro.md").write_bytes(data)
     workspace = ingest(docs, content_dir).workspace
-    assert (workspace / "files" / "intro.md").read_bytes() == expected.encode()
+    assert (workspace / "source" / "files" / "intro.md").read_bytes() == expected.encode()
 
 
 def test_what_cannot_be_used_is_skipped_with_the_reason(docs: Path, content_dir: Path) -> None:
@@ -110,14 +119,16 @@ def test_links_are_never_followed(docs: Path, content_dir: Path, tmp_path: Path)
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "secret.md").write_text("secret")
-    try:
-        (docs / "file.md").symlink_to(outside / "secret.md")
-        (docs / "folder").symlink_to(outside, target_is_directory=True)
-    except OSError:
-        pytest.skip("Windows allows links only in developer mode")
+    _link(docs / "file.md", outside / "secret.md")
+    _link(docs / "folder", outside)
+    _link(docs / "cycle.md", docs / "cycle.md")
     result = ingest(docs, content_dir)
     assert len(result.files) == 2
-    assert result.skipped == [("folder", "a link"), ("file.md", "a link")]
+    assert result.skipped == [
+        ("folder", "a link"),
+        ("cycle.md", "a link"),
+        ("file.md", "a link"),
+    ]
 
 
 def test_unreadable_files_and_folders_are_skipped(
@@ -144,20 +155,83 @@ def test_unreadable_files_and_folders_are_skipped(
     assert result.skipped == [("locked.md", reason), ("guide", reason)]
 
 
+@pytest.mark.parametrize("failing", ["source", "earlier", "both"])
 def test_a_failed_refresh_keeps_the_earlier_workspace(
+    docs: Path, content_dir: Path, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    """Fails to move the earlier folder away, to move the new one in, or also to undo that."""
+    workspace = ingest(docs, content_dir).workspace
+    manifest = (workspace / "source" / "manifest.json").read_text("utf-8")
+    (docs / "intro.md").write_text("changed")
+    rename = Path.rename
+
+    def refuse(path: Path, target: Path) -> Path:
+        moving_away = target.name == "earlier"
+        if moving_away if failing == "source" else not moving_away:
+            if failing == "both" or path.name != "earlier":
+                raise PermissionError(13, "Permission denied", str(path), None, str(target))
+        return rename(path, target)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "rename", refuse)
+        with pytest.raises(ContentError, match="cannot read or write .*Permission denied"):
+            ingest(docs, content_dir)
+    kept = workspace / ("earlier" if failing == "both" else "source")
+    assert [path.name for path in workspace.iterdir()] == [kept.name]
+    assert (kept / "manifest.json").read_text("utf-8") == manifest
+    assert (kept / "files" / "intro.md").read_bytes() == b"# Intro\n\nHello\n"
+
+    result = ingest(docs, content_dir)
+    assert result.refreshed
+    assert [path.name for path in workspace.iterdir()] == ["source"]
+    assert (workspace / "source" / "files" / "intro.md").read_text() == "changed"
+
+
+def test_two_runs_take_turns(
     docs: Path, content_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     workspace = ingest(docs, content_dir).workspace
-    before = (workspace / "manifest.json").read_text("utf-8")
+    monkeypatch.setattr("interviewer.locks.LOCK_SECONDS", 0)
+    with one_at_a_time(content_dir / "publishing.lock"):
+        with pytest.raises(ContentError, match="cannot lock .*publishing.lock"):
+            ingest(docs, content_dir)
+    assert (workspace / "source" / "manifest.json").exists()
 
-    def refuse(path: Path, target: Path) -> Path:
-        raise PermissionError(13, "Permission denied", str(path), None, str(target))
 
-    monkeypatch.setattr(Path, "rename", refuse)  # as Windows does while a file is open
-    with pytest.raises(ContentError, match="cannot read or write .*Permission denied"):
-        ingest(docs, content_dir)
-    assert (workspace / "manifest.json").read_text("utf-8") == before
-    assert (workspace / "files" / "intro.md").exists()
+def test_a_link_given_as_the_source_is_refused(docs: Path, content_dir: Path) -> None:
+    links = [(docs / "intro.md", "linked.md"), (docs, "linked"), (docs / "gone", "dangling.md")]
+    for target, name in links:
+        link = docs.parent / name
+        _link(link, target)
+        with pytest.raises(ContentError, match="is a link"):
+            ingest(link, content_dir)
+    assert not content_dir.exists()
+
+
+def test_a_junction_is_a_link(
+    docs: Path, content_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "is_junction", lambda path: path.name == "guide")
+    assert ingest(docs, content_dir).skipped == [("guide", "a link")]
+    with pytest.raises(ContentError, match="is a link"):
+        ingest(docs / "guide", content_dir)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Windows has no named pipes in folders")
+def test_a_named_pipe_is_never_read(docs: Path, content_dir: Path) -> None:
+    os.mkfifo(docs / "pipe.txt")
+    assert ingest(docs, content_dir).skipped == [("pipe.txt", "not a regular file")]
+    with pytest.raises(ContentError, match="not a regular file"):
+        ingest(docs / "pipe.txt", content_dir)
+
+
+def test_the_apps_own_folder_is_refused(docs: Path, content_dir: Path) -> None:
+    workspace = ingest(docs, content_dir).workspace
+    before = sorted(content_dir.rglob("*"))
+    for source in (content_dir, workspace, workspace / "source" / "files" / "intro.md"):
+        with pytest.raises(ContentError, match="the app's own folder"):
+            ingest(source, content_dir)
+    assert sorted(content_dir.rglob("*")) == before
 
 
 def test_nothing_to_read_keeps_the_earlier_workspace(docs: Path, content_dir: Path) -> None:
@@ -166,7 +240,7 @@ def test_nothing_to_read_keeps_the_earlier_workspace(docs: Path, content_dir: Pa
     (docs / "guide" / "Setup.TXT").unlink()
     with pytest.raises(ContentError, match=r"(?s)no text to read in .*intro\.md: empty"):
         ingest(docs, content_dir)
-    assert (workspace / "files" / "intro.md").exists()
+    assert (workspace / "source" / "files" / "intro.md").exists()
 
 
 def test_the_command_prints_the_files_and_logs(
