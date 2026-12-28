@@ -80,6 +80,7 @@ _CONTAINERS = {
     "class",
     "class_declaration",
     "class_definition",
+    "interface_declaration",
     "internal_module",
     "module",
 }
@@ -158,7 +159,11 @@ def _symbols(root: Node) -> Iterator[Symbol]:
             value = node.child_by_field_name("value")
             exported = node.parent and node.parent.parent
             if value and value.type in _FUNCTIONS:
-                yield _symbol(node, depth, value.child_by_field_name("body"))
+                body = value.child_by_field_name("body")
+                yield _symbol(node, depth, body)
+                if body and value.type in _CONTAINERS:
+                    inside = body.named_children
+                    depth += 1
             elif exported and exported.type == "export_statement":
                 yield _symbol(node, depth, value)
         elif node.type in _SYMBOLS:

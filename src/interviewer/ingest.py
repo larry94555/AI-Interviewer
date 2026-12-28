@@ -119,6 +119,9 @@ def _ingest(source: Path, content_dir: Path) -> Ingest:
             if not problem and not _is_read(name):
                 other_files += 1
                 continue
+            readable = name.encode("utf-8", "replace").decode()
+            if readable != name:  # git's list may write it in another way, so it could be private
+                name, problem = readable, problem or "its name is not valid text"
             text = b""
             if not problem:
                 try:
@@ -257,7 +260,8 @@ def _unzip(file: Path) -> Iterator[_Entry]:
         raise ContentError(f"{file} is not a zip file that can be read: {error}") from error
     with archive:
         left_out: set[str] = set()
-        seen: set[str] = set()
+        used_files: set[str] = set()  # in lower case: Windows does not tell capitals apart
+        used_folders: set[str] = set()
         unpacked = 0
         for info in sorted(archive.infolist(), key=lambda info: info.filename):
             name = info.filename
@@ -277,9 +281,13 @@ def _unzip(file: Path) -> Iterator[_Entry]:
             elif stat.S_ISLNK(info.external_attr >> 16):
                 problem = "a link"
             elif _is_read(last):
-                if name.lower() in seen:  # Windows does not tell capitals apart
-                    problem = "another file has the same path"
-                seen.add(name.lower())
+                path = name.lower()
+                parents = {path[: match.start()] for match in re.finditer("/", path)}
+                if path in used_files | used_folders or parents & used_files:
+                    problem = "another file or folder has the same path"
+                else:
+                    used_files.add(path)
+                    used_folders |= parents
                 unpacked += info.file_size
                 if unpacked > MAX_UNPACKED_BYTES:
                     raise ContentError(
@@ -295,7 +303,7 @@ def _is_safe(name: str) -> bool:
     return not (
         any(part.endswith((".", " ")) or not part for part in parts)  # also "." and ".."
         or re.search(r'[\x00-\x1f<>:"\\|?*]', name)
-        or PureWindowsPath(name).is_reserved()
+        or any(PureWindowsPath(part).is_reserved() for part in parts)
     )
 
 

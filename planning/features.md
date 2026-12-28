@@ -52,7 +52,7 @@ All features start as **Planned** unless marked Conditional.
 | ID | Feature | M | Ref | Status |
 |---|---|---|---|---|
 | INGEST-1 | Content workspace per piece of content, holding its normalized working form. | M1 | 4.1 (#1) | Done (R28: `interviewer ingest` creates or refreshes it in the data folder; each later format adds its own working form) |
-| INGEST-2 | **Code** from a zip file or a local repository: unzip, explore with the Agent SDK file tools (Read, Grep, Glob); working form is the source tree plus a generated map (files, modules, key symbols). | M1 | 3.3 | Done (R29: `interviewer ingest` reads a repository or a zip and writes `code_map.md`; the session that explores it with the file tools comes with TOPIC-5 in R30) |
+| INGEST-2 | **Code** from a zip file or a local repository: unzip, explore with the Agent SDK file tools (Read, Grep, Glob); working form is the source tree plus a generated map (files, modules, key symbols). | M1 | 3.3 | In progress (R29: `interviewer ingest` reads a repository or a zip and writes `code_map.md`; exploring it with the file tools comes in R30) |
 | INGEST-3 | **Markdown and plain text** documents. | M1 | 10 | Done (R28: copied as UTF-8 with the same paths and line numbers) |
 | INGEST-4 | **PDF, Word, slides, HTML** to Markdown with page or slide anchors: MarkItDown for speed, Docling for layout heavy PDFs; Claude can also read PDFs directly. | M3 | 3.3 | Planned |
 | INGEST-5 | **Web site:** fetch and convert to Markdown, one file per page, with crawl depth as a setting. | M3 | 3.3 | Planned |
@@ -277,7 +277,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
-| 2026-12-28 | R29: INGEST-2 Done. `interviewer ingest` reads the code of a local repository or a zip file, without build output and what git ignores, and writes a map of its files and key symbols with their lines. |
+| 2026-12-28 | R29: INGEST-2 In progress. `interviewer ingest` reads the code of a local repository or a zip file, without build output and what git ignores, and writes a map of its files and key symbols with their lines. |
 | 2026-12-28 | R28: INGEST-1 and INGEST-3 Done. `interviewer ingest <path>` copies the Markdown and text files of a folder into a content workspace with a manifest, and refreshes it when run again. |
 | 2026-12-28 | R25a results: SPIKE-2 Done. All 3 of Larry's interruptions were noticed, with silence after 0.18 to 0.24 s (T-13: 0.3 s), and he rates the voice loop comparable to Chakra for response speed and interrupting (T-14). |
 | 2026-12-28 | R27: SPIKE-4 Done, GATE-3 updated. `planning/m0-results.md` sums up the M0 exit: both gates and the harness pass, T-11 and T-12 are missed, and T-14 waits for Larry's rating. **Decision (Larry): building goes on with the typed interview (M1)** although T-11 and T-12 are missed. Both targets stay, and the speed is worked on with the voice features of M2 (ASK-7). |

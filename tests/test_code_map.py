@@ -59,13 +59,14 @@ export default class Store<T> extends Base implements Thing {
   onClick = async (event: Event) => { };
 }
 export abstract class Shape { abstract area(): number; }
-export interface Thing { name: string }
+export interface Thing { name: string; find(id: string): T; }
 export type Id = string | number;
 export enum Color { Red }
 namespace Tools { export function help(): void {} }
 export const add = (a: number, b: number): number => a + b, LIMIT = 10;
 const hidden = 5;
 function* numbers() { function inner() {} }
+const Shop = class { open() {} };
 """
 
 
@@ -78,6 +79,7 @@ def test_typescript() -> None:
         (9, 0, "abstract class Shape"),
         (9, 1, "abstract area(): number"),
         (10, 0, "interface Thing"),
+        (10, 1, "find(id: string): T"),
         (11, 0, "type Id"),
         (12, 0, "enum Color"),
         (13, 0, "namespace Tools"),
@@ -85,6 +87,8 @@ def test_typescript() -> None:
         (14, 0, "add = (a: number, b: number): number"),
         (14, 0, "LIMIT"),
         (16, 0, "function* numbers()"),
+        (17, 0, "Shop = class"),
+        (17, 1, "open()"),
     ]
 
 

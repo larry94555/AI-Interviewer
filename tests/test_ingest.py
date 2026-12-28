@@ -335,6 +335,20 @@ def test_what_git_ignores_is_left_out(docs: Path, content_dir: Path) -> None:
     assert len(ingest(docs / "guide" / "private", content_dir).files) == 1
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux allows any bytes in a name")
+def test_a_name_that_is_not_text_is_left_out(docs: Path, content_dir: Path) -> None:
+    """Git's list and the folder may write such a name differently, so nothing is taken on trust."""
+    subprocess.run(["git", "init", "-q", str(docs)], check=True)
+    (docs / ".gitignore").write_text("secret*\n")
+    (docs / os.fsdecode(b"secret-\xff.py")).write_text("KEY = 1")
+    (docs / os.fsdecode(b"secret-\xfe")).mkdir()
+    (docs / os.fsdecode(b"secret-\xfe") / "a.py").write_text("KEY = 1")
+    result = ingest(docs, content_dir)
+    assert len(result.files) == 2
+    reason = "its name is not valid text"
+    assert result.skipped == [("secret-?.py", reason), ("secret-?/a.py", reason)]
+
+
 def test_when_git_cannot_tell_nothing_is_read(
     docs: Path, content_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -376,6 +390,7 @@ def test_a_zip_cannot_write_outside_the_workspace(docs: Path, content_dir: Path)
         "a/../../b.md",
         "a\\..\\..\\b.md",
         "CON.md",
+        "NUL/a.md",
         "dot./a.md",
     ]
     file = docs.parent / "repo.zip"
@@ -393,13 +408,24 @@ def test_a_zip_cannot_write_outside_the_workspace(docs: Path, content_dir: Path)
     result = ingest(file, content_dir)
     assert [entry.path for entry in result.files] == ["GOOD.md"]
     reasons = dict(result.skipped)
-    assert reasons.pop("good.md") == "another file has the same path"
+    assert reasons.pop("good.md") == "another file or folder has the same path"
     assert reasons.pop("link.md") == "a link"
     assert set(reasons.values()) == {"its path is not safe to use"}
     # On Windows, reading a zip turns "\\" into "/", which gives two of them the same path.
     assert len(reasons) >= len(unsafe) - 1
     new = set(docs.parent.rglob("*")) - before
     assert all(path == content_dir or path.is_relative_to(content_dir) for path in new)
+
+
+def test_a_file_and_a_folder_of_the_same_path_in_a_zip(docs: Path, content_dir: Path) -> None:
+    file = docs.parent / "repo.zip"
+    with ZipFile(file, "w") as archive:
+        for name in ("a.md", "a.md/in.md", "B.md/in.md", "b.md", "c/one.md", "c/two.md"):
+            archive.writestr(name, "text")
+    result = ingest(file, content_dir)
+    assert [entry.path for entry in result.files] == ["B.md/in.md", "a.md", "c/one.md", "c/two.md"]
+    reason = "another file or folder has the same path"
+    assert result.skipped == [("a.md/in.md", reason), ("b.md", reason)]
 
 
 def test_a_zip_that_unpacks_to_too_much_is_refused(

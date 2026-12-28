@@ -67,11 +67,12 @@ interviewer harness calibrate
 These are left out:
 
 - files and folders whose name starts with a dot, such as `.git`, without a message;
-- what git ignores, when the folder is in a git repository or holds one. A zip has no such rules, so do not put files in it that should not be read;
+- what git ignores, when the folder is in a git repository or holds one. This does not apply to what you name yourself: a file that git ignores is read when you give that file, and so is a folder that git ignores when you give that folder. A zip has no such rules, so do not put files in it that should not be read;
 - folders of build output: `node_modules`, `__pycache__`, `site-packages`, `venv`, `bower_components`, `build`, `dist`, `target`, `obj`, `htmlcov` and `*.egg-info`;
 - links, which are never followed. A link given as the folder or file is refused;
+- files whose name is not valid text;
 - files not saved as UTF-8, or as UTF-16 with a byte order mark, which Windows PowerShell writes;
-- in a zip: files with a password, or with a path that is not safe to use. A zip with more than 200 MB of text and code is refused.
+- in a zip: files with a password, with a path that is not safe to use, or with the path of another file or folder in it. A zip with more than 200 MB of text and code is refused.
 
 The workspace is a folder in `content` in the data folder, named after the source with a code that belongs to its full path. `source\files` in it holds the copies, with the same paths and line numbers, and `source\manifest.json` lists them. Run the command again after the originals change: it replaces the copies and the manifest, and a file that is gone from the source goes from the workspace too. If that fails, the earlier copies stay: close any program that has a copy open and run it again.
 
