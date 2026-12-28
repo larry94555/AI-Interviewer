@@ -343,7 +343,7 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 - **Can show:** `interviewer ingest repo.zip` produces `code_map.md` listing modules and key symbols with file and line.
 - **Built:** `src/interviewer/code_map.py`; `interviewer ingest` writes `source\code_map.md` with each code file's classes, functions, methods and types and their lines. Python, TypeScript and JavaScript are read by the `tree-sitter` parser (new dependencies); other languages by a plain search for lines that start like a definition, which misses methods in Java and functions in C. A file the parser had trouble with is marked. As planned. For R30: the map is made from scratch by each `ingest`, and is missing when there is no code.
 
-### R30. Chunk summaries (Medium) · items TOPIC-5 (part 1), MODEL-9 (part 1)
+### R30. Chunk summaries (Medium) · items TOPIC-5 (part 1), MODEL-9 (part 1) · Done in [PR #40](https://github.com/larry94555/ai-interviewer/pull/40)
 - Map step: summarize each chunk (file, directory, chapter) with the model configured for this role (MODEL-4), keeping source pointers.
 - Content goes in clearly marked blocks.
 - Summaries cached by content hash.
