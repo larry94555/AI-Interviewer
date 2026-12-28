@@ -301,12 +301,12 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 - **Can show:** Larry talks to the prototype and hears it answer; the measured end of speech times go in `planning/m0-results.md` (early read on T-11, T-12).
 - **Built:** `spikes/voice/loop.py` and `loop.html`: the page keeps the microphone open, Whisper transcribes each stretch of speech at the pause after it, Claude streams its answer and Kokoro speaks it sentence by sentence. Larry held two conversations with it on his laptop. At full speed the first sound came after 2.56 s and the question after 4.87 s (medians), so **T-11 and T-12 are missed**: the silence that ends a turn and Claude alone take 1.85 s. Kokoro keeps up, so Piper was not tried. The results are in `planning/m0-results.md`, recorded in PR #33.
 
-### R25a. Barge in prototype and rating (Medium) · item SPIKE-2 (part 3) · Done in [PR #34](https://github.com/larry94555/ai-interviewer/pull/34) and PR_LINK
+### R25a. Barge in prototype and rating (Medium) · item SPIKE-2 (part 3) · Done in [PR #34](https://github.com/larry94555/ai-interviewer/pull/34) and [PR #36](https://github.com/larry94555/ai-interviewer/pull/36)
 - Added from Codex's review, 2026-12-14.
 - Adds barge in to the prototype: playback stops and the model stream is cancelled when Larry speaks.
 - Measures interruption to silence; Larry rates the loop side by side with his Chakra experience.
 - **Can show:** Larry interrupts the prototype, it stops, and the measured times and his rating go in `planning/m0-results.md` (early read on T-13, T-14).
-- **Built:** in PR #34, `spikes/voice/loop.py` goes silent and stops Claude when Larry speaks, tells Claude what he had heard, and measures the time to silence. On his laptop all 3 of his interruptions were noticed and took 0.18 to 0.24 s, so **T-13 is met**. He finds it comparable to Chakra for both response speed and interrupting, so **T-14 is met**, although T-11 and T-12 are missed. Both are early reads; the app is measured in R65. The rating is recorded in PR_LINK.
+- **Built:** in PR #34, `spikes/voice/loop.py` goes silent and stops Claude when Larry speaks, tells Claude what he had heard, and measures the time to silence. On his laptop all 3 of his interruptions were noticed and took 0.18 to 0.24 s, so **T-13 is met**. He finds it comparable to Chakra for both response speed and interrupting, so **T-14 is met**, although T-11 and T-12 are missed. Both are early reads; the app is measured in R65. The rating is recorded in [PR #36](https://github.com/larry94555/ai-interviewer/pull/36).
 
 ### R27. M0 results and decisions (Simple) · items SPIKE-4, GATE-3
 - Completes `planning/m0-results.md` with every estimate the proposal marks *estimate*: model update time, time to results, end of speech latencies, subscription usage.
