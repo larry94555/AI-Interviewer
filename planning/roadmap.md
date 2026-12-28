@@ -337,10 +337,11 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 - **Can show:** `interviewer ingest repo.zip` creates a workspace with the code files of the repository and prints their lines and sizes.
 - **Built:** `interviewer ingest` also takes a `.zip` file, and reads code as well as documents, from a folder, a zip or a single file. Left out are folders of build output, by name, and what git ignores, because that can be private and later steps send content to Claude (a file or folder that is itself given to the command is read all the same); a zip has no such ignore rules. A zip is read file by file and never unpacked under a path of its own; unsafe and conflicting paths in it are skipped, and one with more than 200 MB of text and code is refused. As planned, except that Larry split off the code map as R29a (2026-12-28), because the two together were too large for one review.
 
-### R29a. Code map (Medium) · item INGEST-2 (part 2)
+### R29a. Code map (Medium) · item INGEST-2 (part 2) · Done in [PR #39](https://github.com/larry94555/ai-interviewer/pull/39)
 - Split from R29 by Larry, 2026-12-28.
 - Generates a code map: files, modules and key symbols, by language aware parsing for Python and TypeScript and a plain fallback for other languages.
 - **Can show:** `interviewer ingest repo.zip` produces `code_map.md` listing modules and key symbols with file and line.
+- **Built:** `src/interviewer/code_map.py`; `interviewer ingest` writes `source\code_map.md` with each code file's classes, functions, methods and types and their lines. Python, TypeScript and JavaScript are read by the `tree-sitter` parser (new dependencies); other languages by a plain search for lines that start like a definition, which misses methods in Java and functions in C. A file the parser had trouble with is marked. As planned. For R30: the map is made from scratch by each `ingest`, and is missing when there is no code.
 
 ### R30. Chunk summaries (Medium) · items INGEST-2 (part 3), TOPIC-5 (part 1), MODEL-9 (part 1)
 - Map step: summarize each chunk (file, directory, chapter) with the model configured for this role (MODEL-4), keeping source pointers.
