@@ -42,6 +42,7 @@ With the virtual environment active, in either shell:
 interviewer --version
 interviewer config show
 interviewer config models
+interviewer serve
 interviewer ask "Explain a hash map in one sentence"
 interviewer spike session
 interviewer spike capacity C:\path\to\a\repository
@@ -58,6 +59,8 @@ interviewer harness run
 interviewer harness fit
 interviewer harness calibrate
 ```
+
+`serve` starts the app and opens it in your browser, at `http://127.0.0.1:8760`. For now the page only shows whether it is connected; reviewing the topic tree, the chat and the settings follow. The app runs until you press Ctrl+C in the console. Start it again and an open page connects by itself. Only this computer can reach it: it refuses other computers, and other web sites that are open in your browser. If another program uses the port, change `port` (see Settings).
 
 `ask` sends one question to Claude and prints the answer as it arrives. It uses the model of the `interviewer` role, and it counts as one call for the usage caps below. The log holds the time to the first word and the tokens used, never the question or the answer.
 
@@ -216,6 +219,7 @@ Every setting has a default, so no settings file is needed. To change one, creat
 | `max_topics` | `INTERVIEWER_MAX_TOPICS` | `60` | The most topics that `topics plan` and `topics build` may make, 3 to 500. The scores were tested on trees of up to 60. |
 | `max_levels` | `INTERVIEWER_MAX_LEVELS` | `4` | The most levels of topics and subtopics, 1 to 4. |
 | `max_summary_chars` | `INTERVIEWER_MAX_SUMMARY_CHARS` | `400000` | How many characters of summaries `topics plan` and `topics build` may give to Claude at once, 10000 to 10000000. 400000 is about 100,000 tokens. Content with more is refused. With a much higher value the model may not be able to take it all in, and the command then fails. |
+| `port` | `INTERVIEWER_PORT` | `8760` | The port of the app's page, 1024 to 65535. |
 
 Example (single quotes, so the backslashes in Windows paths are kept):
 
@@ -281,3 +285,15 @@ scripts\check.bat
 ```
 
 It ends with `CHECK PASSED` or `CHECK FAILED`. Tests marked `manual` (they need Claude or a microphone) are left out; they are run by hand.
+
+## Changing the page
+
+The page's source is TypeScript in `web`. The app serves the bundle made from it, `src\interviewer\static\app.js`, which is in the repository, so running the app and its checks needs no Node.js. Only after a change in `web` do you need [Node.js](https://nodejs.org/) 22 or later, to make the bundle again:
+
+```
+cd web
+npm ci
+npm run build
+```
+
+The check fails when the bundle does not belong to the sources.

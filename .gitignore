@@ -8,6 +8,7 @@ dist/
 .ruff_cache/
 .coverage
 htmlcov/
+node_modules/
 # Personal settings
 interviewer.toml
 models.toml
