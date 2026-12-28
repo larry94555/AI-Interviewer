@@ -50,7 +50,8 @@ from interviewer.score import (
 from interviewer.simulate import PROFILES, simulate
 from interviewer.spike import session_spike
 from interviewer.summaries import summarize
-from interviewer.topic_plan import plan_topics
+from interviewer.topic_build import build_topics
+from interviewer.topic_plan import Plan, plan_topics
 from interviewer.tree import (
     TopicTree,
     TreeError,
@@ -109,7 +110,12 @@ def build_parser() -> argparse.ArgumentParser:
     plan = topics_commands.add_parser(
         "plan", help="have Claude plan the tree of topics (also sums up parts that are new)"
     )
-    for command in (summaries, plan):
+    build = topics_commands.add_parser(
+        "build",
+        help="have Claude write the topic tree with its claims, topics.json (also makes the "
+        "summaries and the plan that are missing)",
+    )
+    for command in (summaries, plan, build):
         command.add_argument(
             "workspace", type=Path, help="the workspace folder that ingest printed"
         )
@@ -228,6 +234,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif args.command == "topics":
                 if args.topics_command == "summarize":
                     _summarize(client, models, args.workspace)
+                elif args.topics_command == "build":
+                    _build_topics(client, models, config.settings, args.workspace)
                 else:
                     _plan_topics(client, models, config.settings, args.workspace)
             elif args.spike_command == "session":
@@ -333,14 +341,34 @@ def _plan_topics(
     plan = asyncio.run(plan_topics(client, models, settings, workspace))
     for id_, topic in plan.topics.items():
         print(f"{'  ' * (topic.level - 1)}{id_} {topic.title}: {topic.about}")
-    for chunk, reason in plan.left_out:
-        print(f"In no topic: {reason}")
-        for span in chunk.spans:
-            print(f"  {span.file} lines {span.first_line} to {span.last_line}")
+    _show_left_out(plan)
     mains = sum(topic.level == 1 for topic in plan.topics.values())
     print(f"Topics: {len(plan.topics)}, main topics: {mains}")
     print(f"Parts of the content in no topic: {len(plan.left_out)}")
     print(f"Saved in: {workspace / 'topic_answers'}")
+
+
+def _show_left_out(plan: Plan) -> None:
+    for chunk, reason in plan.left_out:
+        print(f"In no topic: {reason}")
+        for span in chunk.spans:
+            print(f"  {span.file} lines {span.first_line} to {span.last_line}")
+
+
+def _build_topics(
+    client: ModelClient, models: ModelConfig, settings: Settings, workspace: Path
+) -> None:
+    result = asyncio.run(build_topics(client, models, settings, workspace))
+    if result.plan:
+        _show_left_out(result.plan)
+        print(f"Parts of the content in no topic: {len(result.plan.left_out)}")
+    else:
+        print("There is a topic tree of this content already, and it is not replaced.")
+        print("To build another, such as after a change of the limits, move the file away.")
+    topics = [topic for _, topic in result.tree.walk()]
+    claims = sum(len(topic.claims) for topic in topics)
+    print(f"Topics: {len(topics)}, levels: {result.tree.depth()}, claims: {claims}")
+    print(f"Topic tree: {result.file}")
 
 
 def _check_tree(file: Path) -> None:

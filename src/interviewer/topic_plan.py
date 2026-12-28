@@ -5,9 +5,11 @@ import json
 import logging
 import tempfile
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from string import ascii_uppercase
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -29,6 +31,7 @@ from interviewer.tree import (
     CLAIMS,
     MAIN_TOPICS,
     SUBTOPICS,
+    Claim,
     MainTopic,
     Topic,
     TopicTree,
@@ -39,7 +42,7 @@ from interviewer.tree import (
 ROLE = "topic_modeler"
 ATTEMPTS = 3  # the first one included
 
-_DATA_NOTE = """\
+DATA_NOTE = """\
 The material stands between two tags with a code in their name: for each part of the content a \
 summary, and points with the file and the lines they come from. If you need more, look it up with \
 your tools, sparingly: the folder "files" has the whole content, and code_map.md, if it exists, \
@@ -77,7 +80,7 @@ List the topics in the order of the tree, each one directly before its subtopics
 In left_out, name each part that no topic draws on, with the reason in one sentence. Leave a part \
 out only if it holds nothing worth asking about, such as generated text or a license.
 
-{_DATA_NOTE}"""
+{DATA_NOTE}"""
 
 
 class _Model(BaseModel):
@@ -109,8 +112,128 @@ class Plan:
     left_out: list[tuple[Chunk, str]]  # the parts of the content in no topic, and the reason
 
 
-class _Unusable(Exception):
+class Unusable(Exception):
     """An answer breaks the rules. The message tells Claude which."""
+
+
+@dataclass(frozen=True)
+class Question[Answer: BaseModel, Result]:
+    """What the topic modeler is asked to do with some material."""
+
+    what: str  # it gives, for the messages
+    event: str  # the start of the names in the log
+    form: type[Answer]
+    system_prompt: str
+    material: str
+    task: str
+    read: Callable[[Answer], Result]  # raises Unusable
+
+
+class Modeler:
+    """Asks Claude about one version of the content, and saves each answer that can be used."""
+
+    def __init__(
+        self,
+        client: ModelClient,
+        models: ModelConfig,
+        settings: Settings,
+        workspace: Path,
+        copy: Path,
+        content: list[tuple[str, str]],
+    ) -> None:
+        self.settings = settings
+        self.model = models.model_for(ROLE)
+        self.chunks = split(content)
+        self.retries = 0
+        self._client = client
+        self._models = models
+        self._workspace = workspace
+        self._copy = copy  # of the workspace's files, where Claude looks things up
+        self._copy_hash = hash_files(copy)
+        self._summaries: list[ChunkSummary] = []
+
+    async def summarize(self) -> None:
+        self._summaries = await summarize_chunks(
+            self._client, self._models, self._workspace, self._copy, self.chunks
+        )
+
+    def material(self, parts: Iterable[int]) -> str:
+        """What Claude gets about these parts. The points are left out if it is too much."""
+        texts, points = [], []
+        for number in parts:
+            summary = self._summaries[number - 1]
+            texts.append(f"=== Part {number}: {self.chunks[number - 1]} ===\n{summary.summary}\n")
+            points.append(
+                "".join(
+                    f"- {point.text} ({json.dumps(point.file, ensure_ascii=False)}, "
+                    f"lines {point.first_line} to {point.last_line})\n"
+                    for point in summary.points
+                )
+            )
+        most_chars = self.settings.max_summary_chars
+        full = "\n".join(f"{text}\n{of_it}" for text, of_it in zip(texts, points, strict=True))
+        for material in (full, "\n".join(texts)):
+            if len(material) <= most_chars:
+                return material
+        raise ContentError(
+            f"the content is too large for one topic tree ({len(self.chunks)} parts). Run "
+            "`interviewer ingest` on a part of it, such as one folder, or raise max_summary_chars, "
+            f"now {most_chars}, in interviewer.toml"
+        )
+
+    def saved[Answer: BaseModel, Result](self, question: Question[Answer, Result]) -> Result | None:
+        try:
+            answer = question.form.model_validate_json(self._file(question).read_bytes())
+            return question.read(answer)
+        except (OSError, ValidationError, Unusable):
+            return None  # not asked yet, or the file is damaged
+
+    async def ask[Answer: BaseModel, Result](self, question: Question[Answer, Result]) -> Result:
+        """When an answer is unusable, Claude is told why, and asked again in the same session."""
+        file = self._file(question)
+        schema = question.form.model_json_schema()
+        prompt = marked(question.material) + question.task
+        try:
+            file.parent.mkdir(exist_ok=True)  # before the call, so that no answer is lost
+            async with self._client.open_session(
+                ROLE, question.system_prompt, schema, self._copy
+            ) as session:
+                for attempt in range(1, ATTEMPTS + 1):
+                    data: Any = None
+                    async for item in session.send(prompt):
+                        if isinstance(item, Reply):
+                            data = item.data
+                    try:
+                        answer = question.form.model_validate(data)
+                        result = question.read(answer)
+                    except ValidationError as error:
+                        problem = explain(error)
+                    except Unusable as error:
+                        problem = str(error)
+                    else:
+                        save(answer.model_dump_json(indent=2), file)
+                        return result
+                    if attempt < ATTEMPTS:
+                        self.retries += 1
+                        log_event(logging.WARNING, f"{question.event}.retry", attempt=attempt)
+                        prompt = (
+                            f"That answer cannot be used:{problem}\n"
+                            "Give all of it again, corrected."
+                        )
+        except OSError as error:
+            raise ContentError(f"cannot write in {file.parent}: {error.strerror}") from error
+        raise ModelError(
+            f"Claude gave no usable {question.what} in {ATTEMPTS} attempts. The last one:{problem}"
+        )
+
+    def _file[Answer: BaseModel, Result](self, question: Question[Answer, Result]) -> Path:
+        """Another one whenever Claude would be asked something else, or could look up other
+        things."""
+        schema = json.dumps(question.form.model_json_schema())
+        given = question.material + question.task
+        asked = (self.model, question.system_prompt, schema, self._copy_hash, given)
+        key = hashlib.sha256("\0".join(asked).encode()).hexdigest()[:32]
+        return self._workspace / "topic_answers" / f"{key}.json"
 
 
 async def plan_topics(
@@ -120,94 +243,39 @@ async def plan_topics(
     # One copy for everything, so that all of it is of the same version (see ``summarize``).
     with tempfile.TemporaryDirectory(prefix="interviewer-", ignore_cleanup_errors=True) as folder:
         copy = Path(folder)
-        chunks = split(copy_content(workspace, copy))
-        summaries = await summarize_chunks(client, models, workspace, copy, chunks)
-        material = _material(chunks, summaries, settings.max_summary_chars)
-        model = models.model_for(ROLE)
-        prompt = _system_prompt(settings)
-        # Another file whenever Claude would be asked something else, or could look up other things.
-        schema = json.dumps(Outline.model_json_schema())
-        asked = (model, prompt, schema, hash_files(copy), material)
-        key = hashlib.sha256("\0".join(asked).encode()).hexdigest()[:32]
-        file = workspace / "topic_answers" / f"{key}.json"
-        try:
-            outline = Outline.model_validate_json(file.read_bytes())
-            return _read_outline(outline, chunks, settings)
-        except (OSError, ValidationError, _Unusable):
-            pass  # not asked yet, or the file is damaged
-        try:
-            file.parent.mkdir(exist_ok=True)  # before the call, so that no answer is lost
-            print(f"Asking {model} for the topics", flush=True)
-            outline, plan = await _ask(client, settings, material, copy, chunks)
-            save(outline.model_dump_json(indent=2), file)
-        except OSError as error:
-            raise ContentError(f"cannot write in {file.parent}: {error.strerror}") from error
-        return plan
+        content = copy_content(workspace, copy)
+        return await make_plan(Modeler(client, models, settings, workspace, copy, content))
 
 
-def _material(chunks: list[Chunk], summaries: list[ChunkSummary], most_chars: int) -> str:
-    """What Claude gets about the content. The points are left out if it is too much."""
-    texts = [
-        f"=== Part {number}: {chunk} ===\n{summary.summary}\n"
-        for number, (chunk, summary) in enumerate(zip(chunks, summaries, strict=True), start=1)
-    ]
-    points = [
-        "".join(
-            f"- {point.text} ({json.dumps(point.file, ensure_ascii=False)}, "
-            f"lines {point.first_line} to {point.last_line})\n"
-            for point in summary.points
-        )
-        for summary in summaries
-    ]
-    full = "\n".join(f"{text}\n{of_it}" for text, of_it in zip(texts, points, strict=True))
-    for material in (full, "\n".join(texts)):
-        if len(material) <= most_chars:
-            return material
-    raise ContentError(
-        f"the content is too large for one topic tree ({len(chunks)} parts). Run "
-        "`interviewer ingest` on a part of it, such as one folder, or raise max_summary_chars, now "
-        f"{most_chars}, in interviewer.toml"
+async def make_plan(modeler: Modeler) -> Plan:
+    """The plan, from the summaries, which are made first where they are missing."""
+    await modeler.summarize()
+    chunks, settings = modeler.chunks, modeler.settings
+    question = Question(
+        what="topics",
+        event="topic.plan",
+        form=Outline,
+        system_prompt=_system_prompt(settings),
+        material=modeler.material(range(1, len(chunks) + 1)),
+        task="",
+        read=lambda outline: _read_outline(outline, chunks, settings),
     )
-
-
-async def _ask(
-    client: ModelClient, settings: Settings, material: str, copy: Path, chunks: list[Chunk]
-) -> tuple[Outline, Plan]:
-    """When an answer is unusable, Claude is told why, and asked again in the same session."""
+    plan = modeler.saved(question)
+    if plan:
+        return plan
+    print(f"Asking {modeler.model} for the topics", flush=True)
     start = time.perf_counter()
-    log_event(logging.INFO, "topic.plan.start", parts=len(chunks), chars=len(material))
-    plan = None
-    attempt = 0
+    log_event(logging.INFO, "topic.plan.start", parts=len(chunks), chars=len(question.material))
     try:
-        prompt = marked(material)
-        schema = Outline.model_json_schema()
-        async with client.open_session(ROLE, _system_prompt(settings), schema, copy) as session:
-            while True:
-                attempt += 1
-                data = None
-                async for item in session.send(prompt):
-                    if isinstance(item, Reply):
-                        data = item.data
-                try:
-                    outline = Outline.model_validate(data)
-                    plan = _read_outline(outline, chunks, settings)
-                    return outline, plan
-                except (ValidationError, _Unusable) as error:
-                    problem = explain(error) if isinstance(error, ValidationError) else str(error)
-                if attempt == ATTEMPTS:
-                    raise ModelError(
-                        f"Claude gave no usable topics in {ATTEMPTS} attempts. The last one:"
-                        f"{problem}"
-                    )
-                log_event(logging.WARNING, "topic.plan.retry", attempt=attempt)
-                prompt = f"That answer cannot be used:{problem}\nGive all of it again, corrected."
+        plan = await modeler.ask(question)
+        return plan
     finally:
         log_event(
             logging.INFO if plan else logging.ERROR,
             "topic.plan.end",
             topics=len(plan.topics) if plan else 0,
             left_out=len(plan.left_out) if plan else 0,
-            retries=max(attempt - 1, 0),
+            retries=modeler.retries,
             seconds=round(time.perf_counter() - start, 3),
             finished=plan is not None,
         )
@@ -217,7 +285,7 @@ def _read_outline(answer: Outline, chunks: list[Chunk], settings: Settings) -> P
     """The plan, if it keeps the rules. Each problem is named, so that Claude can correct it."""
     mains = sum(topic.level == 1 for topic in answer.topics)
     if mains > MAIN_TOPICS[1]:  # so that the letters are enough for the ids
-        raise _Unusable(f"\n  {mains} topics at level 1, must be at most {MAIN_TOPICS[1]}")
+        raise Unusable(f"\n  {mains} topics at level 1, must be at most {MAIN_TOPICS[1]}")
     numbers = range(1, len(chunks) + 1)
     topics: dict[str, OutlineTopic] = {}
     problems = []
@@ -225,7 +293,7 @@ def _read_outline(answer: Outline, chunks: list[Chunk], settings: Settings) -> P
     at: list[int] = []  # the number of the current topic on each level
     for topic in answer.topics:
         if not 1 <= topic.level <= min(len(at) + 1, settings.max_levels):
-            raise _Unusable(
+            raise Unusable(
                 f"\n  {topic.title!r}: level {topic.level} cannot follow level {len(at)}, and "
                 f"levels go from 1 to {settings.max_levels}"
             )
@@ -251,20 +319,20 @@ def _read_outline(answer: Outline, chunks: list[Chunk], settings: Settings) -> P
     if len(topics) > settings.max_topics:
         problems.append(f"{len(topics)} topics, must be at most {settings.max_topics}")
     if not problems:
-        shape = shape_problems(_tree(topics), claims=False)
+        shape = shape_problems(make_tree(topics, {}), claims=False)
         problems = [f"{node}: {what}" for node, what in shape]
     if problems:
-        raise _Unusable("".join(f"\n  {problem}" for problem in problems))
+        raise Unusable("".join(f"\n  {problem}" for problem in problems))
     left_out = [(chunks[part - 1], reasons[part]) for part in numbers if part not in used]
     return Plan(topics, left_out)
 
 
-def _tree(topics: dict[str, OutlineTopic]) -> TopicTree:
+def make_tree(topics: dict[str, OutlineTopic], claims: dict[str, tuple[Claim, ...]]) -> TopicTree:
     def topic(id_: str) -> Topic:
         return Topic(
             id=id_,
             title=topics[id_].title,
-            claims=(),
+            claims=claims.get(id_, ()),
             subtopics=tuple(topic(other) for other in topics if other.rpartition(".")[0] == id_),
         )
 
