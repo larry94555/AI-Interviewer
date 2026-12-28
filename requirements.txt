@@ -2,9 +2,6 @@
 # Install with: python -m pip install -r requirements.txt -e .
 claude-agent-sdk==0.2.205
 pydantic==2.14.4
-tree-sitter==0.27.0
-tree-sitter-python==0.25.0
-tree-sitter-typescript==0.23.2
 pytest==9.2.0
 pytest-cov==7.1.0
 ruff==0.17.7

@@ -296,9 +296,6 @@ def _ingest(source: Path, content_dir: Path) -> None:
         print(f"Skipped {path}: {reason}")
     if result.other_files:
         print(f"Skipped files of other types: {result.other_files}")
-    if result.modules:
-        code_map = result.workspace / "source" / "code_map.md"
-        print(f"Code map: {code_map} (files: {len(result.modules)}, symbols: {result.symbols:,})")
     print(f"{'Refreshed' if result.refreshed else 'Created'} workspace: {result.workspace}")
 
 
