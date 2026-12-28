@@ -47,6 +47,7 @@ interviewer spike session
 interviewer spike capacity C:\path\to\a\repository
 interviewer ingest C:\path\to\a\repository
 interviewer topics summarize C:\path\to\the\workspace
+interviewer topics plan C:\path\to\the\workspace
 interviewer tree check topics.json
 interviewer tree weights topics.json
 interviewer score topics.json grades.json
@@ -88,6 +89,10 @@ To understand a part, Claude may look things up in the other files, with tools t
 Each time Claude goes on after looking something up is another call for the usage caps. After 10 calls for a part it is told to answer, and at 15 it is stopped. A part that is stopped at a cap starts over in the next run, so **set a cap that applies here to at least 15**: then a run finishes at least one part, as long as 15 calls are left when it starts (other runs share a cap per day) and Claude's answer can be used. With 45 or more, three parts are summed up at the same time, else fewer. If Claude asks for a tool that does not exist, one more call can start before the app can stop it, at most one for each part that is running. It is counted, so one run can end up to 3 above the cap. Several runs at the same time that share a cap per day can each do so.
 
 An `ingest` while it runs does not change what it sums up: run `topics summarize` again after it. It refuses a workspace in which a file was changed by anything but `ingest`.
+
+`topics plan` has Claude plan the topics of an interview about the content, from the core ideas down to details: 3 to 8 main topics with their subtopics, on at most 4 levels and at most 60 in all. It first sums up the parts that have no summary yet, as `topics summarize` does, so this one command is enough. Then the `topic_modeler` role's model gets all summaries and points, and may look things up in the same way. It prints each topic with what belongs to it. The topics have no claims yet, so this is not the `topics.json` that the commands below read.
+
+The app checks the plan. If it breaks a rule, Claude is told which one and asked again, at most twice. That makes one call, or up to three, and more for lookups: at most 15 for each time it is asked. The plan is saved in `topic_answers` in the workspace, and a second run prints it without a call to Claude. A new one is made after any change to the content, the summaries or the model; to have one made without a change, delete that folder. Very large content, of more than roughly 50 parts, goes to this step without the points, and if the summaries alone are still too long, the command says so and stops: then `ingest` a part of it.
 
 `tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no topic id or claim id used twice. It also reports level shares that do not fit the tree (see below). A topic id looks like `A` or `A.1.2`, and a claim id like `A.1.2-c3`. It does not call Claude. The app cannot build a tree from content yet.
 
@@ -254,7 +259,7 @@ all = 500
 claude-opus-5-6 = 50
 ```
 
-When a cap is reached, the app stops before the next call and says which cap it was and how to go on. (`topics summarize` can go over it by up to 3 calls for each run in a rare case, described there.) Every call is counted, with or without caps, in `model_calls.db` in the data folder. A call that fails or is interrupted counts too. `interviewer config models` prints the caps and today's calls.
+When a cap is reached, the app stops before the next call and says which cap it was and how to go on. (`topics summarize` and `topics plan` can go over it by up to 3 calls for each run in a rare case, described there.) Every call is counted, with or without caps, in `model_calls.db` in the data folder. A call that fails or is interrupted counts too. `interviewer config models` prints the caps and today's calls.
 
 ## Checks
 

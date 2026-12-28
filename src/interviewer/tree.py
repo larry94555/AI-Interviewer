@@ -177,8 +177,11 @@ def explain(error: ValidationError) -> str:
     return "".join(lines)
 
 
-def shape_problems(tree: TopicTree) -> list[tuple[str, str]]:
-    """Every broken shape rule, as the node that breaks it and what is wrong."""
+def shape_problems(tree: TopicTree, claims: bool = True) -> list[tuple[str, str]]:
+    """Every broken shape rule, as the node that breaks it and what is wrong.
+
+    With ``claims`` False the number of claims is not checked: they are still to be written.
+    """
     problems = []
 
     def check_count(node: str, count: int, what: str, limits: tuple[int, int]) -> None:
@@ -199,7 +202,8 @@ def shape_problems(tree: TopicTree) -> list[tuple[str, str]]:
         check_id(node, topic.id, topic_ids)
         if topic.subtopics:
             check_count(node, len(topic.subtopics), "subtopics", SUBTOPICS)
-        check_count(node, len(topic.claims), "claims", CLAIMS)
+        if claims:
+            check_count(node, len(topic.claims), "claims", CLAIMS)
         for claim in topic.claims:
             check_id(node, claim.id, claim_ids)
     if tree.topics:  # an empty tree is reported above
