@@ -25,6 +25,7 @@ class FakeModelClient:
         self.lookups = lookups  # of each answer in a session with a folder, one after the other
         self._answers = {role: iter(answers) for role, answers in script.items()}
         self.read_folders: list[Path | None] = []  # one for each session
+        self.system_prompts: list[str] = []  # one for each session
         self.prompts: list[tuple[str, str]] = []  # (role, prompt), in the order they were sent
 
     @asynccontextmanager
@@ -37,6 +38,7 @@ class FakeModelClient:
         before_call: Callable[[bool], Awaitable[object]] | None = None,
     ) -> AsyncIterator["FakeModelSession"]:
         self.read_folders.append(read_folder)
+        self.system_prompts.append(system_prompt)
         session = FakeModelSession(self, role, structured=schema is not None)
         session.lookups = self.lookups if read_folder else 0
         session.before_call = before_call

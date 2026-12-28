@@ -27,7 +27,7 @@ from interviewer.agent_sdk import AgentSdkClient
 from interviewer.calibration import NOT_CALIBRATED
 from interviewer.calibration_fit import fit_calibration
 from interviewer.capacity import capacity_spike
-from interviewer.config import ConfigError, LoadedConfig, load_config
+from interviewer.config import ConfigError, LoadedConfig, Settings, load_config
 from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
 from interviewer.harness_report import write_report
 from interviewer.harness_results import FitError, Source, save_fit
@@ -50,6 +50,7 @@ from interviewer.score import (
 from interviewer.simulate import PROFILES, simulate
 from interviewer.spike import session_spike
 from interviewer.summaries import summarize
+from interviewer.topic_plan import plan_topics
 from interviewer.tree import (
     TopicTree,
     TreeError,
@@ -105,7 +106,13 @@ def build_parser() -> argparse.ArgumentParser:
     summaries = topics_commands.add_parser(
         "summarize", help="have Claude sum up each part (1 Claude call for each new part)"
     )
-    summaries.add_argument("workspace", type=Path, help="the workspace folder that ingest printed")
+    plan = topics_commands.add_parser(
+        "plan", help="have Claude plan the tree of topics (also sums up parts that are new)"
+    )
+    for command in (summaries, plan):
+        command.add_argument(
+            "workspace", type=Path, help="the workspace folder that ingest printed"
+        )
     tree = commands.add_parser("tree", help="look at a topic tree")
     tree_commands = tree.add_subparsers(dest="tree_command", required=True)
     check = tree_commands.add_parser("check", help="report what is wrong with the tree's shape")
@@ -219,7 +226,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.command == "ask":
                 asyncio.run(_ask(client, args.prompt))
             elif args.command == "topics":
-                _summarize(client, models, args.workspace)
+                if args.topics_command == "summarize":
+                    _summarize(client, models, args.workspace)
+                else:
+                    _plan_topics(client, models, config.settings, args.workspace)
             elif args.spike_command == "session":
                 asyncio.run(session_spike(client))
             else:
@@ -315,6 +325,22 @@ def _summarize(client: ModelClient, models: ModelConfig, workspace: Path) -> Non
     summaries = asyncio.run(summarize(client, models, workspace))
     print(f"Summaries: {len(summaries)}, points: {sum(len(part.points) for part in summaries)}")
     print(f"Saved in: {workspace / 'summaries'}")
+
+
+def _plan_topics(
+    client: ModelClient, models: ModelConfig, settings: Settings, workspace: Path
+) -> None:
+    plan = asyncio.run(plan_topics(client, models, settings, workspace))
+    for id_, topic in plan.topics.items():
+        print(f"{'  ' * (topic.level - 1)}{id_} {topic.title}: {topic.about}")
+    for chunk, reason in plan.left_out:
+        print(f"In no topic: {reason}")
+        for span in chunk.spans:
+            print(f"  {span.file} lines {span.first_line} to {span.last_line}")
+    mains = sum(topic.level == 1 for topic in plan.topics.values())
+    print(f"Topics: {len(plan.topics)}, main topics: {mains}")
+    print(f"Parts of the content in no topic: {len(plan.left_out)}")
+    print(f"Saved in: {workspace / 'topic_answers'}")
 
 
 def _check_tree(file: Path) -> None:

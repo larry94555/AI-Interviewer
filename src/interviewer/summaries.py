@@ -185,14 +185,15 @@ async def summarize(
     # Claude looks things up in a copy, so that all of it is of the version that is summed up.
     # Errors are ignored: a copy that Windows cannot delete yet must not fail a run that is done.
     with tempfile.TemporaryDirectory(prefix="interviewer-", ignore_cleanup_errors=True) as copy:
-        return await _summarize(client, models, workspace, Path(copy))
+        chunks = split(copy_content(workspace, Path(copy)))
+        return await summarize_chunks(client, models, workspace, Path(copy), chunks)
 
 
-async def _summarize(
-    client: ModelClient, models: ModelConfig, workspace: Path, copy: Path
+async def summarize_chunks(
+    client: ModelClient, models: ModelConfig, workspace: Path, copy: Path, chunks: list[Chunk]
 ) -> list[ChunkSummary]:
-    chunks = split(copy_content(workspace, copy))
-    content_hash = _hash(copy)
+    """``summarize`` for content that is already copied and split."""
+    content_hash = hash_files(copy)
     folder = workspace / "summaries"
     model = models.model_for(ROLE)
     files = [folder / f"{_key(chunk, model)}.json" for chunk in chunks]
@@ -212,7 +213,7 @@ async def _summarize(
             except (CapReached, ModelError) as error:
                 failed.append(error)
                 return
-            _save(summary, files[number])
+            save(summary.model_dump_json(indent=2), files[number])
             done[number] = summary
             print(
                 f"Part {number + 1} of {len(chunks)}: {chunk}, points: {len(summary.points)}",
@@ -253,7 +254,7 @@ async def _ask(
     try:
         schema = Summary.model_json_schema()
         async with client.open_session(ROLE, SYSTEM_PROMPT, schema, copy) as session:
-            async for item in session.send(_marked(chunk.text)):
+            async for item in session.send(marked(chunk.text)):
                 if isinstance(item, Reply):
                     data, lookups = item.data, item.lookups
         try:
@@ -293,7 +294,7 @@ def _side_by_side(models: ModelConfig, model: str) -> int:
     return max(1, min([SIDE_BY_SIDE, *(limit // MAX_CALLS for limit in limits)]))
 
 
-def _hash(folder: Path) -> str:
+def hash_files(folder: Path) -> str:
     """Of every file in it, with its path."""
     files = sorted(path for path in folder.rglob("*") if path.is_file())
     parts = [
@@ -303,7 +304,7 @@ def _hash(folder: Path) -> str:
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
-def _marked(content: str) -> str:
+def marked(content: str) -> str:
     """Content in a block that it cannot end itself, because it cannot know the code."""
     tag = f"content-{secrets.token_hex(8)}"
     return f"<{tag}>\n{content}</{tag}>"
@@ -327,10 +328,11 @@ def _load(file: Path, chunk: Chunk, content_hash: str) -> ChunkSummary | None:
     return saved if right and saved.summary.strip() else None
 
 
-def _save(summary: ChunkSummary, file: Path) -> None:
+def save(text: str, file: Path) -> None:
+    """Replace the file as a whole, so that a run that stops never leaves half of one."""
     unfinished = file.with_name(f"{file.stem}-{secrets.token_hex(4)}.tmp")
     try:
-        unfinished.write_text(summary.model_dump_json(indent=2) + "\n", "utf-8")
+        unfinished.write_text(text + "\n", "utf-8")
         unfinished.replace(file)
     finally:
         unfinished.unlink(missing_ok=True)

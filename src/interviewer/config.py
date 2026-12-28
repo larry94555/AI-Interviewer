@@ -22,6 +22,10 @@ class Settings:
     data_dir: Path
     console_log_level: str
     file_log_level: str
+    # What `topics plan` may make, and how much it may give to Claude at once.
+    max_topics: int = 60
+    max_levels: int = 4
+    max_summary_chars: int = 400_000
 
     @property
     def log_file(self) -> Path:
@@ -74,11 +78,25 @@ def _log_level(value: object) -> str:
     raise ValueError(f"must be one of {', '.join(LOG_LEVELS)}")
 
 
+def _whole_number(fewest: int, most: int) -> Callable[[object], int]:
+    def check(value: object) -> int:
+        if isinstance(value, str) and value.isdecimal():  # from the environment
+            value = int(value)
+        if type(value) is int and fewest <= value <= most:  # not a bool, which is an int too
+            return value
+        raise ValueError(f"must be a whole number from {fewest} to {most}")
+
+    return check
+
+
 # Every setting: its default and the function that validates it.
-_SETTINGS: dict[str, tuple[str, Callable[[object], Any]]] = {
+_SETTINGS: dict[str, tuple[object, Callable[[object], Any]]] = {
     "data_dir": ("~/ai-interviewer-data", _folder),
     "console_log_level": ("WARNING", _log_level),
     "file_log_level": ("INFO", _log_level),
+    "max_topics": (Settings.max_topics, _whole_number(3, 500)),
+    "max_levels": (Settings.max_levels, _whole_number(1, 4)),  # more have no default shares
+    "max_summary_chars": (Settings.max_summary_chars, _whole_number(10_000, 10_000_000)),
 }
 
 

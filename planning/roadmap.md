@@ -10,24 +10,24 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 
 | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
 |---|---|---|---|---|---|---|
-| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 100% | 9 of 9 | 9.7% |
+| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 100% | 9 of 9 | 9.5% |
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 100% | 3 of 3 | 3.2% |
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 100% | 3 of 3 | 3.2% |
-| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.7% |
-| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.4% |
-| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 7 | 71.4% | 5 of 7 | 7.5% |
-| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, and chat with Claude by typing. | R33 to R36 | 4 | 0% | 0 of 4 | 4.3% |
-| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.4% |
-| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.5% |
-| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.5% |
-| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 0% | 0 of 5 | 5.4% |
-| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65a | 10 | 0% | 0 of 10 | 10.8% |
-| 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.4% |
-| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.5% |
-| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.6% |
-| | **Total** | | **93** | **36.6%** | **34 of 93** | **100%** |
+| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.5% |
+| 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.3% |
+| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 8 | 75% | 6 of 8 | 8.4% |
+| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 5 | 0% | 0 of 5 | 5.3% |
+| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.3% |
+| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.4% |
+| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.3% |
+| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 0% | 0 of 5 | 5.3% |
+| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65a | 10 | 0% | 0 of 10 | 10.5% |
+| 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.3% |
+| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.4% |
+| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.4% |
+| | **Total** | | **95** | **36.8%** | **35 of 95** | **100%** |
 
-Sizes: 27 Simple, 66 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
+Sizes: 27 Simple, 68 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
 ## How sizes were judged
 
@@ -79,6 +79,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R28 | **Decided** 2026-12-28 (Larry): Milestone 6 starts although the voice prototype misses T-11 and T-12. The targets stay, and the speed is worked on in Milestone 12 (R63) and measured again in R65. Rejected: fixing the speed first, because Milestones 6 to 11 are typed and do not depend on it, and relaxing the targets. |
 | R29 | **Decided** 2026-12-28 (Larry): `ingest` leaves out what git ignores, but reads a file or folder that git ignores when Larry names it himself (INGEST-2). Rejected: refusing it, because naming it is a deliberate choice. |
 | R30a | **Decided** 2026-12-28 (Larry): in the rare case that Claude asks for a tool that does not exist, one `topics summarize` run may start up to 3 calls past a usage cap (MODEL-12). They are counted. Rejected: no exception at all, which could cost speed or the lookups. |
+| R31 | **Decided** 2026-12-28 (Larry): the limits on a topic tree (topics, levels, amount of content) are the user's choice, because the app is meant for users who prepare for AI interviews. They are in `interviewer.toml` (R31), and a settings page in the app changes them (R36a). Rejected: limits fixed in the code. |
 | R40 | **Decided** 2026-12-14 (Larry): target Accuracy 90 by default, set in `interviewer.toml`, to be lowered if interviews run too long. |
 | R40 | **Decided** 2026-12-14 (Larry): an interview stops at the time budget, or earlier only when every topic it can still reach is covered to the target Accuracy. Accuracy alone never stops it. Rejected: stopping as soon as Accuracy reaches the target, which would leave unreached topics at 0. |
 
@@ -359,9 +360,16 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 - **Can show:** a test with the fake model checks that no tool outside the workspace is allowed; `interviewer topics summarize <workspace>` can look up another file while it summarizes a part.
 - **Built:** `src/interviewer/read_guard.py`, and a `read_folder` that `open_session` takes. A session with one can use Read, Grep and Glob, and Claude Code asks the guard before each use: a path is made a full one and must be inside the folder, also after following links, and everything else is refused, also when the guard itself fails. `topics summarize` gives its sessions a temporary copy of the workspace's files, so an `ingest` during the run, or a link, cannot change what they read (Codex's review). A summary that used lookups holds the hash of all the files it could read, the code map too, and is made again when that changes. The usage caps count every call to the model that follows a lookup, at most 15 for one answer, and a small cap lets fewer parts run side by side, so that a run with 15 calls left finishes some. As planned, except that with these it is about 650 added lines, half of them tests. For R31: open the topic modeler's session with a `read_folder` in the same way.
 
-### R31. Topic tree build with claims (Medium) · items TOPIC-1, TOPIC-2, TOPIC-4, TOPIC-5 (part 2), MODEL-4 (part 1), MODEL-6
-- Reduce step: merge chunk summaries upward into the hierarchy with the configured topic modeler model, using the per kind topic definitions (code, documents and talks).
-- Structured output for the tree; every node gets a pool of 5 to 15 claims with a source pointer and a difficulty guess; the shape checks from R8 run on the result, with a retry on failure.
+### R31. Topic plan from the summaries (Medium) · items TOPIC-1 (part 1), TOPIC-3 (part 2), TOPIC-4, TOPIC-5 (part 2), MODEL-4 (part 1), MODEL-6 (part 1) · Done in [PR #42](https://github.com/larry94555/ai-interviewer/pull/42)
+- Reduce step: merge the chunk summaries into one hierarchy of topics with the configured topic modeler model, using the per kind topic definitions (code, documents and talks).
+- Structured output for the topics; the shape checks from R8 run on them, with a retry on failure.
+- Log lines: `topic.plan.start`, `topic.plan.end`, `topic.plan.retry`.
+- **Can show:** `interviewer topics plan <workspace>` prints the main topics and their subtopics, within the shape rules, and a second run makes no Claude calls.
+- **Built:** `src/interviewer/topic_plan.py` and `interviewer topics plan <workspace>`. It sums up the parts that are new, then the topic modeler gets all summaries and points in one call, with the read tools, and lists the topics with their levels; the app makes the ids. The plan is checked (3 to 8 main topics, 2 to 8 subtopics, a description for each and no two alike side by side), and Claude is asked again with the reason, at most twice. It is saved in `topic_answers` in the workspace under a hash of all that Claude was given. Every part of the content must be in a topic or be left out with a reason, and what is left out is printed with its files and lines (Codex's review). The limits are settings in `interviewer.toml` (decision row R31), with these defaults *(default)*: `max_topics` 60, the size the harness tested; `max_levels` 4, which is also the highest value, because more levels have no default shares; `max_summary_chars` 400,000. Content of more than roughly 50 parts goes without the points, and is refused if the summaries alone are above that setting, by default at roughly 150 parts or 80,000 lines. As planned, except that the claims and `topics.json` are split off as R31a, because the two together were about 880 lines. For R31a: each topic names the parts it draws on, so a call for the claims of one main topic needs only those.
+
+### R31a. Topic tree build with claims (Medium) · items TOPIC-1 (part 2), TOPIC-2, TOPIC-3 (part 3), MODEL-6 (part 2)
+- Split from R31 before it was opened, 2026-12-28.
+- Every planned topic gets a pool of 5 to 15 claims with a source pointer and a difficulty guess; the shape checks from R8 run on the result, with a retry on failure.
 - Built once per content and cached as `topics.json`.
 - Log lines: `topic.build.start`, `topic.build.end`, `topic.build.retry`.
 - **Can show:** `interviewer topics build <workspace>` on a 20k line repository writes `topics.json` within 10 minutes (T-16) that passes the R8 shape checks, the share of builds needing a retry is logged, and every claim's pointer opens the right lines.
@@ -374,7 +382,7 @@ M1 starts with content: ingest a repository or Markdown, then build the topic tr
 
 The browser app: a local server, the tree review screen and the chat window. After this milestone everything Larry does happens in one page on `localhost`.
 
-**Milestone test:** `interviewer serve` opens the app; Larry reviews and edits the tree built in Milestone 6, then chats with Claude.
+**Milestone test:** `interviewer serve` opens the app; Larry reviews and edits the tree built in Milestone 6, changes a setting, then chats with Claude.
 
 ### R33. Local server and WebSocket (Medium) · items PLAT-2, PLAT-3
 - FastAPI server bound to `localhost` only, single user, no sign in for anyone else.
@@ -397,6 +405,14 @@ The browser app: a local server, the tree review screen and the chat window. Aft
 - Single chat window: interviewer turns shown as streamed text; a text box for typed answers.
 - Wired to a plain streamed model reply for now (the interview arrives in Milestone 8).
 - **Can show:** Larry types a message and sees Claude's reply stream into the chat.
+
+### R36a. Settings page (Medium) · item UI-4
+- Added by Larry, 2026-12-28.
+- A page in the app that shows every setting of `interviewer.toml` with its meaning, its default and where its value came from, and changes it. Settings that later PRs add, such as the time budget and the target Accuracy (R40), appear there too.
+- Saved to `interviewer.toml`, with the same checks as at start; a wrong value is refused with the reason. The user's own comments in the file are kept. A setting that an environment variable overrides is shown as such.
+- `models.toml` (models and usage caps) stays a file for now *(default)*.
+- Log line: `config.saved`.
+- **Can show:** Larry lowers the number of topics on the page, `interviewer config show` prints the new value, and the next `topics plan` keeps to it.
 
 ## Milestone 8: Typed interview
 
@@ -722,6 +738,7 @@ The M5 validation: Larry reviews interviews and overrides grades when he chooses
 
 These are not in any count.
 
+- **Topic trees for very large content** (TOPIC-5). Content of more than roughly 150 parts, or 80,000 lines, is refused by `topics plan` by default (R31). Merging the summaries in several rounds would lift that. If wanted, it is one Medium PR after R31a.
 - **Background grading during the interview** (ASK-8). Conditional in `features.md`: built only if R74 shows that provisional grades cost material Accuracy. If so, it is one Medium PR after R74.
 
 The items in `features.md` section 16 (not planned for now) are out of scope and are not listed here. Items marked Dropped in `features.md` (SPIKE-3, REVIEW-3, REVIEW-4 and ACC-3, dropped by Larry on 2026-12-14) are not planned either.
