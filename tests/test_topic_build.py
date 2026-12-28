@@ -11,7 +11,7 @@ from interviewer import cli, topic_build
 from interviewer.cli import main
 from interviewer.ingest import ingest
 from interviewer.model_config import ModelConfig
-from interviewer.tree import load_tree, shape_problems
+from interviewer.tree import LineSource, load_tree, shape_problems
 
 OUTLINE = [("Start", 1), ("Saving", 1), ("Files", 2), ("Locks", 2), ("Errors", 1)]
 IDS = ["A", "B", "B.1", "B.2", "C"]
@@ -121,6 +121,7 @@ def test_builds_a_tree_that_keeps_the_rules(
     assert [(topic.id, topic.title, level) for level, topic in tree.walk()] == [
         (id_, title, level) for id_, (title, level) in zip(IDS, OUTLINE, strict=True)
     ]
+    assert tree.left_out == (LineSource(file="b/two.md", first_line=1, last_line=2506),)
     first = json.loads(file.read_text("utf-8"))["topics"][0]["claims"][0]
     assert first == {
         "id": "A-c1",

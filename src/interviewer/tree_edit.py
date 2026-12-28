@@ -103,13 +103,22 @@ def save_edit(content_dir: Path, name: str, edit: TreeEdit) -> TreeView:
     return view
 
 
-def save_topic(content_dir: Path, name: str, before: tuple[int, Topic], new: Topic) -> TreeView:
+def save_topic(
+    content_dir: Path, name: str, made_from: str | None, before: tuple[int, Topic], new: Topic
+) -> TreeView:
     """Put a topic that was written again in its place, in the tree as it is now.
 
-    ``before``: its level and what it was when that began. Changes to other topics since are kept.
+    ``made_from``: the hash of the content that Claude read. ``before``: the level of the topic and
+    what it was when that began. Changes to other topics since are kept.
     """
 
     def change(now: TreeView) -> TopicTree:
+        if now.tree.content_hash != made_from:  # also if the topic itself is the same in both
+            log_event(logging.WARNING, "tree.regenerate.conflict", name=name)
+            raise TreeError(
+                f"The content and its topic tree were replaced while Claude wrote topic {new.id} "
+                "again, so the new one is not saved"
+            )
         found = find_topic(now.tree, new.id)
         if found is None or _what_claude_saw(*found) != _what_claude_saw(*before):
             log_event(logging.WARNING, "tree.regenerate.conflict", name=name)
@@ -169,7 +178,9 @@ def _change(
     with locked_files(workspace) as files:
         now = _read(file, files)
         # What it was made from is not the page's to say.
-        tree = change(now).model_copy(update={"content_hash": now.tree.content_hash})
+        tree = change(now).model_copy(
+            update={"content_hash": now.tree.content_hash, "left_out": now.tree.left_out}
+        )
         tree = _with_fitting_shares(tree, now.tree)
         problems = _problems(tree, files)
         if problems:

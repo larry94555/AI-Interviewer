@@ -4,10 +4,11 @@ It takes minutes, so it runs in the background, and the page asks how far it is.
 """
 
 import asyncio
+import json
 import logging
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from functools import partial
 from itertools import count
 from pathlib import Path
@@ -77,6 +78,7 @@ subtopics, and so on; title is a few words.
 with subtopics gets claims about its own core idea; what belongs to a subtopic goes there.
 {TEXT_RULE}
 - No claim says the same as another one, also not of the rest of the tree, which stays as it is. \
+None is about lines that are left out of the interview. \
 No topic covers what one in the rest of the tree covers.
 {SOURCE_RULES}
 
@@ -154,7 +156,10 @@ class Regenerator:
         return state
 
     async def stop(self) -> None:
-        """For the end of the app: nothing is saved, and the sessions with Claude are closed."""
+        """For the end of the app: the sessions with Claude are closed, and nothing is saved.
+
+        Only a tree that is being saved at that moment is saved to the end.
+        """
         tasks = list(self._running.values())
         for task in tasks:
             task.cancel()
@@ -180,9 +185,11 @@ class Regenerator:
             with tempfile.TemporaryDirectory(
                 prefix="interviewer-", ignore_cleanup_errors=True
             ) as copy:
-                modeler, question = await asyncio.to_thread(
-                    self._prepare, name, tree, place, Path(copy)
+                modeler, question = await _to_its_end(
+                    partial(self._prepare, name, tree, place, Path(copy))
                 )
+                if (task := asyncio.current_task()) and task.cancelling():
+                    raise asyncio.CancelledError
                 try:
                     at("summarizing")  # what has no summary yet, such as after a change of model
                     await modeler.summarize()
@@ -192,7 +199,8 @@ class Regenerator:
                 finally:
                     retries = modeler.retries
             at("saving")
-            await asyncio.to_thread(save_topic, self._settings.content_dir, name, place, new)
+            folder = self._settings.content_dir
+            await _to_its_end(partial(save_topic, folder, name, tree.content_hash, place, new))
             error_kind = ""
             self._latest[name] = Regeneration(topic=id_, step="done")
         except (CapReached, ConfigError, ContentError, ModelError, TreeError) as error:
@@ -223,13 +231,36 @@ class Regenerator:
         modeler = Modeler(
             self._new_client(), self._models, self._settings, workspace, copy, content
         )
-        # Only the parts that the topic is about. Claude can look the others up.
-        modeler.chunks = [chunk for chunk in modeler.chunks if _is_about(place[1], chunk)]
+        left_out = _left_out(tree, modeler.chunks)
         lines: Lines = {
             file: dict(enumerate(text.removesuffix("\n").split("\n"), start=1))
             for file, text in content
         }
-        return modeler, partial(_question, modeler, tree, place, lines)
+        for source in left_out:
+            for number in range(source.first_line, source.last_line + 1):
+                lines[source.file].pop(number, None)
+        # Only the parts that the topic is about. Claude can look the others up.
+        modeler.chunks = [
+            chunk
+            for chunk in modeler.chunks
+            if _is_about([place[1]], chunk)
+            and any(span.first_line in lines[span.file] for span in chunk.spans)
+        ]
+        return modeler, partial(_question, modeler, tree, place, lines, left_out)
+
+
+async def _to_its_end[Result](work: Callable[[], Result]) -> Result:
+    """Do this in a thread, so that the server goes on.
+
+    A thread cannot be stopped. So when the app ends meanwhile, this waits for it all the same:
+    what it does is then either done or not begun.
+    """
+    thread = asyncio.create_task(asyncio.to_thread(work))
+    try:
+        return await asyncio.shield(thread)
+    except asyncio.CancelledError:
+        await asyncio.wait([thread])
+        return thread.result()
 
 
 def _branch(topic: Topic) -> list[Topic]:
@@ -237,8 +268,26 @@ def _branch(topic: Topic) -> list[Topic]:
     return [topic, *(other for subtopic in topic.subtopics for other in _branch(subtopic))]
 
 
-def _is_about(topic: Topic, chunk: Chunk) -> bool:
-    sources = [claim.source for other in _branch(topic) for claim in other.claims]
+def _left_out(tree: TopicTree, chunks: list[Chunk]) -> tuple[LineSource, ...]:
+    """The lines that no new claim can be about.
+
+    A tree built before R34a does not name them. Then they are those of all parts that no topic has
+    a claim about: more than the plan left out, but none that it left out gets in.
+    """
+    if tree.left_out is not None:
+        return tree.left_out
+    return tuple(
+        LineSource(**dict(span))
+        for chunk in chunks
+        if not _is_about(tree.topics, chunk)
+        for span in chunk.spans
+    )
+
+
+def _is_about(topics: Iterable[Topic], chunk: Chunk) -> bool:
+    sources = [
+        claim.source for topic in topics for other in _branch(topic) for claim in other.claims
+    ]
     return any(
         source.file == span.file
         and source.first_line <= span.last_line
@@ -250,7 +299,11 @@ def _is_about(topic: Topic, chunk: Chunk) -> bool:
 
 
 def _question(
-    modeler: Modeler, tree: TopicTree, place: tuple[int, Topic], lines: Lines
+    modeler: Modeler,
+    tree: TopicTree,
+    place: tuple[int, Topic],
+    lines: Lines,
+    left_out: tuple[LineSource, ...],
 ) -> Question[NewTopic, Topic]:
     level, topic = place
     settings = modeler.settings
@@ -259,6 +312,13 @@ def _question(
         + "".join(f"  - {claim.text}\n" for claim in other.claims)
         for at, other in tree.walk()
     )
+    if left_out:
+        listed += "\nLeft out of the interview, so no claim is about these lines:\n"
+        listed += "".join(
+            f"- {json.dumps(source.file, ensure_ascii=False)}, lines {source.first_line} to "
+            f"{source.last_line}\n"
+            for source in left_out
+        )
     parts = modeler.material(range(1, len(modeler.chunks) + 1))
     others = sum(1 for _ in tree.walk()) - len(_branch(topic))
     most_below = max(0, settings.max_topics - others - 1)

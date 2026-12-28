@@ -138,7 +138,8 @@ async def _build(
     finished = False
     try:
         plan = await make_plan(modeler)
-        pools, unusable = await _write_claims(modeler, plan, content, sessions)
+        lines = _included_lines(modeler.chunks, plan, content)
+        pools, unusable = await _write_claims(modeler, plan, lines, sessions)
         tree = make_tree(plan.topics, pools)
         problems = shape_problems(tree)
         if problems:  # every answer was checked, so this is a mistake in the app
@@ -146,7 +147,11 @@ async def _build(
         made_from = content_hash((name, text.encode()) for name, text in content)
         # The proposed shares (TOPIC-7): the default ones, written out so that they can be changed.
         tree = tree.model_copy(
-            update={"level_shares": level_shares(tree), "content_hash": made_from}
+            update={
+                "level_shares": level_shares(tree),
+                "content_hash": made_from,
+                "left_out": _left_out(plan, lines),
+            }
         )
         _publish(tree, workspace, file)
         finished = True
@@ -186,11 +191,8 @@ Pools = tuple[dict[str, tuple[Claim, ...]], int]
 Lines = dict[str, dict[int, str]]
 
 
-async def _write_claims(
-    modeler: Modeler, plan: Plan, content: list[tuple[str, str]], sessions: int
-) -> Pools:
+async def _write_claims(modeler: Modeler, plan: Plan, lines: Lines, sessions: int) -> Pools:
     topics = plan.topics
-    lines = _included_lines(modeler.chunks, plan, content)
     listed = "".join(f"{id_} {topic.title}: {topic.about}\n" for id_, topic in topics.items())
     left_out = "".join(
         f"- {json.dumps(span.file, ensure_ascii=False)}, lines {span.first_line} to "
@@ -276,6 +278,21 @@ def _included_lines(chunks: list[Chunk], plan: Plan, content: list[tuple[str, st
                 for number in range(span.first_line, span.last_line + 1):
                     lines[span.file][number] = texts[span.file][number - 1]
     return lines
+
+
+def _left_out(plan: Plan, lines: Lines) -> tuple[LineSource, ...]:
+    """The lines that no claim can be about. A long line can be in two parts, one of them used."""
+    spans = []
+    for chunk, _ in plan.left_out:
+        for span in chunk.spans:
+            unused = [
+                number
+                for number in range(span.first_line, span.last_line + 1)
+                if number not in lines[span.file]
+            ]
+            if unused:
+                spans.append(LineSource(file=span.file, first_line=unused[0], last_line=unused[-1]))
+    return tuple(spans)
 
 
 def read_claims(

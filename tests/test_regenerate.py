@@ -1,6 +1,8 @@
 """Having Claude write a topic again the way the app's page does it, over HTTP."""
 
 import json
+import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -361,6 +363,62 @@ def test_other_content_meanwhile_is_noticed(
     assert (workspace / "topics.json").read_bytes() == before
 
 
+def test_a_new_tree_of_other_content_meanwhile_is_noticed(
+    tmp_path: Path, open_page: Open, workspace: Path, content_dir: Path
+) -> None:
+    """The topic itself is the same in both trees, and its lines exist in both."""
+    file = workspace / "topics.json"
+
+    def replace(_: Json) -> None:
+        with (tmp_path / "docs" / "a" / "one.md").open("a", encoding="utf-8") as source:
+            source.write("more\n")
+        ingest(tmp_path / "docs", content_dir)
+        with locked_files(workspace) as files:
+            tree = {**json.loads(file.read_text("utf-8")), "content_hash": content_hash(files)}
+        file.write_text(json.dumps(tree), "utf-8")
+
+    page = open_page(Writer(replace))
+    assert "were replaced while Claude wrote topic A" in write_again(page, workspace, "A")["error"]
+    assert "New 1" not in file.read_text("utf-8")
+
+
+def about_two(answer: Json) -> None:
+    answer["claims"][0].update(file="b/two.md")
+
+
+def test_no_claim_is_about_lines_that_were_left_out(open_page: Open, workspace: Path) -> None:
+    file = workspace / "topics.json"
+    left_out = [{"file": "b/two.md", "first_line": 1, "last_line": 2506}]
+    file.write_text(
+        json.dumps({**json.loads(file.read_text("utf-8")), "left_out": left_out}), "utf-8"
+    )
+    client = Writer(about_two)
+    page = open_page(client)
+    assert write_again(page, workspace, "A")["step"] == "done"
+    first, again = client.asked
+    assert 'no claim is about these lines:\n- "b/two.md", lines 1 to 2506\n' in first
+    assert "4 usable claims" in again
+    # The page cannot change it.
+    view = read(page, workspace)
+    view["tree"]["left_out"] = []
+    assert put(page, workspace, view)["tree"]["left_out"] == left_out
+
+
+@pytest.mark.parametrize("used", [True, False])
+def test_an_older_tree_only_gets_claims_about_parts_that_it_uses(
+    open_page: Open, workspace: Path, used: bool
+) -> None:
+    client = Writer(about_two)
+    page = open_page(client)
+    if not used:
+        view = read(page, workspace)
+        for claim in view["tree"]["topics"][1]["claims"]:
+            claim["source"]["file"] = "a/one.md"
+        put(page, workspace, view)
+    assert write_again(page, workspace, "A")["step"] == "done"
+    assert len(client.asked) == (1 if used else 2)
+
+
 def test_a_failure_leaves_the_tree_as_it_was_and_can_be_tried_again(
     open_page: Open, workspace: Path, content_dir: Path
 ) -> None:
@@ -410,6 +468,45 @@ def test_one_at_a_time_and_none_after_the_end_of_the_app(workspace: Path) -> Non
     (folder,) = client.read_folders
     assert folder and not folder.exists()
     assert (workspace / "topics.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("step", ["copy_content", "save_topic"])
+def test_the_end_of_the_app_waits_for_what_cannot_be_stopped(
+    workspace: Path, content_dir: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """While it copies, nothing is saved and no copy stays. While it saves, that is finished."""
+    begun, ended = threading.Event(), threading.Event()
+    real = getattr(regenerate, step)
+
+    def slow(*args: Any) -> Any:
+        begun.set()
+        time.sleep(0.5)  # the app ends in here
+        result = real(*args)
+        ended.set()
+        return result
+
+    monkeypatch.setattr(regenerate, step, slow)
+    folders = []
+    make = tempfile.TemporaryDirectory
+
+    def temporary(**options: Any) -> Any:
+        folders.append(make(**options))
+        return folders[-1]
+
+    monkeypatch.setattr(tempfile, "TemporaryDirectory", temporary)
+    client = Writer()
+    with TestClient(fake_app(client), base_url=URL, headers={"origin": URL}) as page:
+        start(page, workspace, "A")
+        assert begun.wait(20)
+        assert not ended.is_set()
+    assert ended.is_set()
+    saved = step == "save_topic"
+    assert ("New 1" in (workspace / "topics.json").read_text("utf-8")) is saved
+    assert bool(client.prompts) is saved
+    (folder,) = folders
+    assert not Path(folder.name).exists()
+    end = events(content_dir)[-1]
+    assert (end["event"], end["error"]) == ("tree.regenerate", None if saved else "stopped")
 
 
 def test_what_cannot_be_done_is_refused_at_once(open_page: Open, workspace: Path) -> None:
