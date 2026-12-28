@@ -294,12 +294,12 @@ The other M0 risk: whether a CPU only voice loop can be quick and easy to interr
 - **Can show:** the table in `planning/m0-results.md`, with the cause of the slowdown and the voice setting for R25.
 - **Built:** `spikes/voice/slowdown.py` in PR #31; its fixes after the first laptop run, and the results, in PR #32. On Larry's laptop **switching off Windows' power saving for the program** made the difference: with that, Whisper takes 0.58 s for a passage and Kokoro 0.36 s for each second of speech with the browser busy, against 1.53 s and 1.45 s. Kokoro keeps its default threads. That it is the only cause is not shown: Claude at full speed was not measured, Claude and the browser together could not be counted, and the rows were not repeated.
 
-### R25. Voice loop prototype (Medium) · item SPIKE-2 (part 2) · Done in [PR #32](https://github.com/larry94555/ai-interviewer/pull/32) and [PR #NN](https://github.com/larry94555/ai-interviewer/pull/NN)
+### R25. Voice loop prototype (Medium) · item SPIKE-2 (part 2) · Done in [PR #32](https://github.com/larry94555/ai-interviewer/pull/32) and [PR #33](https://github.com/larry94555/ai-interviewer/pull/33)
 - A throwaway browser page and local script: always on microphone with echo cancellation, Silero VAD, streaming STT and Kokoro speech, in a simple speak and answer loop.
 - Measures end of speech to first audio.
 - Uses the voice setting that R24a finds. If Kokoro still cannot keep up with speech in the loop, tries Piper (VOICE-4).
 - **Can show:** Larry talks to the prototype and hears it answer; the measured end of speech times go in `planning/m0-results.md` (early read on T-11, T-12).
-- **Built:** `spikes/voice/loop.py` and `loop.html`: the page keeps the microphone open, Whisper transcribes each stretch of speech at the pause after it, Claude streams its answer and Kokoro speaks it sentence by sentence. Larry held two conversations with it on his laptop. At full speed the first sound came after 2.56 s and the question after 4.87 s (medians), so **T-11 and T-12 are missed**: the silence that ends a turn and Claude alone take 1.85 s. Kokoro keeps up, so Piper was not tried. The results are in `planning/m0-results.md`, recorded in PR #NN.
+- **Built:** `spikes/voice/loop.py` and `loop.html`: the page keeps the microphone open, Whisper transcribes each stretch of speech at the pause after it, Claude streams its answer and Kokoro speaks it sentence by sentence. Larry held two conversations with it on his laptop. At full speed the first sound came after 2.56 s and the question after 4.87 s (medians), so **T-11 and T-12 are missed**: the silence that ends a turn and Claude alone take 1.85 s. Kokoro keeps up, so Piper was not tried. The results are in `planning/m0-results.md`, recorded in PR #33.
 
 ### R25a. Barge in prototype and rating (Medium) · item SPIKE-2 (part 3)
 - Added from Codex's review, 2026-12-14.
