@@ -1,9 +1,10 @@
 """The one way the app talks to Claude. Tests use ``FakeModelClient`` (tests/fake_model.py)."""
 
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
 
@@ -18,6 +19,7 @@ class Reply:
     text: str = ""  # everything that was streamed
     data: dict[str, Any] | None = None  # the structured output, when the session has a schema
     interrupted: bool = False  # stopped by ``interrupt``: text may be partial, data is None
+    lookups: int = 0  # how often a tool was used to read in the folder of the session
     usage: Counter[str] = field(default_factory=Counter, compare=False)  # kind of token -> tokens
 
 
@@ -45,11 +47,24 @@ class ModelSession(Protocol):
 
 class ModelClient(Protocol):
     def open_session(
-        self, role: str, system_prompt: str, schema: dict[str, Any] | None = None
+        self,
+        role: str,
+        system_prompt: str,
+        schema: dict[str, Any] | None = None,
+        read_folder: Path | None = None,
+        before_call: Callable[[bool], Awaitable[object]] | None = None,
     ) -> AbstractAsyncContextManager[ModelSession]:
         """Start a conversation for a role such as ``interviewer``; leaving the block closes it.
 
         With a JSON schema, every answer in the session is structured output. The schema is set
         here and not per prompt because the Agent SDK fixes it when a session starts.
+
+        With a folder, Claude may look things up in the files inside it while it answers, and
+        nowhere else. Without one it has no tools at all. It can never write or run anything.
+
+        After a lookup the model is called again, so one answer can take several calls.
+        ``before_call`` is awaited for each one after the first, before it starts, with False. If
+        that was not possible, it is awaited with True as soon as the call has started. An error it
+        raises ends the answer, and ``send`` raises it.
         """
         ...

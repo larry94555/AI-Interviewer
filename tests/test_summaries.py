@@ -1,16 +1,19 @@
+import asyncio
 import json
 import re
 from pathlib import Path
 from typing import Any
 
 import pytest
-from fake_model import FakeModelClient
+from fake_model import FakeModelClient, ScriptedAnswer
 
-from interviewer import cli, locks
+from interviewer import cli, locks, summaries
 from interviewer.cli import main
+from interviewer.config import load_config
 from interviewer.ingest import ingest
-from interviewer.model_config import ModelConfig
-from interviewer.summaries import CHUNK_CHARS, Chunk, split
+from interviewer.model_config import ModelConfig, load_model_config
+from interviewer.summaries import CHUNK_CHARS, Chunk, split, summarize
+from interviewer.usage import calls_today
 
 
 def spans(chunk: Chunk) -> list[tuple[str, int, int]]:
@@ -85,9 +88,13 @@ def workspace(tmp_path: Path) -> Path:
 
 
 def run(
-    monkeypatch: pytest.MonkeyPatch, workspace: Path, *answers: dict[str, Any], delay: float = 0
+    monkeypatch: pytest.MonkeyPatch,
+    workspace: Path,
+    *answers: dict[str, Any],
+    delay: float = 0,
+    lookups: int = 0,
 ) -> tuple[int, FakeModelClient]:
-    client = FakeModelClient({"chunk_summarizer": answers}, delay)
+    client = FakeModelClient({"chunk_summarizer": answers}, delay, lookups)
 
     def fake(models: ModelConfig) -> FakeModelClient:
         return client
@@ -98,8 +105,8 @@ def run(
 
 def saved(workspace: Path) -> list[dict[str, Any]]:
     files = (workspace / "summaries").iterdir()
-    summaries = [json.loads(file.read_text("utf-8")) for file in files]
-    return sorted(summaries, key=lambda summary: str(summary["spans"]))
+    found = [json.loads(file.read_text("utf-8")) for file in files]
+    return sorted(found, key=lambda summary: str(summary["spans"]))
 
 
 def test_saves_a_summary_of_each_part(
@@ -113,6 +120,7 @@ def test_saves_a_summary_of_each_part(
         "summary": "About a/one.md.",
         "points": one["points"][:2],
         "spans": [{"file": "a/one.md", "first_line": 1, "last_line": 2501}],
+        "content": None,
     }
     assert second["points"][0]["file"] == "b/two.md"
     output = capsys.readouterr().out
@@ -120,6 +128,8 @@ def test_saves_a_summary_of_each_part(
     assert "Part 1 of 2: a/one.md lines 1 to 2501, points: 2\n" in output
     assert "Summaries: 2, points: 3\n" in output
 
+    copies = client.read_folders
+    assert copies[0] and copies == [copies[0]] * 2 and not copies[0].exists()
     # The content stands in a block that it cannot end itself.
     blocks = [
         re.fullmatch(r"<(content-\w{16})>\n(.*)</\1>", prompt, re.S) for _, prompt in client.prompts
@@ -179,11 +189,88 @@ def test_a_run_that_stops_keeps_what_is_done(
     assert (code, len(client.prompts), len(saved(workspace))) == (0, 1, 2)
 
 
+def test_a_summary_that_used_other_files_is_made_again_when_any_changes(
+    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both = (answer("a/one.md", (1, 1)), answer("b/two.md", (1, 1)))
+    run(monkeypatch, workspace, *both, lookups=1)
+    assert run(monkeypatch, workspace)[1].prompts == []
+    (tmp_path / "docs" / "b" / "two.md").write_text("# New\n" + "word\n" * 2500, "utf-8")
+    ingest(tmp_path / "docs", workspace.parent)
+    assert len(run(monkeypatch, workspace, *both)[1].prompts) == 2
+
+
+def test_a_new_code_map_counts_as_a_change(
+    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both = (answer("a/one.md", (1, 1)), answer("b/two.md", (1, 1)))
+    run(monkeypatch, workspace, *both, lookups=1)
+    code_map = workspace / "source" / "code_map.md"
+    for text in ("# Made by one version", "# Made by another"):
+        code_map.write_text(text, "utf-8")
+        assert len(run(monkeypatch, workspace, *both, lookups=1)[1].prompts) == 2
+        assert run(monkeypatch, workspace)[1].prompts == []
+
+
+@pytest.mark.parametrize(
+    ("caps", "expected"),
+    [
+        ("", 3),
+        ("[caps.run]\nall = 100", 3),
+        ("[caps.run]\nall = 44", 2),
+        ("[caps.day]\nclaude-haiku-5-5 = 29", 1),
+        ("[caps.run]\nall = 2", 1),
+        ("[caps.run]\nclaude-opus-5-6 = 0", 3),  # another model
+    ],
+)
+def test_a_small_cap_lets_fewer_parts_run_side_by_side(
+    tmp_path: Path, caps: str, expected: int
+) -> None:
+    (tmp_path / "models.toml").write_text(caps, "utf-8")
+    models = load_model_config(tmp_path)
+    assert summaries._side_by_side(models, "claude-haiku-5-5") == expected
+
+
+def test_an_ingest_during_the_run_does_not_reach_the_lookups(
+    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = []
+
+    class Client(FakeModelClient):
+        def next_answer(self, role: str, prompt: str) -> ScriptedAnswer:
+            (tmp_path / "docs" / "a" / "one.md").write_text("Other version", "utf-8")
+            (tmp_path / "docs" / "main.py").write_text("def new(): ...", "utf-8")
+            ingest(tmp_path / "docs", workspace.parent)
+            folder = self.read_folders[-1]
+            assert folder
+            seen.append(sorted(path.name for path in folder.rglob("*") if path.is_file()))
+            assert (folder / "files" / "a" / "one.md").read_text("utf-8").startswith("# a/one.md")
+            return super().next_answer(role, prompt)
+
+    (tmp_path / "docs" / "main.py").write_text("def old(): ...", "utf-8")
+    ingest(tmp_path / "docs", workspace.parent)
+    answers = [answer("a/one.md", (1, 1)), answer("b/two.md", (1, 1))]
+    client = Client({"chunk_summarizer": answers})
+    asyncio.run(summarize(client, load_model_config(tmp_path), workspace))
+    assert seen == [["code_map.md", "main.py", "one.md", "two.md"]] * 2
+
+
+def test_lookups_count_for_the_caps(
+    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both = (answer("a/one.md", (1, 1)), answer("b/two.md", (1, 1)))
+    (tmp_path / "models.toml").write_text("[caps.run]\nall = 7\n", "utf-8")
+    assert run(monkeypatch, workspace, *both, lookups=3)[0] == 1  # needs 2 times 4
+    assert calls_today(load_config().settings.calls_file).total() == 7
+    assert len(saved(workspace)) == 1  # the other one had all its calls
+
+
 @pytest.mark.parametrize("cap", [1, 2])
 def test_at_a_cap_the_calls_that_were_made_are_saved(
     workspace: Path, monkeypatch: pytest.MonkeyPatch, cap: int
 ) -> None:
     """More workers than calls allowed, and answers that take longer than reaching the cap."""
+    monkeypatch.setattr(summaries, "_side_by_side", lambda *_: 3)  # as when the day is almost used
     docs = Path(json.loads((workspace / "source" / "manifest.json").read_text("utf-8"))["source"])
     (docs / "c").mkdir()
     (docs / "c" / "three.md").write_text("word\n" * 2500, "utf-8")

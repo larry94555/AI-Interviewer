@@ -79,11 +79,15 @@ The workspace is a folder in `content` in the data folder, named after the sourc
 
 If there is code, `source\code_map.md` lists each file of code with its classes, functions and the like, each with its line. Python, TypeScript and JavaScript are read by a parser of the language, so methods are there too. In other languages a line counts when it starts like a definition, such as `func` or `public class`, so methods in Java and functions in C are missing.
 
-`topics summarize` has Claude sum up content that `ingest` has read, as the first step to a topic tree. Give it the workspace folder that `ingest` prints last, in quotes if there is a space in it. **It sends the text of all files in the workspace to Claude**, and makes one call to the `chunk_summarizer` role's model for each part of up to 40,000 characters, line numbers included. It prints the number of calls before it starts: about 30 for 17,000 lines. Small files share a part, and a long file is cut into several.
+`topics summarize` has Claude sum up content that `ingest` has read, as the first step to a topic tree. Give it the workspace folder that `ingest` prints last, in quotes if there is a space in it. **It sends the text of all files in the workspace to Claude**, and makes one call to the `chunk_summarizer` role's model for each part of up to 40,000 characters, line numbers included. It prints the number of parts to sum up before it starts, about 30 for 17,000 lines; looking things up (below) adds calls. Small files share a part, and a long file is cut into several.
 
 Each part gets a summary and a list of points worth asking about, each with its file and lines. They are saved in `summaries` in the workspace, one JSON file for each part. Run it again after a new `ingest`: only parts that changed go to Claude, or all of them after a change of the model. If it stops halfway, such as at a usage cap, run it again for the rest. At a cap, or when an answer cannot be used, it first finishes and saves the calls that are already running. Press Ctrl+C to stop at once.
 
-It reads all files at the start. An `ingest` while it runs does not change what it sums up: run `topics summarize` again after it. It refuses a workspace in which a file was changed by anything but `ingest`.
+To understand a part, Claude may look things up in the other files, with tools that can only read. It gets a copy of the workspace to look in, which is deleted at the end, and the app refuses everything outside it. A summary for which it looked something up is made again when any file changes, because the app cannot tell which change matters.
+
+Each time Claude goes on after looking something up is another call for the usage caps. After 10 calls for a part it is told to answer, and at 15 it is stopped. A part that is stopped at a cap starts over in the next run, so **set a cap that applies here to at least 15**: then a run finishes at least one part, as long as 15 calls are left when it starts (other runs share a cap per day) and Claude's answer can be used. With 45 or more, three parts are summed up at the same time, else fewer. If Claude asks for a tool that does not exist, one more call can start before the app can stop it, at most one for each part that is running. It is counted, so one run can end up to 3 above the cap. Several runs at the same time that share a cap per day can each do so.
+
+An `ingest` while it runs does not change what it sums up: run `topics summarize` again after it. It refuses a workspace in which a file was changed by anything but `ingest`.
 
 `tree check` reads a topic tree and names each topic that breaks a shape rule: 3 to 8 main topics, 2 to 8 subtopics for a topic that has any, 5 to 15 claims for every topic, and no topic id or claim id used twice. It also reports level shares that do not fit the tree (see below). A topic id looks like `A` or `A.1.2`, and a claim id like `A.1.2-c3`. It does not call Claude. The app cannot build a tree from content yet.
 
@@ -239,7 +243,7 @@ If a role's model is not on the list, or the list holds a Fable model, the app r
 
 ### Usage caps
 
-Caps stop a run before it uses up your plan. They are optional, and none are set by default. A cap is a number of Claude calls (prompts sent) per run (one start of the app) or per day (midnight to midnight, all runs together), for one model or for `all` models together. Set any of them in `models.toml`:
+Caps stop a run before it uses up your plan. They are optional, and none are set by default. A cap is a number of Claude calls (prompts sent, and each time Claude goes on after it looked something up) per run (one start of the app) or per day (midnight to midnight, all runs together), for one model or for `all` models together. Set any of them in `models.toml`:
 
 ```toml
 [caps.run]
@@ -250,7 +254,7 @@ all = 500
 claude-opus-5-6 = 50
 ```
 
-When a cap is reached, the app stops before the next call and says which cap it was and how to go on. Every call is counted, with or without caps, in `model_calls.db` in the data folder. A call that fails or is interrupted counts too. `interviewer config models` prints the caps and today's calls.
+When a cap is reached, the app stops before the next call and says which cap it was and how to go on. (`topics summarize` can go over it by up to 3 calls for each run in a rare case, described there.) Every call is counted, with or without caps, in `model_calls.db` in the data folder. A call that fails or is interrupted counts too. `interviewer config models` prints the caps and today's calls.
 
 ## Checks
 

@@ -343,18 +343,21 @@ def _manifest(root: Path, files: list[IngestedFile]) -> str:
     return json.dumps(manifest, indent=2) + "\n"
 
 
-def load_content(workspace: Path) -> list[tuple[str, str]]:
+def copy_content(workspace: Path, folder: Path) -> list[tuple[str, str]]:
     """The path and the text of each file in a workspace, in the order they were read.
 
     All of one version: an ingest cannot replace them meanwhile, and a changed file is refused.
+    The folder gets a copy of them in "files", and of the code map. It holds no links, and stays as
+    it is when an ingest replaces the source later.
     """
     workspace = workspace.resolve()
-    files = workspace / "source" / "files"
+    source = workspace / "source"
+    files = source / "files"
     try:
         if not files.is_dir():  # so that no lock file is made beside just any folder
             raise ValueError("no files")
         with one_at_a_time(workspace.parent / PUBLISHING_LOCK):
-            manifest = json.loads((files.parent / "manifest.json").read_text("utf-8"))
+            manifest = json.loads((source / "manifest.json").read_text("utf-8"))
             if manifest["version"] != MANIFEST_VERSION:
                 raise ValueError("another version")
             content = []
@@ -366,6 +369,12 @@ def load_content(workspace: Path) -> list[tuple[str, str]]:
                 if hashlib.sha256(data).hexdigest() != file["sha256"]:
                     raise ValueError("a file that was changed")
                 content.append((file["path"], data.decode("utf-8")))
+                copy = folder / path.relative_to(source)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                copy.write_bytes(data)
+            symbols = source / "code_map.md"  # there is none without code
+            if symbols.is_file() and symbols.resolve() == symbols:
+                (folder / symbols.name).write_bytes(symbols.read_bytes())
             return content
     except LockError as error:
         raise ContentError(str(error)) from error
