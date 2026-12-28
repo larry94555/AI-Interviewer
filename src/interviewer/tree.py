@@ -228,7 +228,10 @@ def level_shares(tree: TopicTree) -> tuple[float, ...]:
             )
         return DEFAULT_SHARES[depth]
     if len(shares) != depth:
-        raise TreeError(f"level_shares has {len(shares)} shares, but the tree has {depth} levels")
+        hint = "; correct it, or remove it for the default" if depth in DEFAULT_SHARES else ""
+        raise TreeError(
+            f"level_shares has {len(shares)} shares, but the tree has {depth} levels{hint}"
+        )
     total = math.fsum(shares)
     if not math.isclose(total, 100, abs_tol=1e-9):
         raise TreeError(f"level_shares adds to {total:.10g}, must be 100")

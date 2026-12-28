@@ -53,6 +53,7 @@ from interviewer.summaries import summarize
 from interviewer.topic_build import build_topics
 from interviewer.topic_plan import Plan, plan_topics
 from interviewer.tree import (
+    DEFAULT_SHARES,
     TopicTree,
     TreeError,
     level_shares,
@@ -368,6 +369,7 @@ def _build_topics(
     topics = [topic for _, topic in result.tree.walk()]
     claims = sum(len(topic.claims) for topic in topics)
     print(f"Topics: {len(topics)}, levels: {result.tree.depth()}, claims: {claims}")
+    print(f"Level shares: {_shown_shares(level_shares(result.tree))}")
     print(f"Topic tree: {result.file}")
 
 
@@ -395,11 +397,15 @@ def _load_weighted_tree(file: Path) -> tuple[TopicTree, tuple[float, ...]]:
         raise TreeError(f"{file}: level shares: {error}") from error
 
 
+def _shown_shares(shares: tuple[float, ...]) -> str:
+    return " / ".join(f"{share:.10g}" for share in shares)
+
+
 def _show_weights(file: Path) -> None:
     tree, shares = _load_weighted_tree(file)
     weights = topic_weights(tree)
-    points = " / ".join(f"{share:.10g}" for share in shares)
-    print(f"Level shares: {points}  ({'default' if tree.level_shares is None else file})")
+    source = "default" if shares == DEFAULT_SHARES.get(len(shares)) else file
+    print(f"Level shares: {_shown_shares(shares)}  ({source})")
     print("  Points  Topic")
     for weight in weights:
         note = ""
