@@ -15,6 +15,7 @@ def test_defaults_without_a_file(tmp_path: Path) -> None:
     assert config.settings.max_topics == 60
     assert config.settings.max_levels == max(DEFAULT_SHARES) == 4
     assert config.settings.max_summary_chars == 400_000
+    assert config.settings.port == 8760
     assert set(config.sources.values()) == {"default"}
 
 
@@ -37,6 +38,7 @@ def test_environment_overrides_file_overrides_default(
         "max_topics": str(tmp_path / "interviewer.toml"),
         "max_levels": "INTERVIEWER_MAX_LEVELS",
         "max_summary_chars": "default",
+        "port": "default",
     }
 
 

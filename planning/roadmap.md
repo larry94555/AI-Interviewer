@@ -16,7 +16,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.5% |
 | 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.3% |
 | 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 8 | 100% | 8 of 8 | 8.4% |
-| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 5 | 0% | 0 of 5 | 5.3% |
+| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 5 | 20% | 1 of 5 | 5.3% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.3% |
 | 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.4% |
 | 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.3% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.3% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.4% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.4% |
-| | **Total** | | **95** | **38.9%** | **37 of 95** | **100%** |
+| | **Total** | | **95** | **40.0%** | **38 of 95** | **100%** |
 
 Sizes: 27 Simple, 68 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -386,12 +386,13 @@ The browser app: a local server, the tree review screen and the chat window. Aft
 
 **Milestone test:** `interviewer serve` opens the app; Larry reviews and edits the tree built in Milestone 6, changes a setting, then chats with Claude.
 
-### R33. Local server and WebSocket (Medium) · items PLAT-2, PLAT-3
+### R33. Local server and WebSocket (Medium) · items PLAT-2, PLAT-3 · Done in [PR #45](https://github.com/larry94555/ai-interviewer/pull/45)
 - FastAPI server bound to `localhost` only, single user, no sign in for anyone else.
 - WebSocket protocol with typed messages for text, audio and interrupt events (audio and interrupt are defined here and used in Milestone 12).
 - Serves a minimal TypeScript page bundled with `esbuild` *(default)*; `interviewer serve` starts it and opens the browser.
 - Log lines: `server.start`, `ws.connect`, `ws.disconnect`.
 - **Can show:** `interviewer serve` opens a page on `localhost` that shows "connected"; the server refuses connections from other machines.
+- **Built:** `src/interviewer/server.py` and `interviewer serve`, which opens `http://127.0.0.1:8760`; the port is a new setting, `port`. The messages are in `src/interviewer/protocol.py`, all as JSON, sound as base64 *(default)*, and the same types are in `web/protocol.ts`. The page's source is in `web`, and its bundle is in the repository, so only a change to the page needs Node.js *(default)*; a test fails when the bundle is older than the source. As planned, with one addition: other web sites open in the same browser are refused too, because they can reach `127.0.0.1`. For R34 to R36a: that check is on the WebSocket only, so a request over HTTP that changes something must check its `Origin` as well.
 
 ### R34. Tree review and edit on the server (Medium) · item TOPIC-8 (part 1)
 - API to read the tree, edit topics and claims, change level shares, set level 1 importance weights and regenerate a subtree; every edit is validated with the shape and weight checks.

@@ -47,6 +47,7 @@ from interviewer.score import (
     reported_reach,
     topic_scores,
 )
+from interviewer.server import ServerError, serve
 from interviewer.simulate import PROFILES, simulate
 from interviewer.spike import session_spike
 from interviewer.summaries import summarize
@@ -78,6 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     config_commands = config.add_subparsers(dest="config_command", required=True)
     config_commands.add_parser("show", help="print the settings in effect and their sources")
     config_commands.add_parser("models", help="print each role's Claude model and the usage caps")
+    commands.add_parser("serve", help="start the app and open it in the browser")
     ask = commands.add_parser("ask", help="ask Claude one question, to check that it works")
     ask.add_argument("prompt", type=_prompt, help="the question, in quotes")
     spike = commands.add_parser("spike", help="measure how fast Claude works on this computer")
@@ -243,6 +245,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 asyncio.run(session_spike(client))
             else:
                 asyncio.run(capacity_spike(client, models, args.repo))
+        elif args.command == "serve":
+            serve(config.settings.port)
         elif args.command == "ingest":
             _ingest(args.path, config.settings.content_dir)
         elif args.command == "tree":
@@ -285,6 +289,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         GradesError,
         HarnessError,
         ModelError,
+        ServerError,
         TreeError,
     ) as error:
         print(f"interviewer: {error}", file=sys.stderr)

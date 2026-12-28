@@ -26,6 +26,8 @@ class Settings:
     max_topics: int = 60
     max_levels: int = 4
     max_summary_chars: int = 400_000
+    # Where `serve` opens the app: http://127.0.0.1:<port>
+    port: int = 8760
 
     @property
     def log_file(self) -> Path:
@@ -97,6 +99,7 @@ _SETTINGS: dict[str, tuple[object, Callable[[object], Any]]] = {
     "max_topics": (Settings.max_topics, _whole_number(3, 500)),
     "max_levels": (Settings.max_levels, _whole_number(1, 4)),  # more have no default shares
     "max_summary_chars": (Settings.max_summary_chars, _whole_number(10_000, 10_000_000)),
+    "port": (Settings.port, _whole_number(1024, 65535)),  # lower ones belong to the system
 }
 
 
