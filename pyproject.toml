@@ -7,7 +7,13 @@ name = "interviewer"
 version = "0.1.0"
 description = "AI Interviewer: scores how well a person understands a body of content."
 requires-python = ">=3.12,<3.13"
-dependencies = ["claude-agent-sdk>=0.2.205,<0.3", "pydantic>=2.14,<3"]
+dependencies = [
+    "claude-agent-sdk>=0.2.205,<0.3",
+    "pydantic>=2.14,<3",
+    "tree-sitter>=0.27,<0.28",
+    "tree-sitter-python>=0.25,<0.26",
+    "tree-sitter-typescript>=0.23.2,<0.24",
+]
 
 [project.scripts]
 interviewer = "interviewer.cli:main"

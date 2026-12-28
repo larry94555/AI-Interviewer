@@ -2,6 +2,7 @@
 
 The working form of code, Markdown and plain text is the same text as UTF-8, with every line ending
 as a line feed. Paths and line numbers stay those of the source, so that claims can point to them.
+Code also gets a map of its symbols.
 """
 
 import codecs
@@ -23,17 +24,11 @@ from functools import partial
 from pathlib import Path, PureWindowsPath
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
+from interviewer.code_map import LANGUAGES, Module, code_map, read_module
 from interviewer.locks import LockError, one_at_a_time
 from interviewer.logs import log_event
 
 TEXT_SUFFIXES = (".md", ".markdown", ".txt")
-CODE_SUFFIXES = (
-    *(".py", ".pyi", ".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".vue"),
-    *(".svelte", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx", ".cs", ".java"),
-    *(".kt", ".kts", ".scala", ".go", ".rs", ".swift", ".dart", ".rb", ".php", ".lua", ".r"),
-    *(".jl", ".ex", ".exs", ".sql", ".bash", ".sh", ".zsh", ".bat", ".cmd", ".ps1", ".psm1"),
-)
-READ_SUFFIXES = TEXT_SUFFIXES + CODE_SUFFIXES
 MANIFEST_VERSION = 1
 # Folders that tools fill, in lower case. In a repository, git's ignore rules leave out the rest.
 BUILD_FOLDERS = {
@@ -67,6 +62,11 @@ class Ingest:
     files: list[IngestedFile]
     skipped: list[tuple[str, str]]  # path and reason
     other_files: int  # of types that are not read
+    modules: list[Module]  # the files that are code
+
+    @property
+    def symbols(self) -> int:
+        return sum(len(module.symbols) for module in self.modules)
 
 
 def ingest(source: Path, content_dir: Path) -> Ingest:
@@ -90,6 +90,8 @@ def ingest(source: Path, content_dir: Path) -> Ingest:
             workspace=result and result.workspace,
             files=len(result.files) if result else 0,
             skipped=len(result.skipped) if result else 0,
+            modules=len(result.modules) if result else 0,
+            symbols=result.symbols if result else 0,
             seconds=round(time.perf_counter() - start, 3),
             finished=result is not None,
         )
@@ -107,6 +109,7 @@ def _ingest(source: Path, content_dir: Path) -> Ingest:
     content_dir.mkdir(parents=True, exist_ok=True)
     files: list[IngestedFile] = []
     skipped: list[tuple[str, str]] = []
+    modules: list[Module] = []
     other_files = 0
     is_zip = root.is_file() and root.suffix.lower() == ".zip"
     entries = _unzip(root) if is_zip else _walk(root, content_dir)
@@ -136,17 +139,21 @@ def _ingest(source: Path, content_dir: Path) -> Ingest:
             target.write_bytes(text)
             lines = text.count(b"\n") + (not text.endswith(b"\n"))
             files.append(IngestedFile(name, len(text), lines, hashlib.sha256(text).hexdigest()))
+            if Path(name).suffix.lower() in LANGUAGES:
+                modules.append(read_module(name, text, lines))
             log_event(logging.INFO, "ingest.file", path=name, bytes=len(text), lines=lines)
         if not files:
             reasons = "".join(f"\n  {name}: {reason}" for name, reason in skipped)
             raise ContentError(
                 f"no text or code to read in {source} "
-                f"(file types: {', '.join(READ_SUFFIXES)}){reasons}"
+                f"(file types: {', '.join((*TEXT_SUFFIXES, *LANGUAGES))}){reasons}"
             )
         workspace = content_dir / _workspace_name(root)
         (new / "manifest.json").write_text(_manifest(root, files), "utf-8")
+        if modules:
+            (new / "code_map.md").write_text(code_map(modules), "utf-8")
         refreshed = _publish(new, workspace)
-    return Ingest(workspace, refreshed, files, skipped, other_files)
+    return Ingest(workspace, refreshed, files, skipped, other_files, modules)
 
 
 def _workspace_name(root: Path) -> str:
@@ -160,7 +167,8 @@ def _is_link(path: Path) -> bool:
 
 
 def _is_read(name: str) -> bool:
-    return Path(name).suffix.lower() in READ_SUFFIXES
+    suffix = Path(name).suffix.lower()
+    return suffix in TEXT_SUFFIXES or suffix in LANGUAGES
 
 
 def _is_hidden(part: str) -> bool:
