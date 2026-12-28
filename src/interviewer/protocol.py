@@ -3,13 +3,29 @@
 ``web/protocol.ts`` holds the same messages for the page: change both together.
 """
 
+import base64
 from typing import Annotated, Literal
 
-from pydantic import Base64Bytes, BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, EncodedBytes, EncoderProtocol, Field, TypeAdapter
 
 
 class _Message(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
+class _Samples(EncoderProtocol):
+    """16 bit samples as base64. Pydantic's own base64 type skips characters that are not base64."""
+
+    @classmethod
+    def decode(cls, data: bytes) -> bytes:
+        samples = base64.b64decode(data, validate=True)
+        if len(samples) % 2:
+            raise ValueError("half a sample")
+        return samples
+
+    @classmethod
+    def encode(cls, value: bytes) -> bytes:
+        return base64.b64encode(value)
 
 
 class Hello(_Message):
@@ -31,7 +47,8 @@ class Audio(_Message):
 
     type: Literal["audio"] = "audio"
     rate: Annotated[int, Field(gt=0)]  # samples per second
-    pcm: Base64Bytes  # 16 bit samples of one channel, little endian
+    # Of one channel, little endian.
+    pcm: Annotated[bytes, EncodedBytes(encoder=_Samples)]
 
 
 class Interrupt(_Message):

@@ -173,7 +173,7 @@ def test_messages_from_the_page() -> None:
     audio = client_message.validate_json('{"type": "audio", "rate": 16000, "pcm": "AAH/fw=="}')
     assert isinstance(audio, Audio)
     assert audio.pcm == b"\x00\x01\xff\x7f"
-    assert json.loads(audio.model_dump_json())["pcm"].strip() == "AAH/fw=="
+    assert json.loads(audio.model_dump_json())["pcm"] == "AAH/fw=="
     assert client_message.validate_json('{"type": "interrupt"}') == Interrupt()
 
 
@@ -182,7 +182,11 @@ def test_messages_from_the_page() -> None:
     [
         '{"type": "hello", "version": "1"}',  # only the server sends this
         '{"type": "audio", "rate": 0, "pcm": ""}',
-        '{"type": "audio", "rate": 16000, "pcm": "A"}',
+        '{"type": "audio", "rate": true, "pcm": ""}',
+        '{"type": "audio", "rate": "16000", "pcm": ""}',
+        '{"type": "audio", "rate": 16000, "pcm": "A"}',  # not base64: cut off
+        '{"type": "audio", "rate": 16000, "pcm": "!!!!"}',  # not base64: other characters
+        '{"type": "audio", "rate": 16000, "pcm": "AQ=="}',  # one byte, which is half a sample
         '{"type": "interrupt", "now": true}',
     ],
 )
