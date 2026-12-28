@@ -17,7 +17,8 @@ import subprocess
 import tempfile
 import time
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -384,6 +385,30 @@ def copy_content(workspace: Path, folder: Path) -> list[tuple[str, str]]:
             f"{workspace} is not a complete workspace, or a file in it was changed. Run "
             "`interviewer ingest` on the content, and give the folder that it prints last"
         ) from error
+
+
+def content_hash(files: Iterable[tuple[str, str]]) -> str:
+    """Of the path and the SHA-256 of each file: the same for the same content."""
+    return hashlib.sha256(json.dumps(sorted(files)).encode()).hexdigest()
+
+
+@contextmanager
+def locked_content(workspace: Path) -> Iterator[str]:
+    """The hash of the content that a workspace has now. No ingest can replace it in here."""
+    workspace = workspace.resolve()
+    manifest = workspace / "source" / "manifest.json"
+    try:
+        if not manifest.is_file():  # so that no lock file is made beside just any folder
+            raise ContentError(f"{workspace} is not a complete workspace")
+        with one_at_a_time(workspace.parent / PUBLISHING_LOCK):
+            try:
+                files = json.loads(manifest.read_text("utf-8"))["files"]
+                now = content_hash((file["path"], file["sha256"]) for file in files)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                raise ContentError(f"cannot read {manifest}. Run `interviewer ingest`") from error
+            yield now
+    except LockError as error:
+        raise ContentError(str(error)) from error
 
 
 def _publish(new: Path, workspace: Path) -> bool:

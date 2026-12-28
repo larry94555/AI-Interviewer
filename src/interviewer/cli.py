@@ -363,8 +363,8 @@ def _build_topics(
         _show_left_out(result.plan)
         print(f"Parts of the content in no topic: {len(result.plan.left_out)}")
     else:
-        print("There is a topic tree already, and it is not replaced. To build one from the")
-        print("content and settings as they are now, move the file away and run this again.")
+        print("There is a topic tree of this content already, and it is not replaced.")
+        print("To build another, such as after a change of the limits, move the file away.")
     topics = [topic for _, topic in result.tree.walk()]
     claims = sum(len(topic.claims) for topic in topics)
     print(f"Topics: {len(topics)}, levels: {result.tree.depth()}, claims: {claims}")

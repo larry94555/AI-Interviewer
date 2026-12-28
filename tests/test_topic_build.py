@@ -137,6 +137,10 @@ def test_builds_a_tree_that_keeps_the_rules(
         f"Topics: 5, levels: 2, claims: 25\nTopic tree: {file}\n"
     ) in output
 
+    assert all(
+        'no claim is about these lines:\n- "b/two.md", lines 1 to 2506\n' in ask
+        for ask in client.asked[1:]
+    )
     # A main topic sees the whole plan, but only the parts that it draws on.
     _, *branches = client.asked
     assert len(branches) == 3
@@ -152,40 +156,78 @@ def test_builds_a_tree_that_keeps_the_rules(
     assert (end["topics"], end["claims"], end["retries"], end["finished"]) == (5, 25, 0, True)
 
 
+def read_in(workspace: Path, text: str) -> None:
+    """Change b/two.md, and ingest it."""
+    docs = workspace.parents[2] / "docs"
+    (docs / "b" / "two.md").write_text(text, "utf-8")
+    ingest(docs, workspace.parent)
+
+
 def test_a_tree_that_is_there_is_never_replaced(
-    workspace: Path, tmp_path: Path, run: Run, capsys: pytest.CaptureFixture[str]
+    workspace: Path, run: Run, capsys: pytest.CaptureFixture[str]
 ) -> None:
     file = workspace / "topics.json"
+    old = (workspace / "source" / "files" / "b" / "two.md").read_text("utf-8")
     run(Modeler())
     edited = file.read_text("utf-8").replace("Claim 1", "My claim")
     file.write_text(edited, "utf-8")
-    (tmp_path / "docs" / "b" / "two.md").write_text("# New\n" + "word\n" * 2505, "utf-8")
-    ingest(tmp_path / "docs", workspace.parent)
+    read_in(workspace, old)  # unchanged
     client = Modeler()
     assert (run(client), client.prompts) == (0, [])
-    assert "There is a topic tree already, and it is not replaced." in capsys.readouterr().out
+    assert "There is a topic tree of this content already" in capsys.readouterr().out
+
+    read_in(workspace, "# New\n" + "word\n" * 2505)
+    assert (run(client), client.prompts) == (1, [])
+    assert "was not made from the content as it is now" in capsys.readouterr().err
     assert file.read_text("utf-8") == edited
+    assert len(events(workspace, "tree.stale")) == 1
 
     file.unlink()
-    assert (run(client), len(client.asked)) == (0, 4)  # from the new content
+    assert (run(client), len(client.asked)) == (0, 4)
+
+
+def test_a_tree_that_does_not_name_its_content_is_not_trusted(workspace: Path, run: Run) -> None:
+    run(Modeler())
+    file = workspace / "topics.json"
+    tree = json.loads(file.read_text("utf-8"))
+    del tree["content_hash"]
+    file.write_text(json.dumps(tree), "utf-8")
+    assert run(Modeler()) == 1
+
+
+def test_nothing_is_saved_when_the_content_changes_during_the_build(
+    workspace: Path, run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = Modeler(None, lambda _: read_in(workspace, "# New\n" + "word\n" * 2505))
+    assert run(client) == 1
+    assert "replaced the content during the build" in capsys.readouterr().err
+    assert not (workspace / "topics.json").exists()
+    assert events(workspace, "topic.build.end")[0]["finished"] is False
 
 
 def test_a_tree_that_appears_during_the_build_is_not_replaced(
     workspace: Path, run: Run, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    run(Modeler())
     file = workspace / "topics.json"
-    text = file.read_text("utf-8").replace("Claim 1", "My claim")
-    file.unlink()
-    for answer in (workspace / "topic_answers").iterdir():
-        answer.unlink()
-    capsys.readouterr()
-    assert run(Modeler(lambda _: file.write_text(text, "utf-8"))) == 0
-    assert "it is not replaced" in capsys.readouterr().out
-    assert "My claim" in file.read_text("utf-8")
+    assert run(Modeler(lambda _: file.write_text("mine", "utf-8"))) == 1
+    assert "It is kept" in capsys.readouterr().err
+    assert file.read_text("utf-8") == "mine"
     file.unlink()
     client = Modeler()  # what Claude wrote was saved
     assert (run(client), client.prompts) == (0, [])
+
+
+def test_a_damaged_workspace_is_an_error(
+    workspace: Path, run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(Modeler())
+    manifest = workspace / "source" / "manifest.json"
+    manifest.write_text("{", "utf-8")
+    assert run(Modeler()) == 1
+    assert "cannot read" in capsys.readouterr().err
+    manifest.unlink()
+    assert run(Modeler()) == 1
+    assert "is not a complete workspace" in capsys.readouterr().err
 
 
 def first_claim(**fields: Any) -> Change:
@@ -203,6 +245,7 @@ def first_claim(**fields: Any) -> Change:
         (first_claim(text=" "), "do not exist: 1)"),
         (first_claim(text="claim 2  of a"), "4 usable claims"),  # the same as the next one
         (first_claim(file="none.md"), "do not exist: 1)"),
+        (first_claim(file="b/two.md"), "left out of the interview or do not exist: 1)"),
         (first_claim(first_line=0), "do not exist: 1)"),
         (first_claim(first_line=2), "do not exist: 1)"),
         (first_claim(last_line=2507), "do not exist: 1)"),
@@ -236,6 +279,41 @@ def test_unusable_claims_are_left_out_when_enough_remain(workspace: Path, run: R
         (f"A-c{number}", f"Claim {number} of A") for number in range(1, 6)
     ]
     assert events(workspace, "topic.build.end")[0]["unusable_claims"] == 2
+
+
+def repeat_a(*numbers: int) -> Change:
+    """The answer for main topic C also has these claims of A, instead of its own."""
+
+    def change(answer: dict[str, Any]) -> None:
+        for number in numbers:
+            answer["topics"][0]["claims"][number - 1]["text"] = f"claim {number}  of A"
+
+    return change
+
+
+@pytest.mark.usefixtures("in_order")
+def test_main_topics_do_not_have_the_same_claim(workspace: Path, run: Run) -> None:
+    client = Modeler(None, None, None, repeat_a(1), repeat_a(2))
+    assert (run(client), len(client.asked)) == (0, 6)
+    again, corrected = client.asked[4:]
+    assert "so do not write them again:\n- Claim 1 of A\n" in again
+    assert "C 'Errors': 4 usable claims" in corrected
+    file = workspace / "topics.json"
+    texts = [c.text.casefold() for _, topic in load_tree(file).walk() for c in topic.claims]
+    assert len(set(texts)) == len(texts) == 25
+    file.unlink()
+    client = Modeler()  # both answers for C were saved
+    assert (run(client), client.prompts) == (0, [])
+
+
+@pytest.mark.usefixtures("in_order")
+def test_a_repeated_claim_is_left_out_when_enough_remain(workspace: Path, run: Run) -> None:
+    def add(answer: dict[str, Any]) -> None:
+        answer["topics"][0]["claims"].append(claim(1))
+
+    client = Modeler(None, None, None, add)
+    assert (run(client), len(client.asked)) == (0, 4)
+    assert len(load_tree(workspace / "topics.json").topics[2].claims) == 5
 
 
 @pytest.mark.usefixtures("in_order")
@@ -286,3 +364,5 @@ def test_a_tree_that_cannot_be_written_is_an_error(
     monkeypatch.setattr(topic_build, "save", refuse)
     assert run(Modeler()) == 1
     assert "cannot write" in capsys.readouterr().err
+    (end,) = events(workspace, "topic.build.end")
+    assert (end["claims"], end["finished"]) == (25, False)

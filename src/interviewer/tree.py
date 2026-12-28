@@ -124,6 +124,8 @@ class TopicTree(_Model):
     topics: tuple[MainTopic, ...]
     # This content's own points for each level, from level 1 down. None: the default shares.
     level_shares: tuple[Annotated[float, Field(gt=0, le=100)], ...] | None = None
+    # Of the content that the claims' sources are about. None: not known.
+    content_hash: str | None = None
 
     def depth(self) -> int:
         """The number of levels."""
