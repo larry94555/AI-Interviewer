@@ -1,4 +1,4 @@
-"""The chat of the page with Claude. A plain conversation for now: the interview comes with R38."""
+"""The chat of the page with Claude. A plain conversation for now: the interview comes with R40."""
 
 import asyncio
 import logging

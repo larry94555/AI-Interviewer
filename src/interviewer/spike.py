@@ -1,9 +1,17 @@
-"""Measurements made before the interview is built on them (SPIKE-1), run by hand."""
+"""Checks with the real Claude made before the interview is built on them, run by hand."""
 
+import secrets
 import time
+from collections.abc import AsyncIterator
+from pathlib import Path
 from statistics import median
 
+from interviewer.ask import ROLE, Asked, Exchange, Interviewer, claim_sources
+from interviewer.ask import SYSTEM_PROMPT as INTERVIEWER_PROMPT
 from interviewer.model import ModelClient, ModelError, ModelSession, Reply
+from interviewer.policy import INTERVIEW_POLICY, POLICIES, PolicyRun
+from interviewer.tree import TreeError
+from interviewer.tree_edit import read_tree
 
 TURNS = 10
 SYSTEM_PROMPT = (
@@ -11,6 +19,7 @@ SYSTEM_PROMPT = (
     "with that question only: one short sentence, starting with its number (1, 2, 3, ...). When "
     "asked for a long explanation instead, write it in full, without a question."
 )
+STOP = "stop"
 NEXT_QUESTION = "Next question, please."
 LONG_ANSWER = "Now a long explanation: in at least 1000 words, how does a hash map work?"
 
@@ -68,3 +77,54 @@ async def _timed_interrupt(session: ModelSession) -> float:
     if interrupted_at is None or reply is None or not reply.interrupted:
         raise ModelError("the long answer was not interrupted, so the measurement failed")
     return seconds
+
+
+async def questions_spike(client: ModelClient, workspace: Path, questions: int) -> None:
+    """Ask the user some questions about the content in the console. Nothing of it is saved.
+
+    After each answer it prints what the interview keeps to itself: the claim and the grade.
+    """
+    folder = workspace.resolve()
+    view = read_tree(folder.parent, folder.name)
+    if view.problems:
+        listed = "".join(f"\n  {problem}" for problem in view.problems)
+        raise TreeError(f"The topic tree of {folder.name} must be corrected first:{listed}")
+    sources = claim_sources(folder, view.tree)
+    claims = {claim.id: claim.text for _, topic in view.tree.walk() for claim in topic.claims}
+    run = PolicyRun(POLICIES[INTERVIEW_POLICY], view.tree, secrets.randbelow(2**32), questions)
+    print(f"Type each answer on one line and press Enter. To end it, type {STOP}.\n")
+    async with client.open_session(ROLE, INTERVIEWER_PROMPT) as session:
+        interviewer = Interviewer(session, view.tree, sources)
+        assert run.move  # a tree without problems has claims to ask about
+        asked = await _printed(interviewer.first_question(run.move))
+        for number in range(1, questions + 1):
+            move = run.move
+            # It holds up the event loop, but nothing else runs in it now.
+            try:
+                answer = input("> ")
+            except EOFError:  # Ctrl+Z
+                break
+            if answer.strip().casefold() == STOP:
+                break
+            moves = run.next_moves()
+            if number == questions:
+                moves = dict.fromkeys(moves)  # no further question: Claude says goodbye
+            last = Exchange(move.claim_id, asked.text, answer)
+            asked = await _printed(interviewer.next_question(last, moves))
+            assert asked.grade
+            run.answer(asked.grade)
+            print(f"  [{number}. {asked.grade}, for {move.claim_id}: {claims[move.claim_id]}]\n")
+            if run.move is None:
+                break
+
+
+async def _printed(turn: AsyncIterator[str | Asked]) -> Asked:
+    asked = None
+    async for item in turn:
+        if isinstance(item, Asked):
+            asked = item
+        else:
+            print(item, end="", flush=True)
+    print("\n", flush=True)
+    assert asked  # else it raised an error
+    return asked
