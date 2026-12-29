@@ -135,32 +135,40 @@ def claim_sources(workspace: Path, tree: TopicTree) -> dict[str, str]:
     return sources
 
 
-async def wait_for_answer(
-    said: "asyncio.Queue[str | None]",
-    say: Callable[[str], Awaitable[None]],
-    claim_id: str,
-    step: Step | None,
-    silence: float = SILENCE_SECONDS,
-) -> str:
-    """The person's answer to the last question, or an empty one if they stay silent.
+class Listener:
+    """Waits for the person's answers, with one gentle prompt for each claim if they stay silent.
 
     ``said`` gets each answer, and None whenever the person is busy with one, such as typing: the
-    silence then starts again. ``say`` shows the gentle prompt after the first silence. It comes
-    once for a claim: after a question with a step, the first silence is the answer.
+    silence then starts again. ``say`` shows the prompt. ``prompted``: the claim that had its
+    prompt last, to go on with an interview.
     """
-    prompted = step is not None
-    while True:
-        try:
-            answer = await asyncio.wait_for(said.get(), silence)
-        except TimeoutError:
-            if prompted:
-                return ""
-            prompted = True
-            log_event(logging.INFO, "ask.silence_prompt", claim=claim_id, seconds=silence)
-            await say(SILENCE_PROMPT)
-            continue
-        if answer is not None:
-            return answer
+
+    def __init__(
+        self,
+        said: "asyncio.Queue[str | None]",
+        say: Callable[[str], Awaitable[None]],
+        silence: float = SILENCE_SECONDS,
+        prompted: str | None = None,
+    ) -> None:
+        self._said = said
+        self._say = say
+        self._silence = silence
+        self._prompted = prompted  # one is enough: the policy never goes back to a claim
+
+    async def answer(self, claim_id: str) -> str:
+        """The answer to the last question about this claim, or an empty one after a silence."""
+        while True:
+            try:
+                answer = await asyncio.wait_for(self._said.get(), self._silence)
+            except TimeoutError:
+                if self._prompted == claim_id:
+                    return ""
+                self._prompted = claim_id
+                log_event(logging.INFO, "ask.silence_prompt", claim=claim_id, seconds=self._silence)
+                await self._say(SILENCE_PROMPT)
+                continue
+            if answer is not None:
+                return answer
 
 
 class Interviewer:

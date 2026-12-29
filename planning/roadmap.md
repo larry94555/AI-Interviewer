@@ -455,12 +455,14 @@ The interview itself, typed: storage, the one call per turn interviewer, the con
 - Reasonable effort: one rephrase, one clarifying follow up if needed, a gentle prompt after about 20 s of silence, then move on; the claim is recorded as Not answered.
 - Log lines: `ask.followup`, `ask.rephrase`, `ask.silence_prompt`, `ask.not_answered`.
 - **Can show:** scripted tests walk a vague answer and a silent answer through each step; the transcript shows each step.
-- **Built:** in `src/interviewer/ask.py`. The first line of Claude's answer can now also be `Follow up` or `Rephrase`; the question is then about the same claim, `Asked.step` is set, and there is no grade. `next_question` takes all that was asked and answered about the claim, and tells Claude which first lines it can use this time; any other is refused like a missing grade. So each step comes at most once for a claim, the rephrase before the follow up, and a claim is Not answered only when no step is left *(default)*. A person who says that they do not know, or wants to skip the question, gets Not met at once *(default)*. When nothing was said, the app decides the first line, not Claude. `wait_for_answer` waits for the person: after 20 s of silence it shows a fixed prompt, without a call to Claude and once for each claim, and another 20 s count as no answer *(default)*. A person who stays silent is thus moved on from after about 80 s. As planned, except that no page uses the wait yet: that is R40. `interviewer spike questions` shows the steps, where only Enter is no answer. How well Haiku tells a vague answer from a wrong one is not measured yet, because that needs real Claude calls on the laptop. For R40: put each answer in the queue of `wait_for_answer`, and None when the person types, so that nobody is cut off, which the page does not send yet; keep the exchanges of a claim until there is a grade, and only then call `PolicyRun.answer` and `add_move`; save the silence prompt and each further question as a turn, and no turn for a silence; give `steps=False` when the time is up; each step takes time from the budget, so count it in the expected number of questions.
+- **Built:** in `src/interviewer/ask.py`. The first line of Claude's answer can now also be `Follow up` or `Rephrase`; the question is then about the same claim, `Asked.step` is set, and there is no grade. `next_question` takes all that was asked and answered about the claim, and tells Claude which first lines it can use this time; any other is refused like a missing grade. So each step comes at most once for a claim, the rephrase before the follow up, and a claim is Not answered only when no step is left *(default)*. A person who says that they do not know, or wants to skip the question, gets Not met at once *(default)*. When nothing was said, the app decides the first line, not Claude. `Listener` waits for the person: after 20 s of silence it shows a fixed prompt, without a call to Claude and once for each claim, also when the first silence comes only after a follow up (Codex's review), and another 20 s count as no answer *(default)*. A person who stays silent is thus moved on from after about 80 s. As planned, except that no page uses the wait yet: that is R40. `interviewer spike questions` shows the steps, where only Enter is no answer. How well Haiku tells a vague answer from a wrong one is not measured yet, because that needs real Claude calls on the laptop. For R40: use one `Listener` for the interview, put each answer in its queue, and None when the person types, so that nobody is cut off, which the page does not send yet; keep the exchanges of a claim until there is a grade, and only then call `PolicyRun.answer` and `add_move`; save the silence prompt and each further question as a turn, and no turn for a silence; give `steps=False` when the time is up; each step takes time from the budget, so count it in the expected number of questions. For R42 to R44: how several answers to one claim, or none, are graded and checked is now in those items (Codex's review).
 
 ### R40. Interview controller (Medium) · items FLOW-8, FLOW-9, FLOW-10, MODEL-7 (part 2)
 - Runs the loop and the clock with the policy, the interviewer and storage; one long lived session per role for the whole interview.
 - Settings in `interviewer.toml`: English only, δ = ±10 points per topic, time budget (30 minutes by default), target Accuracy (90 by default, decision row R40).
 - The start screen reminds the person not to look at the content (not enforced).
+- Saves with each of the interviewer's turns whether it is a follow up, a rephrase or the silence prompt, in a new optional field of `Turn`, because the text and the moves do not say it. To go on with an interview, the exchanges of the last move and `prompted` of the `Listener` are made from it: a question followed by another one, with no turn of the person between them, was met with silence (Codex's review of R39).
+- Records whether the interview ended before the person could answer the last question, so that R42 does not take it for a silence.
 - Log lines: `interview.start`, `interview.turn`, `interview.end` (with reason: time or target).
 - **Can show:** Larry starts a typed interview from the chat page, answers a few questions and ends it; the folder holds the transcript and the policy log.
 
@@ -478,20 +480,22 @@ After the interview: the configured grader model grades every answer with verbat
 
 ### R42. Final grader (Medium) · items GRADE-1, GRADE-2, GRADE-3, GRADE-4, GRADE-5, STORE-1 (part 2)
 - Grades every answer against its targeted claims with the configured grader model, k = 3 runs: Met, Partially met, Not met, Not answered, each with a verbatim quote and character offsets; the faking it rule grades bluffing as Not met.
+- Groups what was said by the policy moves: the turns from the question of a move up to the question of the next one belong to its claim, with every rephrase and follow up. The claim gets one grade for all of the person's turns among them; the quotes can come from several of these turns, and each names its turn (GRADE-4). Without a turn of the person, the app itself writes the k records as Not answered, with no answer turns and no quote, and does not ask Claude.
 - Writes `scoring_inputs.jsonl`, one record per run per claim, and the scores the grader believes follow, for the cross check.
 - Log lines: `grade.start`, `grade.claim`, `grade.end`.
-- **Can show:** after a typed interview, `scoring_inputs.jsonl` holds three records per asked claim, each with a quote.
+- **Can show:** after a typed interview, `scoring_inputs.jsonl` holds three records per asked claim, each with a quote unless nothing was answered; tests cover quotes from two answers to one claim, and a claim with none.
 
 ### R43. Gate: structure checks (Medium) · items GATE-S1, GATE-S2
 - Plain Python, no language model, run after the interview.
 - Validates the schema; claim and topic ids exist in the snapshot; turn ids exist in the transcript; the question turn targeted that claim per the policy log.
+- The answer turns are exactly the person's turns of that move; none of them means Not answered and no quotes, and only then the list may be empty.
 - Log lines: `gate.check` (name, passed, failed).
-- **Can show:** tests feed records with a bad claim id, a missing turn and an untargeted claim, and each is rejected with its reason.
+- **Can show:** tests feed records with a bad claim id, a missing turn, an untargeted claim, an answer turn of another move, a left out answer turn and a Met without answer turns, and each is rejected with its reason.
 
 ### R44. Gate: traceability and weight checks (Medium) · items GATE-S3, GATE-S4
-- Every quote appears verbatim at its offsets in the stated answer turn; Met or Partially met without a valid quote is rejected; every asked claim has exactly k runs.
+- Every quote appears verbatim at its offsets in the turn it names, which is one of the record's answer turns; one claim can have quotes from several; Met or Partially met without a valid quote is rejected; every asked claim has exactly k runs.
 - Level shares add to 100, topic weights add to each level's share, no orphans.
-- **Can show:** tests with a shifted quote, a missing run and weights that add to 99 are each rejected with the reason.
+- **Can show:** tests with a shifted quote, a quote that names the wrong one of two answers, a missing run and weights that add to 99 are each rejected with the reason.
 
 ### R45. Gate: combine, calculate and cross check (Medium) · items GATE-S5, GATE-S6, GATE-S7, GATE-S9 (part 1), STORE-1 (part 3)
 - Majority grade per claim with agreement rate; no majority is flagged for review and counted at the median.
@@ -522,7 +526,7 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 **Milestone test:** Larry ends a typed interview and the results appear on their own: report, transcript and audit files, and the spreadsheet formulas reproduce both scores.
 
 ### R49. Mastery audit file (Medium) · items AUDIT-1, AUDIT-4 (part 1), GATE-S9 (part 2)
-- `audit_claims.csv`, one row per claim: asked, grade, question and answer turns and a concise reason (grader runs, turns and quote).
+- `audit_claims.csv`, one row per claim: asked, grade, question turn, answer turns (several, or none) and a concise reason (grader runs, turns and quote).
 - `audit_mastery.csv`, one row per topic: weight and its reason, pool size, asked, sum of grades, score (or 0 and "not reached") and its reason.
 - A test recomputes each topic's asked and sum with COUNTIFS and SUMIFS over the claims file, and 100 × SUMPRODUCT(weight, score), and matches `scores.json` exactly.
 - **Can show:** Larry opens the files in a spreadsheet, types the formulas, and gets the reported Mastery (T-5, T-6).

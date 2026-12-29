@@ -22,9 +22,8 @@ from interviewer.ask import (
     Asked,
     Exchange,
     Interviewer,
-    Step,
+    Listener,
     claim_sources,
-    wait_for_answer,
 )
 from interviewer.cli import main
 from interviewer.config import Settings, load_config
@@ -476,33 +475,45 @@ def test_claude_gets_all_that_was_said_about_the_claim() -> None:
     assert prompt.count("The person did not answer.") == 1
 
 
+async def heard(
+    claims: list[str], *items: tuple[float, str | None], prompted: str | None = None
+) -> tuple[list[str], list[str]]:
+    """The answers to a question about each of these claims, and the prompts shown meanwhile."""
+    said: asyncio.Queue[str | None] = asyncio.Queue()
+    shown: list[str] = []
+
+    async def say(text: str) -> None:
+        shown.append(text)
+
+    async def person() -> None:
+        for seconds, item in items:
+            await asyncio.sleep(seconds)
+            said.put_nowait(item)
+
+    listener = Listener(said, say, silence=0.5, prompted=prompted)
+    async with asyncio.TaskGroup() as group:
+        group.create_task(person())
+        answers = [await listener.answer(claim) for claim in claims]
+    return answers, shown
+
+
 def test_the_wait_for_an_answer() -> None:
-    async def wait(
-        *items: tuple[float, str | None], step: Step | None = None
-    ) -> tuple[str, list[str]]:
-        said: asyncio.Queue[str | None] = asyncio.Queue()
-        shown: list[str] = []
-
-        async def say(text: str) -> None:
-            shown.append(text)
-
-        async def person() -> None:
-            for seconds, item in items:
-                await asyncio.sleep(seconds)
-                said.put_nowait(item)
-
-        async with asyncio.TaskGroup() as group:
-            group.create_task(person())
-            answer = await wait_for_answer(said, say, "A-c1", step, silence=0.5)
-        return answer, shown
-
     async def waits() -> None:
-        assert await wait((0, "Because")) == ("Because", [])
-        assert await wait((0.75, "Because")) == ("Because", [SILENCE_PROMPT])
-        assert await wait() == ("", [SILENCE_PROMPT])
-        assert await wait(step="Rephrase") == ("", [])  # one prompt for each claim
+        assert await heard(["A-c1"], (0, "Because")) == (["Because"], [])
+        assert await heard(["A-c1"], (0.75, "Because")) == (["Because"], [SILENCE_PROMPT])
+        assert await heard(["A-c1"]) == ([""], [SILENCE_PROMPT])
         typing = [(0.2, None)] * 4
-        assert await wait(*typing, (0.2, "Because")) == ("Because", [])
+        assert await heard(["A-c1"], *typing, (0.2, "Because")) == (["Because"], [])
+
+    asyncio.run(waits())
+
+
+def test_the_first_silence_about_a_claim_gets_the_prompt_and_a_later_one_does_not() -> None:
+    async def waits() -> None:
+        # A quick but vague answer, then silence on the follow up, and on one more question.
+        assert await heard(["A-c1"] * 3, (0, "Kind of")) == (["Kind of", "", ""], [SILENCE_PROMPT])
+        assert await heard(["A-c1", "A-c2"]) == (["", ""], [SILENCE_PROMPT] * 2)
+        assert await heard(["A-c1"], prompted="A-c1") == ([""], [])
 
     asyncio.run(waits())
 
@@ -566,14 +577,15 @@ def test_the_transcript_shows_each_step(
             _, asked = await read(interviewer.first_question(run.move))
             await say(asked.text)
             exchanges: list[Exchange] = []
+            listener = Listener(said, say, silence=0.05)
             left = iter(answers)
             while asked.grade is None:
                 if text := next(left, None):
                     said.put_nowait(text)
-                heard = await wait_for_answer(said, say, first.claim_id, asked.step, silence=0.05)
-                if heard:
-                    interview.add_turn("user", heard, datetime.now(UTC), datetime.now(UTC))
-                exchanges.append(Exchange(first.claim_id, asked.text, heard, asked.step))
+                reply = await listener.answer(first.claim_id)
+                if reply:
+                    interview.add_turn("user", reply, datetime.now(UTC), datetime.now(UTC))
+                exchanges.append(Exchange(first.claim_id, asked.text, reply, asked.step))
                 _, asked = await read(interviewer.next_question(exchanges, run.next_moves()))
                 if asked.grade:
                     run.answer(asked.grade)
