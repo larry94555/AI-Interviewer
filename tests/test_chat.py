@@ -1,10 +1,12 @@
 """The chat over the WebSocket of the real server, with a stand-in for Claude."""
 
+import asyncio
 import json
 import socket
 import threading
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -13,9 +15,9 @@ import uvicorn
 from fake_model import FakeModelClient, FakeModelSession, fake_app
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
-from websockets.sync.client import connect
+from websockets.sync.client import ClientConnection, connect
 
-from interviewer.chat import STARTS_OVER
+from interviewer.chat import STARTS_OVER, Chat
 from interviewer.config import load_config
 from interviewer.logs import setup_logging
 from interviewer.model import ModelError, Reply
@@ -102,46 +104,96 @@ def test_after_a_failed_answer_the_conversation_starts_over(
     assert [entry["error"] for entry in entries] == ["ModelError", None]
 
 
-@pytest.mark.parametrize("stop_the_app", [False, True])
-def test_the_session_is_closed_when_the_page_or_the_app_goes(
-    monkeypatch: pytest.MonkeyPatch, stop_the_app: bool
-) -> None:
-    # Longer than the app waits when it stops, or an answer that is still arriving.
-    delay = 60 if stop_the_app else 0.05
-    claude = FakeModelClient({"interviewer": [["word "] * 1000]}, delay=delay)
-    sessions: list[FakeModelSession] = []
-    create = FakeModelSession.__init__
+def wait_for(happened: Callable[[], object]) -> None:
+    give_up = time.monotonic() + 10
+    while not happened():
+        assert time.monotonic() < give_up
+        time.sleep(0.01)
 
-    def remember(self: FakeModelSession, *args: Any, **kwargs: Any) -> None:
-        create(self, *args, **kwargs)
-        sessions.append(self)
 
-    monkeypatch.setattr(FakeModelSession, "__init__", remember)
+class Recording(FakeModelClient):
+    """Knows which sessions are open. ``start_up`` is how long it takes to open one."""
+
+    def __init__(self, delay: float, start_up: float = 0) -> None:
+        super().__init__({"interviewer": [["word "] * 1000] * 2}, delay)
+        self.start_up = start_up
+        self.events: list[str] = []
+
+    @asynccontextmanager
+    async def open_session(self, *args: Any, **kwargs: Any) -> AsyncIterator[FakeModelSession]:
+        self.events.append("starting")
+        try:
+            await asyncio.sleep(self.start_up)
+            async with super().open_session(*args, **kwargs) as session:
+                yield session
+        finally:
+            self.events.append("closed")
+
+
+@contextmanager
+def running(claude: FakeModelClient) -> Iterator[tuple[ClientConnection, Callable[[], None]]]:
+    """A page that is connected to the running app, and what stops the app."""
+    setup_logging(load_config().settings)
     with socket.create_server((HOST, 0)) as listener:
         address = f"{HOST}:{listener.getsockname()[1]}"
         config = uvicorn.Config(fake_app(claude), log_config=None, timeout_graceful_shutdown=1)
         server = uvicorn.Server(config)
         thread = threading.Thread(target=server.run, args=([listener],))
         thread.start()
-        try:
-            with connect(
-                f"ws://{address}/ws", origin=f"http://{address}", close_timeout=1
-            ) as websocket:
-                websocket.recv(timeout=10)
-                websocket.send(json.dumps(text("Tell me a lot")))
-                if stop_the_app:
-                    give_up = time.monotonic() + 10
-                    while not claude.prompts and time.monotonic() < give_up:
-                        time.sleep(0.01)
-                    server.should_exit = True
-                    thread.join(timeout=20)
-                    assert not thread.is_alive()
-                else:
-                    websocket.recv(timeout=10)
-            give_up = time.monotonic() + 10
-            while not sessions[0].closed and time.monotonic() < give_up:
-                time.sleep(0.01)
-            assert sessions[0].closed
-        finally:
+
+        def stop() -> None:
             server.should_exit = True
             thread.join(timeout=20)
+            assert not thread.is_alive()
+
+        try:
+            origin = f"http://{address}"
+            with connect(f"ws://{address}/ws", origin=origin, close_timeout=1) as page:
+                page.recv(timeout=10)
+                yield page, stop
+        finally:
+            stop()
+
+
+@pytest.mark.parametrize(
+    ("claude", "prompts"),
+    [
+        (Recording(delay=0, start_up=60), 0),  # closed while Claude is starting
+        (Recording(delay=60), 1),  # before the first word
+        (Recording(delay=0.05), 1),  # while the answer is arriving
+    ],
+)
+def test_claude_is_stopped_at_once_when_the_page_is_closed(claude: Recording, prompts: int) -> None:
+    with running(claude) as (page, _):
+        page.send(json.dumps(text("Tell me a lot")))
+        page.send(json.dumps(text("And then this")))  # must not be begun any more
+        if claude.delay == 0.05:
+            page.recv(timeout=10)
+        wait_for(lambda: claude.events and len(claude.prompts) == prompts)
+        assert claude.events == ["starting"]
+        page.close()
+        wait_for(lambda: len(claude.events) > 1)  # the app itself goes on
+        time.sleep(0.2)
+        assert claude.events == ["starting", "closed"]
+        assert len(claude.prompts) == prompts
+
+
+def test_claude_is_stopped_when_the_app_stops() -> None:
+    claude = Recording(delay=60)
+    with running(claude) as (page, stop):
+        page.send(json.dumps(text("Tell me a lot")))
+        wait_for(lambda: claude.prompts)
+        stop()
+        assert claude.events == ["starting", "closed"]
+
+
+def test_an_error_in_the_app_ends_the_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fail(*_: object) -> None:
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(Chat, "answer", fail)
+    page = client_for(FakeModelClient({}))
+    with pytest.raises(RuntimeError, match="a bug"), page.websocket_connect(WS) as websocket:
+        websocket.receive_json()
+        websocket.send_json(text("a"))
+        websocket.receive_json()

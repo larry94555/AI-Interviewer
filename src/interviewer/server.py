@@ -7,6 +7,7 @@ The page reads and changes the topic trees over HTTP, under /api. Claude writes 
 in the background, and the page asks how far it is. The chat goes over the WebSocket.
 """
 
+import asyncio
 import logging
 import mimetypes
 import socket
@@ -154,18 +155,44 @@ async def _talk(new_client: Callable[[], ModelClient], websocket: WebSocket) -> 
     start = time.perf_counter()
     await websocket.accept()
     log_event(logging.INFO, "ws.connect")
+    messages: asyncio.Queue[str | bytes] = asyncio.Queue()
+    answering = asyncio.create_task(_answer_all(messages, Chat(new_client()), websocket))
+    reading = asyncio.create_task(_read_all(messages, websocket, answering))
+    try:
+        await asyncio.wait([answering, reading], return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        reading.cancel()
+        answering.cancel()
+        ends = await asyncio.gather(answering, reading, return_exceptions=True)
+        seconds = round(time.perf_counter() - start, 3)
+        log_event(logging.INFO, "ws.disconnect", seconds=seconds)
+    for end in ends:
+        if isinstance(end, Exception) and not isinstance(end, WebSocketDisconnect):
+            raise end
+
+
+async def _read_all(
+    messages: asyncio.Queue[str | bytes], websocket: WebSocket, answering: asyncio.Task[None]
+) -> None:
+    """Read also during an answer: else a page that is closed is only noticed after it."""
+    try:
+        while True:
+            messages.put_nowait(await _receive(websocket))
+    finally:
+        answering.cancel()  # here, so that it cannot begin with the next message
+
+
+async def _answer_all(
+    messages: asyncio.Queue[str | bytes], chat: Chat, websocket: WebSocket
+) -> None:
+    """In one task, because the Agent SDK wants a session closed in the task that opened it."""
     send = partial(_send, websocket)
-    chat = Chat(new_client())
     try:
         await send(Hello(version=__version__))
         while True:
-            await _answer(await _receive(websocket), chat, send)
-    except WebSocketDisconnect:
-        pass
+            await _answer(await messages.get(), chat, send)
     finally:
         await chat.close()
-        seconds = round(time.perf_counter() - start, 3)
-        log_event(logging.INFO, "ws.disconnect", seconds=seconds)
 
 
 async def _receive(websocket: WebSocket) -> str | bytes:
