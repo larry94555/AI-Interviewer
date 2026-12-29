@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 
-from interviewer.accuracy import ScoringSnapshot
+from interviewer.accuracy import ScoringSnapshot, accuracy
 from interviewer.ask import (
     PROMPTS_VERSION,
     ROLE,
@@ -32,6 +32,7 @@ from interviewer.interview_store import (
     Interview,
     InterviewError,
     Kind,
+    LiveScores,
     Speaker,
     Turn,
     create_interview,
@@ -53,6 +54,7 @@ from interviewer.protocol import (
     Text,
     Typing,
 )
+from interviewer.score import Grade, reported_mastery, topic_scores
 from interviewer.tree import TreeError
 from interviewer.usage import CapReached
 
@@ -192,6 +194,9 @@ class _LiveInterview:
         self._open: tuple[ModelSession, Interviewer] | None = None
         self._session = AsyncExitStack()
         self._deadline = 0.0  # by the clock of the event loop
+        self._snapshot = ScoringSnapshot(**interview.info.snapshot.model_dump())
+        self._grades: dict[str, Grade] = {}  # provisional, by claim
+        self._live: LiveScores | None = None  # after the last of them
 
         self._task: asyncio.Task[object] | None = None
         self._reason: EndReason | None = None  # once it is stopped
@@ -276,7 +281,7 @@ class _LiveInterview:
             self._interview.tree,
             info.seed,
             info.expected_questions,
-            ScoringSnapshot(**info.snapshot.model_dump()),
+            self._snapshot,
             info.target_accuracy,
         )
         move = policy.move
@@ -306,13 +311,34 @@ class _LiveInterview:
             spoken = following
             if spoken.asked.grade:  # else the question is about the same claim
                 policy.answer(spoken.asked.grade)
+                self._update_live(move.claim_id, spoken.asked.grade)
                 exchanges = []
                 move = policy.move
                 if move is None or time_is_up:
                     await self._said_by_claude(spoken)
                     return "time" if move else "target"
-                await self._save(self._interview.add_move, move)
+                await self._save(self._interview.add_move, move, self._live)
             await self._said_by_claude(spoken)
+
+    def _update_live(self, claim_id: str, grade: Grade) -> None:
+        """The scores with this answer, from the same estimates that the policy goes by."""
+        start = time.perf_counter()
+        self._grades[claim_id] = grade
+        scores = topic_scores(self._interview.tree, self._grades)
+        self._live = LiveScores(
+            claim_id=claim_id,
+            grade=grade,
+            mastery=reported_mastery(scores),
+            accuracy=accuracy(scores, self._snapshot).reported(),
+        )
+        log_event(
+            logging.INFO,
+            "live.update",
+            answers=len(self._grades),
+            mastery=self._live.mastery,
+            accuracy=self._live.accuracy,
+            seconds=round(time.perf_counter() - start, 3),
+        )
 
     def _now(self) -> float:
         return asyncio.get_running_loop().time()
@@ -505,7 +531,7 @@ class _LiveInterview:
     async def _finish(self, reason: EndReason, start: float) -> None:
         problem = None
         try:
-            await asyncio.to_thread(self._interview.finish, reason)
+            await asyncio.to_thread(self._interview.finish, reason, self._live)
         except InterviewError as error:
             problem = error
         end = self._interview.end

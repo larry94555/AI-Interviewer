@@ -38,6 +38,7 @@ from interviewer.locks import LockError, one_at_a_time
 from interviewer.logs import log_event
 from interviewer.model_config import ModelConfig
 from interviewer.policy import INTERVIEW_POLICY, Move
+from interviewer.score import Grade
 from interviewer.summaries import save
 from interviewer.tree import TopicTree, TreeError, explain, load_tree
 from interviewer.tree_edit import TREE_FILE, read_tree
@@ -103,6 +104,15 @@ class Turn(_Model):
         return self
 
 
+class LiveScores(_Model):
+    """The provisional grade of an answer, and the scores with it. They only steer (ASK-2)."""
+
+    claim_id: str
+    grade: Grade
+    mastery: float  # both as they are shown
+    accuracy: float
+
+
 class SavedMove(_Model):
     """The claim that the policy chose to ask about, and why."""
 
@@ -112,6 +122,8 @@ class SavedMove(_Model):
     topic_id: str
     claim_id: str
     reason: str
+    # After the answer that led to this move. None for the first, and in interviews from before R41.
+    live: LiveScores | None = None
 
 
 class InterviewEnd(_Model):
@@ -120,6 +132,8 @@ class InterviewEnd(_Model):
     time: AwareDatetime
     reason: EndReason
     left_open: str | None  # see ``Interview.left_open``
+    # After the last answer that got a grade: no move may follow it. None as in ``SavedMove``.
+    live: LiveScores | None = None
 
 
 class Interview:
@@ -178,11 +192,13 @@ class Interview:
         followed = self._turns.saved[last.turn :]
         return last.claim_id if all(t.speaker == "interviewer" for t in followed) else None
 
-    def finish(self, reason: EndReason) -> InterviewEnd:
+    def finish(self, reason: EndReason, live: LiveScores | None = None) -> InterviewEnd:
         """Save that the interview is over. Nothing can be added after that."""
         file = self.folder / END_FILE
         with self._saving():
-            end = InterviewEnd(time=datetime.now(UTC), reason=reason, left_open=self.left_open)
+            end = InterviewEnd(
+                time=datetime.now(UTC), reason=reason, left_open=self.left_open, live=live
+            )
             try:
                 save(end.model_dump_json(indent=2), file)
             except OSError as error:
@@ -191,7 +207,7 @@ class Interview:
         self.end = end
         return end
 
-    def add_move(self, move: Move) -> SavedMove:
+    def add_move(self, move: Move, live: LiveScores | None = None) -> SavedMove:
         """Save the policy's move, before the turn that asks its question."""
         if self.pending_move:  # else two moves would claim the same question
             raise ValueError("the question of the last move is not saved yet")
@@ -202,6 +218,7 @@ class Interview:
             topic_id=move.topic_id,
             claim_id=move.claim_id,
             reason=move.reason,
+            live=live,
         )
         self._save(self._moves, saved)
         return saved
