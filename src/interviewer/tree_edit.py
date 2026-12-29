@@ -55,6 +55,7 @@ class TreeView(TreeEdit):
     problems: list[str]  # rules that the tree breaks, after a change by hand in the file
     weights: dict[str, float]  # the points of each topic by its id; empty without usable shares
     shares: tuple[float, ...]  # the points of each level: its own or the default; also empty then
+    default_shares: dict[int, tuple[float, ...]]  # by the number of levels, where there are any
 
 
 def read_request[Form: BaseModel](form: type[Form], what: str, data: bytes) -> Form:
@@ -225,6 +226,7 @@ def _read(file: Path, files: list[tuple[str, bytes]]) -> TreeView:
         problems=_problems(tree, files),
         weights=weights,
         shares=shares,
+        default_shares=DEFAULT_SHARES,
     )
 
 

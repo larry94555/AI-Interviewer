@@ -19,6 +19,7 @@ type View = {
   problems: string[];
   weights: Record<string, number>;
   shares: number[];
+  default_shares: Record<number, number[]>; // by the number of levels, where there are any
 };
 type Regeneration = { topic: string; step: string; error: string | null };
 
@@ -132,12 +133,6 @@ const branch = (topic: Topic): Topic[] => [topic, ...topic.subtopics.flatMap(bra
 
 function showShares(): void {
   const levels = depth(tree.topics);
-  if (levels !== depth(view.tree.topics) && tree.level_shares === view.tree.level_shares) {
-    sharesBox.replaceChildren(
-      "The number of levels has changed, so the app sets these when you save. You can change them then.",
-    );
-    return;
-  }
   const total = element("span");
   const inputs = Array.from({ length: levels }, (_, index) =>
     number(tree.level_shares?.[index] ?? view.shares[index], `Points of level ${index + 1}`, () => {
@@ -233,10 +228,13 @@ function showTopic(topic: Topic, siblings: Topic[]): HTMLElement {
   again.classList.add("again");
   const remove = button("Remove topic", `Remove topic ${id}`, () => {
     if (topic.subtopics.length && !confirm(`Remove topic ${id} with all topics below it?`)) return;
-    const levels = depth(tree.topics);
+    const before = depth(tree.topics);
     siblings.splice(siblings.indexOf(topic), 1);
-    // The server proposes shares for the new number of levels if the saved ones come back.
-    if (depth(tree.topics) !== levels) tree.level_shares = view.tree.level_shares;
+    const levels = depth(tree.topics);
+    if (levels !== before) {
+      const left = (tree.level_shares ?? view.shares).slice(0, levels);
+      tree.level_shares = view.default_shares[levels] ?? left;
+    }
     redraw();
   });
   const details = element(

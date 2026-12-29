@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 884866339468d19745a026929451259b97210eaa0d90f90218504e0525af493c
+// Built from web/*.ts by "npm run build": do not edit. Sources: 7650e5d737fefef3576746017907f4fda3e40d8ed798f648ffcef89bdc042d21
 
 // tree.ts
 var POLL_MS = 1e3;
@@ -79,12 +79,6 @@ var depth = (topics) => topics.length ? 1 + Math.max(...topics.map((topic) => de
 var branch = (topic) => [topic, ...topic.subtopics.flatMap(branch)];
 function showShares() {
   const levels = depth(tree.topics);
-  if (levels !== depth(view.tree.topics) && tree.level_shares === view.tree.level_shares) {
-    sharesBox.replaceChildren(
-      "The number of levels has changed, so the app sets these when you save. You can change them then."
-    );
-    return;
-  }
   const total = element("span");
   const inputs = Array.from(
     { length: levels },
@@ -177,9 +171,13 @@ function showTopic(topic, siblings) {
   again.classList.add("again");
   const remove = button("Remove topic", `Remove topic ${id}`, () => {
     if (topic.subtopics.length && !confirm(`Remove topic ${id} with all topics below it?`)) return;
-    const levels = depth(tree.topics);
+    const before = depth(tree.topics);
     siblings.splice(siblings.indexOf(topic), 1);
-    if (depth(tree.topics) !== levels) tree.level_shares = view.tree.level_shares;
+    const levels = depth(tree.topics);
+    if (levels !== before) {
+      const left = (tree.level_shares ?? view.shares).slice(0, levels);
+      tree.level_shares = view.default_shares[levels] ?? left;
+    }
     redraw();
   });
   const details = element(

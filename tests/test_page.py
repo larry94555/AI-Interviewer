@@ -337,10 +337,40 @@ def test_the_shares_are_proposed_anew_when_a_level_goes(
     expect(page.get_by_label("Points of level 1")).to_have_value("60" if edited else "75")
     show(page, "A.2")
     page.get_by_role("button", name="Remove topic A.2").click()
-    expect(page.locator("#shares")).to_have_text(re.compile("sets these when you save"))
-    expect(page.get_by_label("Points of level 1")).to_have_count(0)
+    expect(page.get_by_label("Points of level 1")).to_have_value("100")
+    expect(page.get_by_label("Points of level 2")).to_have_count(0)
     save(page)
     expect(page.locator("#state")).to_have_text("Saved.")
     assert saved(file)["level_shares"] == [100]
-    expect(page.get_by_label("Points of level 1")).to_have_value("100")
-    expect(page.get_by_label("Points of level 2")).to_have_count(0)
+
+
+def test_the_shares_can_be_corrected_when_there_is_no_default(page: Page, file: Path) -> None:
+    tree = saved(file)
+    above = tree["topics"][1]
+    for _ in range(5):  # B.1 and B.2, then two below B.1, and so on, down to level 6
+        above["subtopics"] = [
+            {
+                "id": id_,
+                "title": id_,
+                "claims": [
+                    {**claim, "id": f"{id_}-c{n}", "text": f"{id_} {n}"}
+                    for n, claim in enumerate(above["claims"], start=1)
+                ],
+            }
+            for id_ in (f"{above['id']}.1", f"{above['id']}.2")
+        ]
+        above = above["subtopics"][0]
+    tree["level_shares"] = [40, 25, 15, 10, 6, 4]
+    file.write_text(json.dumps(tree), "utf-8")
+    page.reload()
+    for id_ in ("B.1.1.1.1.1", "B.1.1.1.1.2"):
+        show(page, id_)
+        page.get_by_role("button", name=f"Remove topic {id_}").click()
+    expect(page.get_by_label("Points of level 6")).to_have_count(0)
+    expect(page.locator("#shares")).to_contain_text("Total 96, must be 100")
+    save(page)
+    expect(page.locator("#message")).to_contain_text("level_shares adds to 96, must be 100")
+    page.get_by_label("Points of level 1").fill("44")
+    save(page)
+    expect(page.locator("#state")).to_have_text("Saved.")
+    assert saved(file)["level_shares"] == [44, 25, 15, 10, 6]

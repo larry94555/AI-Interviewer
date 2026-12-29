@@ -118,6 +118,8 @@ def test_a_tree_without_shares_of_its_own_comes_with_the_default(
     view = read(page, workspace)
     assert view["tree"]["level_shares"] is None
     assert view["shares"] == [80, 20]
+    assert view["default_shares"]["3"] == [62, 31, 7]
+    assert "5" not in view["default_shares"]
 
 
 def drop_the_subtopics(tree: Json) -> None:
