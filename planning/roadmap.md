@@ -17,7 +17,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.2% |
 | 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 8 | 100% | 8 of 8 | 8.3% |
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 6 | 100% | 6 of 6 | 6.3% |
-| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 40% | 2 of 5 | 5.2% |
+| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 60% | 3 of 5 | 5.2% |
 | 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.3% |
 | 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.3% |
 | 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 0% | 0 of 5 | 5.2% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.2% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.3% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.3% |
-| | **Total** | | **96** | **46.9%** | **45 of 96** | **100%** |
+| | **Total** | | **96** | **47.9%** | **46 of 96** | **100%** |
 
 Sizes: 27 Simple, 69 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -455,6 +455,7 @@ The interview itself, typed: storage, the one call per turn interviewer, the con
 - Reasonable effort: one rephrase, one clarifying follow up if needed, a gentle prompt after about 20 s of silence, then move on; the claim is recorded as Not answered.
 - Log lines: `ask.followup`, `ask.rephrase`, `ask.silence_prompt`, `ask.not_answered`.
 - **Can show:** scripted tests walk a vague answer and a silent answer through each step; the transcript shows each step.
+- **Built:** in `src/interviewer/ask.py`. The first line of Claude's answer can now also be `Follow up` or `Rephrase`; the question is then about the same claim, `Asked.step` is set, and there is no grade. `next_question` takes all that was asked and answered about the claim, and tells Claude which first lines it can use this time; any other is refused like a missing grade. So each step comes at most once for a claim, the rephrase before the follow up, and a claim is Not answered only when no step is left *(default)*. A person who says that they do not know, or wants to skip the question, gets Not met at once *(default)*. When nothing was said, the app decides the first line, not Claude. `wait_for_answer` waits for the person: after 20 s of silence it shows a fixed prompt, without a call to Claude and once for each claim, and another 20 s count as no answer *(default)*. A person who stays silent is thus moved on from after about 80 s. As planned, except that no page uses the wait yet: that is R40. `interviewer spike questions` shows the steps, where only Enter is no answer. How well Haiku tells a vague answer from a wrong one is not measured yet, because that needs real Claude calls on the laptop. For R40: put each answer in the queue of `wait_for_answer`, and None when the person types, so that nobody is cut off, which the page does not send yet; keep the exchanges of a claim until there is a grade, and only then call `PolicyRun.answer` and `add_move`; save the silence prompt and each further question as a turn, and no turn for a silence; give `steps=False` when the time is up; each step takes time from the budget, so count it in the expected number of questions.
 
 ### R40. Interview controller (Medium) · items FLOW-8, FLOW-9, FLOW-10, MODEL-7 (part 2)
 - Runs the loop and the clock with the policy, the interviewer and storage; one long lived session per role for the whole interview.
@@ -642,7 +643,7 @@ Voice in the real app, built on the measurements from R24 and R25: speech in and
 
 ### R65a. End to end usage recheck (Simple) · item GATE-2 (part 2)
 - Added from Codex's review, 2026-12-14.
-- Measures the plan usage of a real spoken interview from topic build to final results, including speculative questions, retries and k = 3 final grading, and compares it with R7. The interviewer's turn can hold up to 20,000 characters of the content instead of the 4,000 that R7 measured (R38).
+- Measures the plan usage of a real spoken interview from topic build to final results, including speculative questions, retries and k = 3 final grading, and compares it with R7. The interviewer's turn can hold up to 20,000 characters of the content instead of the 4,000 that R7 measured (R38), and a question can take up to 3 calls with its follow ups (R39).
 - **Can show:** `planning/gates.md` gains the end to end usage and says whether it still fits the plan within the caps (T-19).
 
 ## Milestone 13: More content formats

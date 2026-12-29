@@ -100,11 +100,11 @@ def build_parser() -> argparse.ArgumentParser:
     questions = spike_commands.add_parser(
         "questions",
         help="answer some questions about your content in the console, to see how Claude asks and "
-        "grades (1 Claude call for each answer, and 1 to start)",
+        "grades (1 Claude call for each answer, up to 3 answers to a question, and 1 to start)",
     )
     questions.add_argument("workspace", type=Path, help="the workspace folder, with a topic tree")
     questions.add_argument(
-        "--questions", type=_count, default=5, help="how many to answer (default: 5)"
+        "--questions", type=_count, default=5, help="how many questions (default: 5)"
     )
     content = commands.add_parser(
         "ingest", help="read a repository, a zip file or a folder of documents, or read it again"
