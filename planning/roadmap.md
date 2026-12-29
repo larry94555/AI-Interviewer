@@ -17,7 +17,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.2% |
 | 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 8 | 100% | 8 of 8 | 8.3% |
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 6 | 100% | 6 of 6 | 6.3% |
-| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 40% | 2 of 5 | 5.2% |
+| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 60% | 3 of 5 | 5.2% |
 | 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.3% |
 | 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.3% |
 | 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 0% | 0 of 5 | 5.2% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.2% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.3% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.3% |
-| | **Total** | | **96** | **46.9%** | **45 of 96** | **100%** |
+| | **Total** | | **96** | **47.9%** | **46 of 96** | **100%** |
 
 Sizes: 27 Simple, 69 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -450,16 +450,19 @@ The interview itself, typed: storage, the one call per turn interviewer, the con
 - **Can show:** with the fake model, a turn yields a provisional grade and the matching next question; with Claude, a manual run shows one question at a time that does not reveal the answer.
 - **Built:** `src/interviewer/ask.py`. `Interviewer.first_question` greets and asks; `next_question` takes the last question and answer and the moves of `PolicyRun.next_moves`, and gives the text as it arrives, then an `Asked` with the grade. The grade is the first line of what Claude writes, and is never shown, instead of structured output, because the Agent SDK streams no text with that *(default)*. If the grade is missing, nothing was shown yet, and Claude is asked once more. If only the question is missing, the reaction stays and Claude is asked for the question; a goodbye is shown only once it is complete and holds no question at its end (Codex's review). Claude gets only the claim that was asked and the claims that the four grades lead to, each with its own lines, up to 4,000 characters, so up to 20,000 in a turn. Gate 2 measured 4,000 for a turn, so this changes its assumptions, and R65a measures it again (Codex's review). `interviewer spike questions <workspace>` asks real questions in the console and prints each grade. As planned. How well Haiku asks and grades is not measured yet, because that needs real Claude calls on the laptop. For R39: add the follow ups to the prompt and to `next_question`, and change `PROMPTS_VERSION`. For R40: read the lines once with `claim_sources` when the interview starts, and give `PROMPTS_VERSION` to `create_interview`; give `next_question` no moves (`None` for each grade) when the time is up, and Claude says goodbye; a new session can take over after an error, because each message holds all that the turn needs. After a `ModelError` part of the text may be on the page, and the policy must not go on. For R61: an interrupted turn ends with `interrupted` set in `Asked`, with the text so far and the grade if it had arrived, and is not asked for again (Codex's review); what follows is decided there.
 
-### R39. Follow ups and unresponsive answers (Medium) · items ASK-5, ASK-6
+### R39. Follow ups and unresponsive answers (Medium) · items ASK-5, ASK-6 · Done in [PR #53](https://github.com/larry94555/ai-interviewer/pull/53)
 - One follow up on a vague answer before the claim is graded.
 - Reasonable effort: one rephrase, one clarifying follow up if needed, a gentle prompt after about 20 s of silence, then move on; the claim is recorded as Not answered.
 - Log lines: `ask.followup`, `ask.rephrase`, `ask.silence_prompt`, `ask.not_answered`.
 - **Can show:** scripted tests walk a vague answer and a silent answer through each step; the transcript shows each step.
+- **Built:** in `src/interviewer/ask.py`. The first line of Claude's answer can now also be `Follow up` or `Rephrase`; the question is then about the same claim, `Asked.step` is set, and there is no grade. `next_question` takes all that was asked and answered about the claim, and tells Claude which first lines it can use this time; any other is refused like a missing grade. So each step comes at most once for a claim, the rephrase before the follow up, and a claim is Not answered only when no step is left *(default)*. A person who says that they do not know, or wants to skip the question, gets Not met at once *(default)*. When nothing was said, the app decides the first line, not Claude. `Listener` waits for the person: after 20 s of silence it shows a fixed prompt, without a call to Claude and once for each claim, also when the first silence comes only after a follow up (Codex's review), and another 20 s count as no answer *(default)*. A person who stays silent is thus moved on from after about 80 s. As planned, except that no page uses the wait yet: that is R40. `interviewer spike questions` shows the steps, where only Enter is no answer. How well Haiku tells a vague answer from a wrong one is not measured yet, because that needs real Claude calls on the laptop. For R40: use one `Listener` for the interview, put each answer in its queue, and None when the person types, so that nobody is cut off, which the page does not send yet; keep the exchanges of a claim until there is a grade, and only then call `PolicyRun.answer` and `add_move`; save the silence prompt and each further question as a turn, and no turn for a silence; give `steps=False` when the time is up; each step takes time from the budget, so count it in the expected number of questions. For R42 to R44: how several answers to one claim, or none, are graded and checked is now in those items (Codex's review).
 
 ### R40. Interview controller (Medium) · items FLOW-8, FLOW-9, FLOW-10, MODEL-7 (part 2)
 - Runs the loop and the clock with the policy, the interviewer and storage; one long lived session per role for the whole interview.
 - Settings in `interviewer.toml`: English only, δ = ±10 points per topic, time budget (30 minutes by default), target Accuracy (90 by default, decision row R40).
 - The start screen reminds the person not to look at the content (not enforced).
+- Saves with each of the interviewer's turns whether it is a follow up, a rephrase or the silence prompt, in a new optional field of `Turn`, because the text and the moves do not say it. To go on with an interview, the exchanges of the last move and `prompted` of the `Listener` are made from it: a question followed by another one, with no turn of the person between them, was met with silence (Codex's review of R39).
+- Saves the end of the interview with its reason, and whether its last claim was left open (GRADE-4): the interview ended before the person said anything about it or a silence was waited out, or before its question was saved. R42 then does not take it for a silence.
 - Log lines: `interview.start`, `interview.turn`, `interview.end` (with reason: time or target).
 - **Can show:** Larry starts a typed interview from the chat page, answers a few questions and ends it; the folder holds the transcript and the policy log.
 
@@ -476,21 +479,24 @@ After the interview: the configured grader model grades every answer with verbat
 **Milestone test:** after that interview, the grader and gate produce `scores.json` without manual steps once R53a lands; until then `interviewer grade` and `interviewer gate` produce it, and a forced bad record shows the provisional path.
 
 ### R42. Final grader (Medium) · items GRADE-1, GRADE-2, GRADE-3, GRADE-4, GRADE-5, STORE-1 (part 2)
-- Grades every answer against its targeted claims with the configured grader model, k = 3 runs: Met, Partially met, Not met, Not answered, each with a verbatim quote and character offsets; the faking it rule grades bluffing as Not met.
+- Gives every asked claim one grade with the configured grader model, k = 3 runs: Met, Partially met, Not met, Not answered, each with verbatim quotes and character offsets, unless the person said nothing; the faking it rule grades bluffing as Not met.
+- Groups what was said by the policy moves: the turns from the question of a move up to the question of the next one belong to its claim, with every rephrase and follow up. The claim gets one grade for all of the person's turns among them; the quotes can come from several of these turns, and each names its turn (GRADE-4). A claim left open gets no records and counts as not asked *(default)*. For any other claim without a turn of the person, the app itself writes the k records as Not answered, with no answer turns and no quote, and does not ask Claude.
 - Writes `scoring_inputs.jsonl`, one record per run per claim, and the scores the grader believes follow, for the cross check.
 - Log lines: `grade.start`, `grade.claim`, `grade.end`.
-- **Can show:** after a typed interview, `scoring_inputs.jsonl` holds three records per asked claim, each with a quote.
+- **Can show:** after a typed interview, `scoring_inputs.jsonl` holds three records per asked claim, each with a quote unless nothing was answered; tests cover quotes from two answers to one claim, a claim with none, and one left open, with and without a saved question.
 
 ### R43. Gate: structure checks (Medium) · items GATE-S1, GATE-S2
 - Plain Python, no language model, run after the interview.
 - Validates the schema; claim and topic ids exist in the snapshot; turn ids exist in the transcript; the question turn targeted that claim per the policy log.
+- The answer turns are exactly the person's turns of that move; none of them means Not answered and no quotes, and only then the list may be empty.
+- Only the last move can be left open, only if the saved end and the transcript agree on it, and a record for it is rejected.
 - Log lines: `gate.check` (name, passed, failed).
-- **Can show:** tests feed records with a bad claim id, a missing turn and an untargeted claim, and each is rejected with its reason.
+- **Can show:** tests feed records with a bad claim id, a missing turn, an untargeted claim, an answer turn of another move, a left out answer turn, a Met without answer turns and a record for a claim left open, and each is rejected with its reason.
 
 ### R44. Gate: traceability and weight checks (Medium) · items GATE-S3, GATE-S4
-- Every quote appears verbatim at its offsets in the stated answer turn; Met or Partially met without a valid quote is rejected; every asked claim has exactly k runs.
+- Every quote appears verbatim at its offsets in the turn it names, which is one of the record's answer turns; one claim can have quotes from several; Met or Partially met without a valid quote is rejected; every claim of a move has exactly k runs, except one left open, which has none.
 - Level shares add to 100, topic weights add to each level's share, no orphans.
-- **Can show:** tests with a shifted quote, a missing run and weights that add to 99 are each rejected with the reason.
+- **Can show:** tests with a shifted quote, a quote that names the wrong one of two answers, a missing run and weights that add to 99 are each rejected with the reason.
 
 ### R45. Gate: combine, calculate and cross check (Medium) · items GATE-S5, GATE-S6, GATE-S7, GATE-S9 (part 1), STORE-1 (part 3)
 - Majority grade per claim with agreement rate; no majority is flagged for review and counted at the median.
@@ -521,7 +527,7 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 **Milestone test:** Larry ends a typed interview and the results appear on their own: report, transcript and audit files, and the spreadsheet formulas reproduce both scores.
 
 ### R49. Mastery audit file (Medium) · items AUDIT-1, AUDIT-4 (part 1), GATE-S9 (part 2)
-- `audit_claims.csv`, one row per claim: asked, grade, question and answer turns and a concise reason (grader runs, turns and quote).
+- `audit_claims.csv`, one row per claim: asked, grade, question turn, answer turns (several, or none) and a concise reason (grader runs, turns and quotes). A claim left open is shown as not asked, with that reason.
 - `audit_mastery.csv`, one row per topic: weight and its reason, pool size, asked, sum of grades, score (or 0 and "not reached") and its reason.
 - A test recomputes each topic's asked and sum with COUNTIFS and SUMIFS over the claims file, and 100 × SUMPRODUCT(weight, score), and matches `scores.json` exactly.
 - **Can show:** Larry opens the files in a spreadsheet, types the formulas, and gets the reported Mastery (T-5, T-6).
@@ -642,7 +648,7 @@ Voice in the real app, built on the measurements from R24 and R25: speech in and
 
 ### R65a. End to end usage recheck (Simple) · item GATE-2 (part 2)
 - Added from Codex's review, 2026-12-14.
-- Measures the plan usage of a real spoken interview from topic build to final results, including speculative questions, retries and k = 3 final grading, and compares it with R7. The interviewer's turn can hold up to 20,000 characters of the content instead of the 4,000 that R7 measured (R38).
+- Measures the plan usage of a real spoken interview from topic build to final results, including speculative questions, retries and k = 3 final grading, and compares it with R7. The interviewer's turn can hold up to 20,000 characters of the content instead of the 4,000 that R7 measured (R38), and a question can take up to 3 calls with its follow ups (R39).
 - **Can show:** `planning/gates.md` gains the end to end usage and says whether it still fits the plan within the caps (T-19).
 
 ## Milestone 13: More content formats

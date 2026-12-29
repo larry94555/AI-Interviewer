@@ -3,7 +3,9 @@
 import asyncio
 import json
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, get_args
 
@@ -13,18 +15,23 @@ from fake_model import FakeModelClient, ScriptedAnswer
 from interviewer import cli
 from interviewer.ask import (
     MAX_SOURCE_CHARS,
+    PROMPTS_VERSION,
     ROLE,
+    SILENCE_PROMPT,
     SYSTEM_PROMPT,
     Asked,
     Exchange,
     Interviewer,
+    Listener,
     claim_sources,
 )
 from interviewer.cli import main
 from interviewer.config import Settings, load_config
 from interviewer.ingest import content_hash, ingest, locked_files
+from interviewer.interview_store import create_interview, load_interview
 from interviewer.logs import setup_logging
 from interviewer.model import ModelError, Reply
+from interviewer.model_config import load_model_config
 from interviewer.policy import Move, PolicyRun, adaptive
 from interviewer.score import Grade
 from interviewer.tree import LineSource, TopicTree, TreeError, synthetic_tree
@@ -56,10 +63,18 @@ async def read(turn: AsyncIterator[str | Asked]) -> tuple[list[str], Asked]:
     return pieces, asked
 
 
-def answer(claude: FakeModelClient, moves: dict[Grade, Move | None]) -> tuple[list[str], Asked]:
+def answer(
+    claude: FakeModelClient,
+    moves: dict[Grade, Move | None],
+    exchanges: Sequence[Exchange] = (LAST,),
+    steps: bool = False,
+) -> tuple[list[str], Asked]:
+    """Without the steps by default, so that each grade can come."""
+
     async def turn() -> tuple[list[str], Asked]:
         async with claude.open_session(ROLE, SYSTEM_PROMPT) as session:
-            return await read(Interviewer(session, TREE, SOURCES).next_question(LAST, moves))
+            interviewer = Interviewer(session, TREE, SOURCES)
+            return await read(interviewer.next_question(exchanges, moves, steps=steps))
 
     return asyncio.run(turn())
 
@@ -96,7 +111,7 @@ def test_claude_gets_the_claims_in_question_with_their_lines_and_no_others() -> 
     assert blocks(prompt) == [
         ("Your question was:", "Why is there a cache?"),
         ("The person's answer:", "Secret answer"),
-        ("Grade it by this statement:", "Statement A-c1\n\nLines of A-c1."),
+        ("All of that was about this statement:", "Statement A-c1\n\nLines of A-c1."),
         (
             "If your grade is Met, ask about this statement:",
             "Statement A.1-c2\n\nLines of A.1-c2.",
@@ -119,7 +134,9 @@ def test_an_answer_cannot_end_its_block() -> None:
 
     async def turn() -> None:
         async with claude.open_session(ROLE, SYSTEM_PROMPT) as session:
-            await read(Interviewer(session, TREE, SOURCES).next_question(trick, NEXT))
+            await read(
+                Interviewer(session, TREE, SOURCES).next_question([trick], NEXT, steps=False)
+            )
 
     asyncio.run(turn())
     codes = re.findall(r"^<(content-\w+)>$", claude.prompts[0][1], re.MULTILINE)
@@ -197,7 +214,7 @@ def test_the_policy_and_the_turns_fit_together() -> None:
             for _ in range(2):
                 last = Exchange(run.move.claim_id, asked.text, "Because")
                 moves = run.next_moves()
-                _, asked = await read(interviewer.next_question(last, moves))
+                _, asked = await read(interviewer.next_question([last], moves))
                 assert asked.grade
                 run.answer(asked.grade)
                 # Claude was given the claim that the policy goes on with.
@@ -241,9 +258,16 @@ def test_the_lines_of_each_claim(settings: Settings, tmp_path: Path) -> None:
 
 
 def spike(
-    workspace: Path, monkeypatch: pytest.MonkeyPatch, typed: list[str], *options: str
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    typed: list[str],
+    *options: str,
+    script: Sequence[ScriptedAnswer] = (
+        ["Hello! Why?"],
+        ["Met\nAnd how?"],
+        ["Not met\nBye!"],
+    ),
 ) -> tuple[int, FakeModelClient]:
-    script: list[ScriptedAnswer] = [["Hello! Why?"], ["Met\nAnd how?"], ["Not met\nBye!"]]
     claude = FakeModelClient({ROLE: script})
     monkeypatch.setattr(cli, "AgentSdkClient", lambda models: claude)
     lines = iter(typed)
@@ -295,7 +319,7 @@ def test_a_turn_that_is_broken_off_is_logged(settings: Settings) -> None:
 
     async def turn() -> None:
         async with claude.open_session(ROLE, SYSTEM_PROMPT) as session:
-            stream = Interviewer(session, TREE, SOURCES).next_question(LAST, NEXT)
+            stream = Interviewer(session, TREE, SOURCES).next_question([LAST], NEXT)
             assert await anext(stream) == "Well, "
             await stream.aclose()  # type: ignore[attr-defined]
 
@@ -376,8 +400,221 @@ def test_an_interrupted_turn_says_so_and_is_not_asked_for_again(
     settings: Settings, pieces: list[str], moves: dict[Grade, Move | None], asked: Asked
 ) -> None:
     session = Interrupted(*pieces)
-    stream = Interviewer(session, TREE, SOURCES).next_question(LAST, moves)
+    stream = Interviewer(session, TREE, SOURCES).next_question([LAST], moves)
     assert asyncio.run(read(stream))[1] == asked
     assert session.calls == 1
     end = turns_logged(settings)[-1]
     assert (end["interrupted"], end["retries"], end["error"]) == (True, 0, None)
+
+
+UNCLEAR = Exchange("A-c1", "Why a cache?", "It helps, kind of")
+SILENT = Exchange("A-c1", "Why a cache?", " \n")
+REPHRASED = Exchange("A-c1", "What is the cache good for?", "Things", "Rephrase")
+FOLLOWED = Exchange("A-c1", "Helps with what?", "Speed", "Follow up")
+CLEAR = "Met or Partially met or Not met"
+
+
+@pytest.mark.parametrize(
+    ("exchanges", "steps", "first_line"),
+    [
+        ([UNCLEAR], True, f"{CLEAR} or Follow up or Rephrase"),
+        ([UNCLEAR, REPHRASED], True, f"{CLEAR} or Follow up"),
+        ([UNCLEAR, FOLLOWED], True, f"{CLEAR} or Not answered"),
+        ([UNCLEAR, REPHRASED, FOLLOWED], True, f"{CLEAR} or Not answered"),
+        ([UNCLEAR], False, f"{CLEAR} or Not answered"),
+        ([SILENT], True, "Rephrase"),
+        ([SILENT, replace(REPHRASED, answer="")], True, "Follow up"),
+        ([SILENT, replace(REPHRASED, answer=""), replace(FOLLOWED, answer="")], True, None),
+        ([SILENT], False, None),
+        ([UNCLEAR, replace(FOLLOWED, answer="")], True, f"{CLEAR} or Not answered"),
+    ],
+)
+def test_what_an_answer_can_lead_to(
+    exchanges: list[Exchange], steps: bool, first_line: str | None
+) -> None:
+    first_line = first_line or "Not answered"
+    verdict = first_line.split(" or ")[-1]
+    claude = FakeModelClient({ROLE: [[f"{verdict}\nWhy?"]]})
+    _, asked = answer(claude, NEXT, exchanges, steps)
+    assert verdict in (asked.grade, asked.step)
+    prompt = claude.prompts[0][1]
+    assert f"The first line can only be: {first_line}.\n" in f"{prompt}\n"
+    # The next statements, only for the grades that can come.
+    assert ("If your grade is Met" in prompt) == ("Met" in first_line)
+    assert ("Not answered, ask about" in prompt) == ("Not answered" in first_line)
+
+
+@pytest.mark.parametrize("line", ["Follow up", "follow-up", "**Follow Up**"])
+def test_a_step_that_was_taken_is_not_taken_again(line: str) -> None:
+    once = [f"{line}\n", "Helps with what?"]
+    claude = FakeModelClient({ROLE: [once]})
+    pieces, asked = answer(claude, NEXT, [UNCLEAR], steps=True)
+    assert (pieces, asked) == (
+        ["Helps with what?"],
+        Asked("Helps with what?", None, step="Follow up"),
+    )
+    claude = FakeModelClient({ROLE: [once, ["Partially met\nWhy?"]]})
+    pieces, asked = answer(claude, NEXT, [UNCLEAR, FOLLOWED], steps=True)
+    assert (pieces, asked) == (["Why?"], Asked("Why?", "Partially met"))
+    assert f"only {CLEAR} or Not answered, then" in claude.prompts[1][1]
+
+
+def test_claude_gets_all_that_was_said_about_the_claim() -> None:
+    claude = FakeModelClient({ROLE: [["Met\nWhy?"]]})
+    exchanges = [SILENT, REPHRASED, FOLLOWED]
+    answer(claude, NEXT, exchanges, steps=True)
+    prompt = claude.prompts[0][1]
+    assert blocks(prompt)[:6] == [
+        ("Your question was:", "Why a cache?"),
+        ("You then asked it in other words:", "What is the cache good for?"),
+        ("The person's answer:", "Things"),
+        ("You then asked this follow up:", "Helps with what?"),
+        ("The person's answer:", "Speed"),
+        ("All of that was about this statement:", "Statement A-c1\n\nLines of A-c1."),
+    ]
+    assert prompt.count("The person did not answer.") == 1
+
+
+async def heard(
+    claims: list[str], *items: tuple[float, str | None], prompted: str | None = None
+) -> tuple[list[str], list[str]]:
+    """The answers to a question about each of these claims, and the prompts shown meanwhile."""
+    said: asyncio.Queue[str | None] = asyncio.Queue()
+    shown: list[str] = []
+
+    async def say(text: str) -> None:
+        shown.append(text)
+
+    async def person() -> None:
+        for seconds, item in items:
+            await asyncio.sleep(seconds)
+            said.put_nowait(item)
+
+    listener = Listener(said, say, silence=0.5, prompted=prompted)
+    async with asyncio.TaskGroup() as group:
+        group.create_task(person())
+        answers = [await listener.answer(claim) for claim in claims]
+    return answers, shown
+
+
+def test_the_wait_for_an_answer() -> None:
+    async def waits() -> None:
+        assert await heard(["A-c1"], (0, "Because")) == (["Because"], [])
+        assert await heard(["A-c1"], (0.75, "Because")) == (["Because"], [SILENCE_PROMPT])
+        assert await heard(["A-c1"]) == ([""], [SILENCE_PROMPT])
+        typing = [(0.2, None)] * 4
+        assert await heard(["A-c1"], *typing, (0.2, "Because")) == (["Because"], [])
+
+    asyncio.run(waits())
+
+
+def test_the_first_silence_about_a_claim_gets_the_prompt_and_a_later_one_does_not() -> None:
+    async def waits() -> None:
+        # A quick but vague answer, then silence on the follow up, and on one more question.
+        assert await heard(["A-c1"] * 3, (0, "Kind of")) == (["Kind of", "", ""], [SILENCE_PROMPT])
+        assert await heard(["A-c1", "A-c2"]) == (["", ""], [SILENCE_PROMPT] * 2)
+        assert await heard(["A-c1"], prompted="A-c1") == ([""], [])
+
+    asyncio.run(waits())
+
+
+@pytest.mark.parametrize(
+    ("script", "answers", "transcript", "logged"),
+    [
+        (
+            [["Hello! Q1?"], ["Follow up\nHow so?"], ["Met\nQ2?"]],
+            ["It helps, kind of", "It saves the slow lookups"],
+            ["Hello! Q1?", "> It helps, kind of", "How so?", "> It saves the slow lookups", "Q2?"],
+            ["ask.followup"],
+        ),
+        (
+            [
+                ["Hello! Q1?"],
+                ["Rephrase\nQ1, simpler?"],
+                ["Follow up\nAny part of it?"],
+                ["Not answered\nLet us go on. Q2?"],
+            ],
+            [],
+            [
+                "Hello! Q1?",
+                SILENCE_PROMPT,
+                "Q1, simpler?",
+                "Any part of it?",
+                "Let us go on. Q2?",
+            ],
+            ["ask.silence_prompt", "ask.rephrase", "ask.followup", "ask.not_answered"],
+        ),
+    ],
+    ids=["vague", "silent"],
+)
+def test_the_transcript_shows_each_step(
+    settings: Settings,
+    tmp_path: Path,
+    script: list[ScriptedAnswer],
+    answers: list[str],
+    transcript: list[str],
+    logged: list[str],
+) -> None:
+    """The loop that the interview will run (R40), for one claim."""
+    workspace, tree = make_workspace(settings, tmp_path, "word\n" * 600)
+    (workspace / "topics.json").write_text(
+        tree.model_copy(update={"needs_review": False}).model_dump_json(exclude_none=True), "utf-8"
+    )
+    models = load_model_config(tmp_path)
+    interview = create_interview(settings, models, workspace.name, PROMPTS_VERSION, 30, seed=1)
+    run = PolicyRun(adaptive, interview.tree, seed=1, expected=30)
+    claude = FakeModelClient({ROLE: script})
+    said: asyncio.Queue[str | None] = asyncio.Queue()
+
+    async def say(text: str) -> None:
+        interview.add_turn("interviewer", text, datetime.now(UTC), datetime.now(UTC))
+
+    async def one_claim() -> None:
+        async with claude.open_session(ROLE, SYSTEM_PROMPT) as session:
+            interviewer = Interviewer(session, TREE, SOURCES)
+            assert run.move
+            first = interview.add_move(run.move)
+            _, asked = await read(interviewer.first_question(run.move))
+            await say(asked.text)
+            exchanges: list[Exchange] = []
+            listener = Listener(said, say, silence=0.05)
+            left = iter(answers)
+            while asked.grade is None:
+                if text := next(left, None):
+                    said.put_nowait(text)
+                reply = await listener.answer(first.claim_id)
+                if reply:
+                    interview.add_turn("user", reply, datetime.now(UTC), datetime.now(UTC))
+                exchanges.append(Exchange(first.claim_id, asked.text, reply, asked.step))
+                _, asked = await read(interviewer.next_question(exchanges, run.next_moves()))
+                if asked.grade:
+                    run.answer(asked.grade)
+                    interview.add_move(run.move)
+                await say(asked.text)
+
+    asyncio.run(one_claim())
+    saved = load_interview(interview.folder)
+    shown = [f"{'> ' if turn.speaker == 'user' else ''}{turn.text}" for turn in saved.turns]
+    assert shown == transcript
+    # The steps belong to the move before them.
+    assert [move.turn for move in saved.moves] == [1, len(transcript)]
+    steps = ("ask.followup", "ask.rephrase", "ask.silence_prompt", "ask.not_answered")
+    lines = [json.loads(line) for line in settings.log_file.read_text("utf-8").splitlines()]
+    events = [line for line in lines if line["event"] in steps]
+    assert [event["event"] for event in events] == logged
+    assert {event["claim"] for event in events} == {saved.moves[0].claim_id}
+
+
+def test_the_command_asks_again_about_the_same_claim(
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    workspace, _ = make_workspace(settings, tmp_path, "word\n" * 600)
+    script = [["Hello! Why?"], ["Rephrase\nHow come?"], ["Met\nBye!"]]
+    code, claude = spike(workspace, monkeypatch, ["", "Because"], "--questions", "1", script=script)
+    assert (code, len(claude.prompts)) == (0, 3)
+    first, second = re.findall(r"\[1\. (.+), for (\S+):", capsys.readouterr().out)
+    assert (first[0], second[0]) == ("Rephrase", "Met")
+    assert first[1] == second[1]

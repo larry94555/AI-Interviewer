@@ -82,7 +82,8 @@ async def _timed_interrupt(session: ModelSession) -> float:
 async def questions_spike(client: ModelClient, workspace: Path, questions: int) -> None:
     """Ask the user some questions about the content in the console. Nothing of it is saved.
 
-    After each answer it prints what the interview keeps to itself: the claim and the grade.
+    After each answer it prints what the interview keeps to itself: the claim and the grade, or
+    the step if Claude asks about the same claim again.
     """
     folder = workspace.resolve()
     view = read_tree(folder.parent, folder.name)
@@ -92,12 +93,17 @@ async def questions_spike(client: ModelClient, workspace: Path, questions: int) 
     sources = claim_sources(folder, view.tree)
     claims = {claim.id: claim.text for _, topic in view.tree.walk() for claim in topic.claims}
     run = PolicyRun(POLICIES[INTERVIEW_POLICY], view.tree, secrets.randbelow(2**32), questions)
-    print(f"Type each answer on one line and press Enter. To end it, type {STOP}.\n")
+    print(
+        f"Type each answer on one line and press Enter. Only Enter: no answer. To end it, type "
+        f"{STOP}.\n"
+    )
     async with client.open_session(ROLE, INTERVIEWER_PROMPT) as session:
         interviewer = Interviewer(session, view.tree, sources)
         assert run.move  # a tree without problems has claims to ask about
         asked = await _printed(interviewer.first_question(run.move))
-        for number in range(1, questions + 1):
+        number = 1
+        exchanges: list[Exchange] = []  # about the current claim
+        while run.move and number <= questions:
             move = run.move
             # It holds up the event loop, but nothing else runs in it now.
             try:
@@ -109,13 +115,14 @@ async def questions_spike(client: ModelClient, workspace: Path, questions: int) 
             moves = run.next_moves()
             if number == questions:
                 moves = dict.fromkeys(moves)  # no further question: Claude says goodbye
-            last = Exchange(move.claim_id, asked.text, answer)
-            asked = await _printed(interviewer.next_question(last, moves))
-            assert asked.grade
-            run.answer(asked.grade)
-            print(f"  [{number}. {asked.grade}, for {move.claim_id}: {claims[move.claim_id]}]\n")
-            if run.move is None:
-                break
+            exchanges.append(Exchange(move.claim_id, asked.text, answer, asked.step))
+            asked = await _printed(interviewer.next_question(exchanges, moves))
+            result = asked.grade or asked.step
+            print(f"  [{number}. {result}, for {move.claim_id}: {claims[move.claim_id]}]\n")
+            if asked.grade:  # else Claude asked about the same claim again
+                run.answer(asked.grade)
+                exchanges = []
+                number += 1
 
 
 async def _printed(turn: AsyncIterator[str | Asked]) -> Asked:
