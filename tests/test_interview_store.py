@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -212,7 +213,7 @@ def test_after_a_failed_save_the_next_one_is_right(
     path_open = Path.open
 
     def open_to_read(file: Path, mode: str = "r", *rest: Any, **named: Any) -> Any:
-        if mode == "r+b":
+        if mode not in ("r", "rb"):
             full(0)
         return path_open(file, mode, *rest, **named)
 
@@ -230,6 +231,30 @@ def test_after_a_failed_save_the_next_one_is_right(
     interview.add_turn("user", "Short", START, START)
     assert load_interview(interview.folder).turns == interview.turns
     assert [turn.text for turn in interview.turns][-2:] == ["And why?", "Short"]
+
+
+def test_a_save_that_failed_in_one_file_does_not_count_in_the_other(
+    interview: Interview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex's example: a complete line stays in the file although its save failed."""
+
+    def failing(save: Callable[[], object], file: str) -> None:
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "fsync", lambda _: (_ for _ in ()).throw(OSError(5, "I/O error")))
+            with pytest.raises(InterviewError, match="I/O error"):
+                save()
+        assert (interview.folder / file).read_bytes().endswith(b"}\n")
+
+    failing(lambda: interview.add_move(MOVES[0]), "policy.jsonl")
+    interview.add_turn("user", "Hello", START, START)
+    again = load_interview(interview.folder)
+    assert (len(again.turns), again.moves) == (1, ())
+
+    failing(lambda: interview.add_turn("user", "Lost", START, START), "transcript.jsonl")
+    assert interview.add_move(MOVES[0]).turn == 2
+    again = load_interview(interview.folder)
+    assert [turn.text for turn in again.turns] == ["Hello"]
+    assert again.pending_move == interview.pending_move == again.moves[0]
 
 
 def test_an_interview_that_is_open_twice_loses_nothing(

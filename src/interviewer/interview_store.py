@@ -175,6 +175,8 @@ class Interview:
                 # Both, because a move names a turn.
                 self._turns.check()
                 self._moves.check()
+                self._turns.clean()
+                self._moves.clean()
                 lines.add(entry)
         except LockError as error:
             raise InterviewError(str(error)) from error
@@ -186,7 +188,7 @@ class _Lines[Line: (Turn, SavedMove)]:
     def __init__(self, file: Path, kind: type[Line]) -> None:
         self._file = file
         self.saved: list[Line] = []
-        self._failed: list[bytes] = []  # the lines that could not be saved since the last one
+        self._failed = b""  # the last line that could not be saved
         data = self._bytes()
         # The app ended while it wrote a line that has no end, so nobody was told it was saved.
         self._complete = data[: data.rfind(b"\n") + 1]
@@ -213,7 +215,7 @@ class _Lines[Line: (Turn, SavedMove)]:
         """Refuse a file with lines that this object does not know, so that none is lost."""
         data = self._bytes()
         rest = data.removeprefix(self._complete)
-        known = data.startswith(self._complete) and (b"\n" not in rest or rest in self._failed)
+        known = data.startswith(self._complete) and (b"\n" not in rest or rest == self._failed)
         if not known:
             log_event(logging.ERROR, "interview.save_refused", file=self._file)
             raise InterviewError(
@@ -221,21 +223,26 @@ class _Lines[Line: (Turn, SavedMove)]:
                 "more is saved from here. Open the interview again"
             )
 
+    def clean(self) -> None:
+        """Take out what a save that failed has left, also a complete line. ``check`` it first."""
+        try:
+            if self._file.stat().st_size > len(self._complete):
+                with self._file.open("r+b") as file:
+                    file.truncate(len(self._complete))
+                    os.fsync(file.fileno())
+        except OSError as error:
+            raise self._save_error(error) from error
+
     def add(self, entry: Line) -> None:
         start = time.perf_counter()
         line = entry.model_dump_json().encode() + b"\n"
         try:
-            with self._file.open("r+b") as file:
-                # Normally the end. If not, what follows is of a line that could not be saved.
-                file.seek(len(self._complete))
-                file.truncate()
+            with self._file.open("ab") as file:
                 _write(file, line)
         except OSError as error:
-            self._failed.append(line)
-            log_event(logging.ERROR, "interview.save_failed", file=self._file, error=error.strerror)
-            raise InterviewError(f"cannot write {self._file}: {error.strerror}") from error
+            self._failed = line
+            raise self._save_error(error) from error
         self._complete += line
-        self._failed.clear()
         self.saved.append(entry)
         log_event(
             logging.INFO,
@@ -244,6 +251,10 @@ class _Lines[Line: (Turn, SavedMove)]:
             number=entry.number,
             seconds=round(time.perf_counter() - start, 3),
         )
+
+    def _save_error(self, error: OSError) -> InterviewError:
+        log_event(logging.ERROR, "interview.save_failed", file=self._file, error=error.strerror)
+        return InterviewError(f"cannot write {self._file}: {error.strerror}")
 
 
 def create_interview(
