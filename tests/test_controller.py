@@ -21,13 +21,15 @@ from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIO
 from websockets.sync.client import ClientConnection, connect
 
 from interviewer import controller
+from interviewer.accuracy import accuracy
 from interviewer.ask import PROMPTS_VERSION, SILENCE_PROMPT
 from interviewer.config import SETTINGS, Settings
 from interviewer.controller import Controller, _LiveInterview
-from interviewer.interview_store import Interview, InterviewError, load_interview
+from interviewer.interview_store import Interview, InterviewError, LiveScores, load_interview
 from interviewer.model import ModelError
 from interviewer.policy import TARGET_ACCURACY
 from interviewer.regenerate import Regenerator
+from interviewer.score import Grade, reported_mastery, topic_scores
 from interviewer.server import HOST, new_server
 from interviewer.tree import load_tree
 
@@ -180,6 +182,11 @@ def test_an_interview_is_asked_answered_ended_and_saved(
     assert interview.turns[1].started < interview.turns[1].ended  # since the typing began
     assert interview.end and interview.end.reason == "user"
     assert interview.end.left_open == interview.moves[-1].claim_id
+    # The last grade was saved with the last move, so the end does not repeat it.
+    grades = [move.live and (move.live.claim_id, move.live.grade) for move in interview.moves]
+    first, second, _ = (move.claim_id for move in interview.moves)
+    assert grades == [None, (first, "Met"), (second, "Not met")]
+    assert interview.end.live is None
     info = interview.info
     assert (info.language, info.minutes, info.target_accuracy) == ("ENGLISH", 30, 90)
     assert (info.prompts, info.expected_questions) == (PROMPTS_VERSION, 25)
@@ -211,6 +218,9 @@ def test_when_the_time_is_up_the_last_answer_still_counts(
     assert said(interview)[1:] == [("The last answer", None), ("Thank you.", None)]
     assert len(interview.moves) == 1
     assert interview.end and (interview.end.reason, interview.end.left_open) == ("time", None)
+    # No move follows the last answer, so only the end has its grade.
+    assert interview.end.live and interview.end.live.grade == "Met"
+    assert interview.end.live.claim_id == interview.moves[0].claim_id
 
 
 def test_it_ends_early_once_all_that_it_can_reach_is_covered(
@@ -229,6 +239,54 @@ def test_it_ends_early_once_all_that_it_can_reach_is_covered(
     assert interview.end and interview.end.reason == "target"
     assert len(interview.moves) == topics
     assert interview.info.minutes == 240  # as in the file now, not when the app started
+
+
+def test_each_move_is_saved_with_the_live_scores_and_coverage_ends_the_interview(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    """With the target of 90. No subtopic opens up, because no answer is good."""
+    Path("interviewer.toml").write_text("interview_minutes = 240", "utf-8")
+    given: list[Grade] = ["Partially met", "Not answered"]  # then only Not met
+    script = [given[0], "Rephrase", "Follow up", given[1]]  # the two steps give no grade
+    with page(Claude(*script, *["Not met"] * 200)) as websocket:
+        begin(websocket, workspace)
+        note = None
+        while not note:
+            answer(websocket, "Hm")
+            while (message := websocket.receive_json()).get("state") != "listening":
+                if message["type"] == "note":
+                    note = message["message"]
+                    break
+            else:
+                asked[id(websocket)] = message["question"]
+        until(websocket, "idle")
+    assert "Every topic" in note
+
+    interview = the_interview(settings)
+    first, *others = interview.moves
+    assert interview.end and interview.end.live
+    assert first.live is None  # nothing was answered yet
+    saved = [*(move.live for move in others), interview.end.live]
+    grades: dict[str, Grade] = {}
+    for move, live in zip(interview.moves, saved, strict=True):
+        grades[move.claim_id] = given.pop(0) if given else "Not met"
+        scores = topic_scores(interview.tree, grades)
+        assert live == LiveScores(
+            claim_id=move.claim_id,
+            grade=grades[move.claim_id],
+            mastery=reported_mastery(scores),
+            accuracy=accuracy(scores).reported(),
+        )
+    # Every main topic is covered, and none of them by a single answer.
+    chances = [topic.reported() for topic in accuracy(scores).topics]
+    assert len(chances) == len(interview.tree.topics) < len(grades)
+    assert min(chances) >= TARGET_ACCURACY
+
+    updates = events(settings, "live.update")
+    assert [(u["answers"], u["mastery"], u["accuracy"]) for u in updates] == [
+        (number, live.mastery, live.accuracy) for number, live in enumerate(saved, 1) if live
+    ]
 
 
 def test_silence_gets_the_prompt_and_then_the_question_in_other_words(

@@ -19,6 +19,7 @@ from interviewer.ingest import ContentError, content_hash, ingest, locked_files
 from interviewer.interview_store import (
     Interview,
     InterviewError,
+    LiveScores,
     create_interview,
     load_interview,
 )
@@ -31,6 +32,7 @@ START = datetime(2026, 12, 29, 9, 30, 0, 123456, tzinfo=UTC)
 # Line ends of all kinds, which must not end a line of the file.
 ANSWER = 'It "caches"\r\nthe résumé\u2028in C:\\temp 🙂\x85\n'
 MOVES = [Move("A", "A-c1", "breadth floor"), Move("B", "B-c2", "new round")]
+LIVE = LiveScores(claim_id="A-c1", grade="Partially met", mastery=13.33, accuracy=41.5)
 
 
 @pytest.fixture
@@ -78,7 +80,7 @@ def fill(interview: Interview) -> None:
     interview.add_move(MOVES[0])
     interview.add_turn("interviewer", "What is it for?", START, START + timedelta(seconds=2))
     interview.add_turn("user", ANSWER, START + timedelta(seconds=3), START + timedelta(seconds=9))
-    interview.add_move(MOVES[1])
+    interview.add_move(MOVES[1], LIVE)
     interview.add_turn("interviewer", "And why?", START, START)
 
 
@@ -98,6 +100,7 @@ def test_turns_and_moves_are_read_back_exactly(interview: Interview, settings: S
     # Each move names the turn that asks its question.
     assert [(move.number, move.turn) for move in again.moves] == [(1, 1), (2, 3)]
     assert [Move(move.topic_id, move.claim_id, move.reason) for move in again.moves] == MOVES
+    assert [move.live for move in again.moves] == [None, LIVE]
 
     assert len(events(settings, "interview.saved")) == 6
     log = settings.log_file.read_text("utf-8")
@@ -351,6 +354,44 @@ def test_the_end_says_whether_the_last_claim_was_left_open(interview: Interview)
     (interview.folder / "end.json").write_text("{}", "utf-8")
     with pytest.raises(InterviewError, match="does not say how the interview ended"):
         load_interview(interview.folder)
+
+
+def test_a_grade_is_saved_with_the_next_move_or_with_the_end_but_not_twice(
+    interview: Interview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex's example."""
+    fill(interview)
+    later = LIVE.model_copy(update={"claim_id": "B-c2"})
+    interview.add_turn("user", "Because", START, START)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", lambda _: (_ for _ in ()).throw(OSError(5, "I/O error")))
+        with pytest.raises(InterviewError, match="I/O error"):
+            interview.add_move(Move("C", "C-c1", "new round"), later)
+    other = interview.folder.with_name("other")
+    shutil.copytree(interview.folder, other)
+    interview.finish("user", later)  # its move is not saved, so the grade would be lost
+    assert load_interview(interview.folder).end == interview.end
+    assert interview.end and interview.end.live == later
+
+    (other / "policy.jsonl").write_bytes((interview.folder / "policy.jsonl").read_bytes())
+    again = load_interview(other)
+    again.add_move(Move("C", "C-c1", "new round"), later)
+    assert again.finish("user", later).live is None
+    assert [move.live for move in load_interview(other).moves] == [None, LIVE, later]
+
+
+def test_an_interview_from_before_the_live_scores_can_still_be_read(interview: Interview) -> None:
+    fill(interview)
+    interview.finish("user", LIVE.model_copy(update={"claim_id": "B-c2"}))
+    assert interview.end and interview.end.live
+    assert load_interview(interview.folder).end == interview.end
+    for name, saved in {"policy.jsonl": interview.moves, "end.json": [interview.end]}.items():
+        old = "".join(entry.model_dump_json(exclude={"live"}) + "\n" for entry in saved if entry)
+        assert "live" not in old
+        (interview.folder / name).write_bytes(old.encode())
+    again = load_interview(interview.folder)
+    assert [move.live for move in again.moves] == [None, None]
+    assert again.end and (again.end.reason, again.end.live) == ("user", None)
 
 
 def test_an_interrupted_question_was_not_asked(interview: Interview) -> None:
