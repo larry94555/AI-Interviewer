@@ -55,6 +55,7 @@ interviewer tree check topics.json
 interviewer tree weights topics.json
 interviewer score topics.json grades.json
 interviewer grade C:\path\to\the\interview
+interviewer gate C:\path\to\the\interview
 interviewer harness simulate --profile core_only --runs 1000
 interviewer harness replay --policy adaptive --profile one_branch_deep
 interviewer harness run
@@ -171,6 +172,8 @@ It writes two files in the folder of the interview:
 - `grading.json` has the model, whether Claude had the lines of the content (`sources`), and `stated`: the Mastery and Accuracy Scores that Claude believes follow from its grades. They are **not the result**, because Claude calculates less exactly than the app, though it gets the same rules and settings; a later step works out the scores and compares them.
 
 If it stops halfway, such as at a usage cap, run it again for the rest: each grade is saved at once. If the model was changed meanwhile, or the content was removed or came back, it starts over, so that all grades of an interview are made in the same way. An interview that is graded already is not graded again; for that, such as with another model, move the two files away. One interview is graded at a time. The log has `grade.start`, `grade.claim` for each grade and `grade.end`, never what was said.
+
+`gate` checks what `grade` wrote, before any score is worked out from it. Give it the same folder. It does not call Claude and changes no file. Each line of `scoring_inputs.jsonl` must have the right form, name a claim and a topic of the interview's topic tree, the question that asked about that claim, and exactly your answers to it. If you said nothing, the grade must be `Not answered`, without a quote. A claim that was left open when the interview ended must have no line. It prints how many lines passed each check, and each line that did not, with the reason. A line that fails one check is not looked at by the next. `The interview:` means a problem that is not in one line, such as when the app crashed before you could answer the last question. Do not rename the folder of an interview, because its lines name it. The log has `gate.check` for each check. The scores come in a later step.
 
 `harness simulate` makes up candidates whose true knowledge is known, to test the scores before any real interview. It does not call Claude. Each run is one candidate on the same made up topic tree: the kind of candidate decides what they truly know of every claim, and a simulated grader then grades every claim, with mistakes. The kinds are `core_only`, `one_branch_deep`, `details_without_core`, `uniform_partial`, `misconception_prone`, `evasive` and `random`. It prints the true mastery (the Mastery Score of what they truly know) and two scores from the simulated grader: if every claim were answered, and if every claim were asked. The two differ only for `evasive`, who does not answer everything and so scores lower. The simulated grader is wrong 1 time in 10, which is an assumption, not a measurement. `--seed 2` gives another tree and other candidates; the same seed always gives the same ones.
 
