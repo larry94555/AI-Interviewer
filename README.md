@@ -54,6 +54,7 @@ interviewer topics build C:\path\to\the\workspace
 interviewer tree check topics.json
 interviewer tree weights topics.json
 interviewer score topics.json grades.json
+interviewer grade C:\path\to\the\interview
 interviewer harness simulate --profile core_only --runs 1000
 interviewer harness replay --policy adaptive --profile one_branch_deep
 interviewer harness run
@@ -65,7 +66,7 @@ interviewer harness calibrate
 
 **Interview** on that page interviews you about your content by typing. Pick the content: it needs a topic tree (see `topics build` below) that you have looked over, with that box ticked on the page Topic tree. Please do not look at the content during the interview; the app does not check it. Press Enter to send an answer, or Shift+Enter for a new line. If an answer is too vague, Claude asks one follow up. If a question is not clear, say so, and Claude asks it in other words. If you stay silent for 20 seconds there is a gentle prompt, and after another 20 the question comes in other words; while there is text in the box, the app waits.
 
-The interview ends when its time is up, 30 minutes by default: no new question comes, and you have 2 more minutes to send your last answer. It ends earlier when every topic that it can still reach is covered, or when you press **End the interview**. Closing or reloading the page and stopping the app end it too, and you cannot go on with it later. There is no final score yet.
+The interview ends when its time is up, 30 minutes by default: no new question comes, and you have 2 more minutes to send your last answer. It ends earlier when every topic that it can still reach is covered, or when you press **End the interview**. Closing or reloading the page and stopping the app end it too, and you cannot go on with it later. Then have it graded with `interviewer grade` (see below). There is no final score yet.
 
 **This uses your Claude plan:** one call to the `interviewer` role's model for each answer and one to start, and one or two more when an answer of Claude cannot be used. Each interview is a run of its own for the usage caps below. If Claude cannot answer, the page says why, the clock stops, and you can try again.
 
@@ -159,6 +160,17 @@ The `Asked` column shows how much of a topic was asked, such as `4 of 12` of its
 The `Accuracy` column shows how sure it is that the claims asked stand for the whole topic. It is the chance, in percent, that the topic's score would change by at most 10 points if all its claims were asked. The Accuracy Score is the average of that column over the topics that were reached, by their points. With no answers it is 0; a score just above that is shown as 0.01. It is 100 only when the claims still open can no longer move any reached topic by more than 10 points, which is always so when every claim of those topics has a grade. It says nothing about topics that were not reached: `Weight reached` shows those. `Scoring rule` names the rule for the grades, such as that a skipped question counts as wrong. The last line names the settings behind the Accuracy Score: what it expects of a topic before the first answer (`priors v2`, fitted on test interviews, one for each level of the tree; `harness fit` below), and how the chances are corrected to how often such chances turned out right in test interviews (`calibration v2`; `harness calibrate` below). The correction works in steps, so one more answer can leave the number of a topic the same. A tree with more than 15 claims in one topic is refused.
 
 `score` does not call Claude. For now you write the grades by hand; later they come from the interview.
+
+`grade` has Claude give the final grades of an interview that is over. Give it the folder of the interview, which the page names at its end, in quotes if there is a space in it. The `grader` role's model grades each claim that was asked three times, each time by all that you said about it: `Met`, `Partially met`, `Not met` or `Not answered`. **This uses your Claude plan:** three calls for each claim with an answer and one at the end, so about 76 for 25 questions, and up to two more for each answer that cannot be used. It prints the number before it starts. Claude gets the claim, its lines of the content, the questions about it and your answers. If the content was changed or removed since the interview, it grades without the lines and says so.
+
+Every grade must quote your own words. The app looks each quote up in your answer, and asks again if it is not there. An answer that only pretends to know, and "I don't know", are `Not met`. If you said nothing about a claim, the app itself writes `Not answered`. If the interview ended before you could answer the last question, that claim is left out.
+
+It writes two files in the folder of the interview:
+
+- `scoring_inputs.jsonl` has three lines for each claim, one for each time it was graded: the grade, the turns of `transcript.jsonl` with the question and your answers, and each quote with its place in the turn. `start` and `end` count characters from 0.
+- `grading.json` has the model, and `stated`: the Mastery and Accuracy Scores that Claude believes follow from its grades. They are **not the result**, because Claude calculates less exactly than the app; a later step works out the scores and compares them.
+
+If it stops halfway, such as at a usage cap, run it again for the rest: each grade is saved at once. An interview that is graded already is not graded again; for that, such as with another model, move the two files away. One interview is graded at a time. The log has `grade.start`, `grade.claim` for each grade and `grade.end`, never what was said.
 
 `harness simulate` makes up candidates whose true knowledge is known, to test the scores before any real interview. It does not call Claude. Each run is one candidate on the same made up topic tree: the kind of candidate decides what they truly know of every claim, and a simulated grader then grades every claim, with mistakes. The kinds are `core_only`, `one_branch_deep`, `details_without_core`, `uniform_partial`, `misconception_prone`, `evasive` and `random`. It prints the true mastery (the Mastery Score of what they truly know) and two scores from the simulated grader: if every claim were answered, and if every claim were asked. The two differ only for `evasive`, who does not answer everything and so scores lower. The simulated grader is wrong 1 time in 10, which is an assumption, not a measurement. `--seed 2` gives another tree and other candidates; the same seed always gives the same ones.
 
