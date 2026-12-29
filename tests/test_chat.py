@@ -11,17 +11,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import uvicorn
 from fake_model import FakeModelClient, FakeModelSession, ScriptedAnswer, fake_app
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
+from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 from websockets.sync.client import ClientConnection, connect
 
 from interviewer.chat import STARTS_OVER, Chat
 from interviewer.config import load_config
 from interviewer.logs import setup_logging
 from interviewer.model import ModelError, Reply
-from interviewer.server import HOST
+from interviewer.regenerate import Regenerator
+from interviewer.server import HOST, new_server
 
 URL = f"http://{HOST}:8760"
 WS = f"ws://{HOST}:8760/ws"
@@ -142,8 +143,7 @@ def running(claude: FakeModelClient) -> Iterator[tuple[ClientConnection, Callabl
     setup_logging(load_config().settings)
     with socket.create_server((HOST, 0)) as listener:
         address = f"{HOST}:{listener.getsockname()[1]}"
-        config = uvicorn.Config(fake_app(claude), log_config=None, timeout_graceful_shutdown=1)
-        server = uvicorn.Server(config)
+        server = new_server(fake_app(claude))
         thread = threading.Thread(target=server.run, args=([listener],))
         thread.start()
 
@@ -222,3 +222,26 @@ def test_an_error_in_the_app_ends_the_connection(monkeypatch: pytest.MonkeyPatch
         websocket.receive_json()
         websocket.send_json(text("a"))
         websocket.receive_json()
+
+
+def test_the_app_stops_properly_while_a_page_is_closing(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The connection takes a moment to close, as it can on Windows, and the app stops meanwhile.
+    closing = threading.Event()
+    lost = WebSocketsSansIOProtocol.connection_lost
+
+    def lose_later(self: WebSocketsSansIOProtocol, error: Exception | None) -> None:
+        closing.set()
+        self.loop.call_later(0.5, lost, self, error)
+
+    ended: list[bool] = []
+
+    async def stop_writing(_: Regenerator) -> None:
+        ended.append(True)
+
+    monkeypatch.setattr(WebSocketsSansIOProtocol, "connection_lost", lose_later)
+    monkeypatch.setattr(Regenerator, "stop", stop_writing)
+    with running(FakeModelClient({})) as (page, stop):
+        page.close()
+        assert closing.wait(timeout=10)
+        stop()
+    assert ended == [True]  # the last step of the app, which an error before it would skip

@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.requests import HTTPConnection
+from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
 from interviewer import __version__
 from interviewer.chat import Chat
@@ -226,6 +227,29 @@ async def _answer(
         await send(Error(message=f"The app cannot do anything with {message.type} yet."))
 
 
+class _PageConnection(WebSocketsSansIOProtocol):
+    def shutdown(self) -> None:
+        """The app stops. uvicorn 0.58 raises an error here if the page is being closed just then.
+
+        That would skip the rest of what the app does at its end.
+        """
+        if self.transport.is_closing():
+            self.stop_keepalive()
+        else:
+            super().shutdown()
+
+
+def new_server(app: FastAPI) -> uvicorn.Server:
+    config = uvicorn.Config(
+        app,
+        ws=_PageConnection,
+        log_config=None,
+        access_log=False,
+        timeout_graceful_shutdown=STOP_SECONDS,
+    )
+    return uvicorn.Server(config)
+
+
 def serve(settings: Settings, models: ModelConfig, new_client: Callable[[], ModelClient]) -> None:
     """Run the app until Ctrl+C, and open it in the browser."""
     port = settings.port
@@ -244,10 +268,4 @@ def serve(settings: Settings, models: ModelConfig, new_client: Callable[[], Mode
         print("Press Ctrl+C to stop it.", flush=True)
         # The port is open, so the browser waits for the server if it is the faster one.
         webbrowser.open(url)
-        config = uvicorn.Config(
-            create_app(settings, models, new_client),
-            log_config=None,
-            access_log=False,
-            timeout_graceful_shutdown=STOP_SECONDS,
-        )
-        uvicorn.Server(config).run(sockets=[listener])
+        new_server(create_app(settings, models, new_client)).run(sockets=[listener])

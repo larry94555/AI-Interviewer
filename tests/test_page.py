@@ -12,7 +12,6 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-import uvicorn
 from fake_model import FakeModelClient, FakeModelSession, ScriptedAnswer, fake_app
 from playwright.sync_api import (
     Browser,
@@ -28,7 +27,7 @@ from test_regenerate import Writer, below, content_dir, workspace  # noqa: F401 
 from test_tree_edit import Json
 
 from interviewer.model import ModelError
-from interviewer.server import HOST
+from interviewer.server import HOST, new_server
 
 
 @pytest.fixture(scope="module")
@@ -56,8 +55,7 @@ def file(workspace: Path) -> Path:  # noqa: F811
 def url(file: Path, writer: FakeModelClient) -> Iterator[str]:
     """The address of the running app."""
     with socket.create_server((HOST, 0)) as listener:
-        config = uvicorn.Config(fake_app(writer), log_config=None, timeout_graceful_shutdown=1)
-        server = uvicorn.Server(config)
+        server = new_server(fake_app(writer))
         thread = threading.Thread(target=server.run, args=([listener],))
         thread.start()
         yield f"http://{HOST}:{listener.getsockname()[1]}"
