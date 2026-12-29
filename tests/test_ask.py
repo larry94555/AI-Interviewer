@@ -180,9 +180,7 @@ def test_claude_says_goodbye_when_nothing_is_left_to_ask() -> None:
     _, asked = answer(claude, {**NEXT, "Met": None, "Partially met": None})
     assert asked == Asked("Thank you!", "Met")
     prompt = claude.prompts[0][1]
-    assert (
-        "If your grade is Met or Partially met, the interview is over: thank" in prompt
-    )
+    assert "If your grade is Met or Partially met, the interview is over: thank" in prompt
     assert "If your grade is Not met or Not answered, ask about" in prompt
 
 
