@@ -435,7 +435,7 @@ The interview itself, typed: storage, the one call per turn interviewer, the con
 
 **Milestone test:** Larry runs a typed interview on that tree from the browser; it descends only after good answers, stops by its rule, and the folder holds the transcript and policy log.
 
-### R37. Interview storage (Medium) · item STORE-1 (part 1)
+### R37. Interview storage (Medium) · item STORE-1 (part 1) · Done in [PR #51](https://github.com/larry94555/ai-interviewer/pull/51)
 - One folder per interview: `transcript.jsonl` (every turn with timestamps and interruptions), `policy.jsonl` (each move and why), the `topics.json` snapshot, and the run metadata (model names, versions, seed, prompts version).
 - Append only writes that survive a crash.
 - Log lines: `interview.created`, `interview.saved`.
