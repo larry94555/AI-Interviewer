@@ -190,3 +190,23 @@ def test_another_web_site_cannot_change_a_setting(file: Path) -> None:
     client = TestClient(fake_app(), base_url=URL, headers={"origin": "https://example.com"})
     assert "Only the app's own page" in change(client, 403, max_topics=40)["error"]
     assert not file.exists()
+
+
+@pytest.mark.parametrize("theirs", ["max_topics = 30\nport = 9000\n", "max_topics = ", "wrong = 1"])
+@pytest.mark.parametrize("before", ["max_topics = 30\n", None])
+def test_a_change_by_another_program_meanwhile_is_not_overwritten(
+    file: Path, monkeypatch: pytest.MonkeyPatch, before: str | None, theirs: str
+) -> None:
+    if before:
+        file.write_text(before, "utf-8")
+    page = app()
+    check = settings_edit._check
+
+    def change_the_file_too(*arguments: Any) -> None:
+        file.write_text(theirs, "utf-8")
+        check(*arguments)
+
+    monkeypatch.setattr(settings_edit, "_check", change_the_file_too)
+    assert "was changed by another program just now" in change(page, 409, max_levels=2)["error"]
+    assert file.read_text("utf-8") == theirs
+    assert not list(file.parent.glob("*.tmp"))

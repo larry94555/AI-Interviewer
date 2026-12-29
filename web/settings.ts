@@ -23,18 +23,15 @@ const state = find("#settings-state");
 const save = find<HTMLButtonElement>("#settings-save");
 const discard = find<HTMLButtonElement>("#settings-discard");
 
-let shown: [Setting, Field][] = [];
+let shown: { setting: Setting; field: Field; before: string }[] = [];
 let visit = 0; // goes up when the settings are asked for, so that only the last answer is shown
 
-const typed = ({ limits }: Setting, field: Field) =>
-  limits ? Number(field.value) : field.value.trim();
-
-/** What was changed here and is not saved, by the name of the setting. */
+/** What was changed here and is not saved, by the name of the setting. Folders exactly as typed. */
 const changes = () =>
   Object.fromEntries(
     shown
-      .filter(([setting, field]) => field.value.trim() !== String(setting.value))
-      .map(([setting, field]) => [setting.name, typed(setting, field)]),
+      .filter(({ setting, field, before }) => !setting.fixed && field.value !== before)
+      .map(({ setting, field }) => [setting.name, setting.limits ? Number(field.value) : field.value]),
   );
 const changed = () => Object.keys(changes()).length > 0;
 
@@ -67,9 +64,12 @@ function origin({ source, fixed, default: usual, limits }: Setting): string {
 }
 
 function show(view: View): void {
-  shown = view.settings.map((setting) => [setting, makeField(setting)]);
+  shown = view.settings.map((setting) => {
+    const field = makeField(setting);
+    return { setting, field, before: field.value };
+  });
   fields.replaceChildren(
-    ...shown.map(([setting, field]) =>
+    ...shown.map(({ setting, field }) =>
       element(
         "div",
         { className: "setting" },

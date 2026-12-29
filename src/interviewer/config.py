@@ -144,14 +144,24 @@ SETTINGS = {
 
 def load_config() -> LoadedConfig:
     """Read and validate the settings; raise ``ConfigError`` naming whatever is wrong."""
+    return parse_config(*read_config_file())
+
+
+def read_config_file() -> tuple[Path | None, str]:
+    """The settings file with its text, or None if there is no such file."""
     config_file = _find_config_file()
+    return config_file, _read_text(config_file) if config_file else ""
+
+
+def parse_config(config_file: Path | None, text: str) -> LoadedConfig:
+    """The settings in effect with this text in the file."""
     # name -> (value, source); later sources replace earlier ones.
     raw: dict[str, tuple[object, str]] = {
         name: (setting.default, "default") for name, setting in SETTINGS.items()
     }
     if config_file:
         hint = " Put Windows paths in single quotes."
-        for name, value in read_toml(config_file, hint).items():
+        for name, value in _parse_toml(config_file, text, hint).items():
             _check_known(name, name, str(config_file))
             raw[name] = (value, str(config_file))
     for variable, value in os.environ.items():
@@ -181,14 +191,23 @@ def _find_config_file() -> Path | None:
     return path if path.exists() else None
 
 
-def read_toml(path: Path, hint: str = "") -> dict[str, Any]:
+def read_toml(path: Path) -> dict[str, Any]:
+    return _parse_toml(path, _read_text(path))
+
+
+def _read_text(path: Path) -> str:
     try:
         # utf-8-sig: Windows PowerShell 5.1 writes a byte order mark, which tomllib refuses.
-        return tomllib.loads(path.read_text(encoding="utf-8-sig"))
+        return path.read_text(encoding="utf-8-sig")
     except OSError as error:
         raise ConfigError(f"cannot read {path}: {error.strerror}") from error
     except UnicodeDecodeError as error:
         raise ConfigError(f"{path} is not saved as UTF-8 text") from error
+
+
+def _parse_toml(path: Path, text: str, hint: str = "") -> dict[str, Any]:
+    try:
+        return tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{path} is not valid TOML: {error}.{hint}") from error
 

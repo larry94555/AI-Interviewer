@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 08b8bfd4227128ea19734ed4d875f197a2c7ff0e9dea420ed3726167091b530b
+// Built from web/*.ts by "npm run build": do not edit. Sources: 9a8c6992c7e996c442ceeb072d2dc8690c95dc2d754b9b439e8f883e7d0dafea
 
 // dom.ts
 var find = (selector) => document.querySelector(selector);
@@ -99,9 +99,8 @@ var save = find("#settings-save");
 var discard = find("#settings-discard");
 var shown = [];
 var visit = 0;
-var typed = ({ limits }, field2) => limits ? Number(field2.value) : field2.value.trim();
 var changes = () => Object.fromEntries(
-  shown.filter(([setting, field2]) => field2.value.trim() !== String(setting.value)).map(([setting, field2]) => [setting.name, typed(setting, field2)])
+  shown.filter(({ setting, field: field2, before }) => !setting.fixed && field2.value !== before).map(({ setting, field: field2 }) => [setting.name, setting.limits ? Number(field2.value) : field2.value])
 );
 var changed = () => Object.keys(changes()).length > 0;
 function touch() {
@@ -126,10 +125,13 @@ function origin({ source, fixed, default: usual, limits }) {
   return `${from} Default: ${usual}.${limits ? ` From ${limits[0]} to ${limits[1]}.` : ""}`;
 }
 function show(view2) {
-  shown = view2.settings.map((setting) => [setting, makeField(setting)]);
+  shown = view2.settings.map((setting) => {
+    const field2 = makeField(setting);
+    return { setting, field: field2, before: field2.value };
+  });
   fields.replaceChildren(
     ...shown.map(
-      ([setting, field2]) => element(
+      ({ setting, field: field2 }) => element(
         "div",
         { className: "setting" },
         element("label", { htmlFor: field2.id }, setting.name),

@@ -588,3 +588,30 @@ def test_a_setting_of_the_environment_is_shown_as_such_and_a_broken_file_is_expl
     again.click()
     expect(page.get_by_label("port", exact=True)).to_have_value("9000")
     expect(page.locator("#settings-message")).to_be_empty()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no folders that end in a space")
+@pytest.mark.parametrize("fixed", [False, True])
+def test_a_folder_that_was_not_edited_stays_exactly_as_it_is(
+    page: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixed: bool
+) -> None:
+    file = tmp_path / "interviewer.toml"
+    folder = f"{tmp_path}/ends in a space "
+    before = "" if fixed else f"data_dir = '{folder}'\n"
+    file.write_text(before, "utf-8")
+    if fixed:
+        monkeypatch.setenv("INTERVIEWER_DATA_DIR", folder)
+    page.reload()
+    topics = open_settings(page)
+    state = page.locator("#settings-state")
+    expect(page.get_by_label("data_dir")).to_have_value(folder)
+    expect(page.get_by_role("button", name="Save settings")).to_be_disabled()
+    topics.fill("40")
+    page.get_by_role("button", name="Save settings").click()
+    expect(state).to_have_text("Saved.")
+    assert file.read_text("utf-8") == before + "max_topics = 40\n"
+    if not fixed:
+        page.get_by_label("data_dir").fill(folder + " ")
+        page.get_by_role("button", name="Save settings").click()
+        expect(state).to_have_text("Saved.")
+        assert file.read_text("utf-8") == f"data_dir = '{folder} '\nmax_topics = 40\n"

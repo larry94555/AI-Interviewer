@@ -16,6 +16,8 @@ from interviewer.config import (
     LoadedConfig,
     Settings,
     load_config,
+    parse_config,
+    read_config_file,
 )
 from interviewer.logs import check_log_file, log_event
 from interviewer.summaries import save
@@ -54,11 +56,53 @@ class SettingsView(_Model):
 
 def read_settings(in_use: Settings) -> SettingsView:
     """The settings as they are now. ``in_use``: those that the running app started with."""
-    config = load_config()
-    file = _file(config)
+    return _view(load_config(), in_use)
+
+
+def save_settings(in_use: Settings, edit: SettingsEdit) -> SettingsView:
+    """Write the changes to the settings file. All else in it stays, also the user's comments."""
+    start = time.perf_counter()
+    with _one_at_a_time:
+        # All that follows is about this text, also if another program changes the file meanwhile.
+        before = read_config_file()
+        config = parse_config(*before)
+        file = _file(config)
+        try:
+            for name, value in edit.changes.items():
+                _check(config, name, value)
+            if "data_dir" in edit.changes:
+                # Else the app could not start again, and this page could not put it right.
+                folder: Path = SETTINGS["data_dir"].check(edit.changes["data_dir"])
+                check_log_file(Settings(folder, "", ""))
+        except ConfigError as error:
+            log_event(logging.WARNING, "config.refused", settings=list(edit.changes))
+            raise SettingRefused(f"The change is not saved: {error}") from error
+        document = tomlkit.parse(before[1])
+        for name, value in edit.changes.items():
+            document[name] = _written(value)
+        text = document.as_string()
+        changed = parse_config(file, text)
+        if read_config_file() != before:
+            log_event(logging.WARNING, "config.conflict", file=file)
+            raise ConfigError(
+                f"{file} was changed by another program just now, so the change is not saved. "
+                "Save again to make it in the new file"
+            )
+        try:
+            # Not in place of a link, but where it leads to.
+            save(text.removesuffix("\n"), file.resolve())
+        except OSError as error:
+            log_event(logging.ERROR, "config.save_failed", file=file, error=error.strerror)
+            raise ConfigError(f"cannot write {file}: {error.strerror}") from error
+    seconds = round(time.perf_counter() - start, 3)
+    log_event(logging.INFO, "config.saved", file=file, settings=list(edit.changes), seconds=seconds)
+    return _view(changed, in_use)
+
+
+def _view(config: LoadedConfig, in_use: Settings) -> SettingsView:
     now = asdict(config.settings)
     return SettingsView(
-        file=str(file),
+        file=str(_file(config)),
         settings=[
             SettingView(
                 name=name,
@@ -74,38 +118,6 @@ def read_settings(in_use: Settings) -> SettingsView:
         ],
         waiting=[name for name, value in asdict(in_use).items() if value != now[name]],
     )
-
-
-def save_settings(in_use: Settings, edit: SettingsEdit) -> SettingsView:
-    """Write the changes to the settings file. All else in it stays, also the user's comments."""
-    start = time.perf_counter()
-    with _one_at_a_time:
-        config = load_config()
-        file = _file(config)
-        try:
-            for name, value in edit.changes.items():
-                _check(config, name, value)
-            if "data_dir" in edit.changes:
-                # Else the app could not start again, and this page could not put it right.
-                folder: Path = SETTINGS["data_dir"].check(edit.changes["data_dir"])
-                check_log_file(Settings(folder, "", ""))
-        except ConfigError as error:
-            log_event(logging.WARNING, "config.refused", settings=list(edit.changes))
-            raise SettingRefused(f"The change is not saved: {error}") from error
-        try:
-            text = file.read_text("utf-8-sig") if config.config_file else ""
-            document = tomlkit.parse(text)
-            for name, value in edit.changes.items():
-                document[name] = _written(value)
-            # Not in place of a link, but where it leads to.
-            save(document.as_string().removesuffix("\n"), file.resolve())
-        except OSError as error:
-            log_event(logging.ERROR, "config.save_failed", file=file, error=error.strerror)
-            raise ConfigError(f"cannot write {file}: {error.strerror}") from error
-        view = read_settings(in_use)
-    seconds = round(time.perf_counter() - start, 3)
-    log_event(logging.INFO, "config.saved", file=file, settings=list(edit.changes), seconds=seconds)
-    return view
 
 
 def _file(config: LoadedConfig) -> Path:
