@@ -131,6 +131,7 @@ def test_the_policy_gives_the_same_moves_again(interview: Interview) -> None:
     for _ in range(12):
         assert first.move
         interview.add_move(first.move)
+        interview.add_turn("interviewer", "Why?", START, START)
         first.answer("Met")
     loaded = load_interview(interview.folder)
     again = run(loaded)
@@ -183,11 +184,13 @@ def test_a_crash_at_any_byte_of_a_line_loses_only_that_line(
 ) -> None:
     fill(interview)
     data = (interview.folder / "transcript.jsonl").read_bytes()
+    moves = (interview.folder / "policy.jsonl").read_bytes()
     first, second = data.index(b"\n") + 1, data.index(b"\n", data.index(b"\n") + 1) + 1
     for cut in range(first, second):
         folder = tmp_path / "cut"
         shutil.copytree(interview.folder, folder)
         (folder / "transcript.jsonl").write_bytes(data[:cut])
+        (folder / "policy.jsonl").write_bytes(moves[: moves.index(b"\n") + 1])  # as it was then
         cut_short = load_interview(folder)
         assert cut_short.turns == interview.turns[:1]
         # The interview can go on, and the rest of the broken line is gone.
@@ -206,16 +209,93 @@ def test_after_a_failed_save_the_next_one_is_right(
     def full(_: int) -> None:
         raise OSError(28, "No space left on device")
 
+    path_open = Path.open
+
+    def open_to_read(file: Path, mode: str = "r", *rest: Any, **named: Any) -> Any:
+        if mode == "r+b":
+            full(0)
+        return path_open(file, mode, *rest, **named)
+
     with monkeypatch.context() as patch:
         patch.setattr(os, "fsync", full)
         with pytest.raises(InterviewError, match="cannot write .*No space left"):
             interview.add_turn("user", "A long answer that is not saved", START, START)
+        # Such as while a virus scanner has the file open: the line from before is still in it.
+        patch.setattr(Path, "open", open_to_read)
+        with pytest.raises(InterviewError, match="No space left"):
+            interview.add_turn("user", "Nor this one", START, START)
     assert len(interview.turns) == 3
-    assert len(events(settings, "interview.save_failed")) == 1
+    assert len(events(settings, "interview.save_failed")) == 2
 
     interview.add_turn("user", "Short", START, START)
     assert load_interview(interview.folder).turns == interview.turns
     assert [turn.text for turn in interview.turns][-2:] == ["And why?", "Short"]
+
+
+def test_an_interview_that_is_open_twice_loses_nothing(
+    interview: Interview, settings: Settings
+) -> None:
+    fill(interview)
+    other = load_interview(interview.folder)
+    interview.add_turn("user", "From the first", START, START)
+    for add in (
+        lambda: other.add_turn("user", "From the second", START, START),
+        lambda: other.add_move(Move("C", "C-c1", "new round")),  # its turn would be wrong
+    ):
+        with pytest.raises(InterviewError, match="changed somewhere else"):
+            add()
+    assert len(events(settings, "interview.save_refused")) == 2
+    interview.add_turn("interviewer", "I see.", START, START)  # the first goes on
+    again = load_interview(interview.folder)
+    assert (again.turns, again.moves) == (interview.turns, interview.moves)
+    assert [turn.text for turn in again.turns][-2:] == ["From the first", "I see."]
+
+
+def test_a_line_that_failed_here_but_was_read_elsewhere_is_kept(
+    interview: Interview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The line can be complete although the disk reported an error."""
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", lambda _: (_ for _ in ()).throw(OSError(5, "I/O error")))
+        with pytest.raises(InterviewError, match="I/O error"):
+            interview.add_turn("user", "Failed", START, START)
+    other = load_interview(interview.folder)
+    other.add_turn("user", "Next", START, START)
+    with pytest.raises(InterviewError, match="changed somewhere else"):
+        interview.add_turn("user", "Again", START, START)
+    assert [turn.text for turn in load_interview(interview.folder).turns] == ["Failed", "Next"]
+
+
+def test_after_a_crash_before_the_question_the_move_is_still_to_be_asked(
+    interview: Interview,
+) -> None:
+    fill(interview)
+    assert interview.pending_move is None
+    interview.add_move(Move("C", "C-c1", "new round"))
+    again = load_interview(interview.folder)  # the app ended here
+    assert again.pending_move == again.moves[-1]
+    with pytest.raises(ValueError, match="question of the last move"):
+        again.add_move(Move("A", "A-c2", "new round"))
+    with pytest.raises(ValueError, match="before the answer"):
+        again.add_turn("user", "Hm", START, START)
+
+    asked = again.add_turn("interviewer", "What about C?", START, START)
+    assert again.pending_move is None
+    again.add_turn("user", "This", START, START)
+    again.add_move(Move("A", "A-c2", "new round"))
+    again.add_turn("interviewer", "And A?", START, START)
+    moves = load_interview(interview.folder).moves
+    assert [(move.claim_id, move.turn) for move in moves[2:]] == [
+        ("C-c1", asked.number),
+        ("A-c2", 6),
+    ]
+
+
+def test_a_lock_that_cannot_be_taken_is_explained(interview: Interview) -> None:
+    (interview.folder.parent / "saving.lock").mkdir()
+    with pytest.raises(InterviewError, match="cannot lock"):
+        interview.add_turn("user", "Hi", START, START)
+    assert interview.turns == ()
 
 
 def test_an_interruption_after_the_end_of_the_text_is_refused(interview: Interview) -> None:
@@ -229,6 +309,7 @@ def test_an_interruption_after_the_end_of_the_text_is_refused(interview: Intervi
     [
         ("transcript.jsonl", lambda data: b"{}\n" + data, "line 1 is damaged"),
         ("transcript.jsonl", lambda data: data + data, "line 4 has the number 1"),
+        ("transcript.jsonl", lambda data: data.split(b"\n")[0] + b"\n", "log names are missing"),
         ("policy.jsonl", lambda data: data.split(b"\n", 1)[1], "line 1 has the number 2"),
         ("policy.jsonl", None, "cannot read it"),
         ("interview.json", None, "cannot read it"),

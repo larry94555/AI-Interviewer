@@ -2,7 +2,9 @@
 
 ``interview.json`` holds the settings, ``topics.json`` the topic tree as it was at the start,
 ``transcript.jsonl`` a line for each turn, and ``policy.jsonl`` a line for each move of the question
-policy. A line that was saved stays, however the app ends, and is never changed.
+policy. A line that was saved stays, however the app ends, and is never changed. For a power cut
+the app does what it can: each line is flushed to the disk, but Windows gives no way to do that for
+a new folder.
 """
 
 import logging
@@ -29,6 +31,7 @@ from pydantic import (
 from interviewer import __version__
 from interviewer.accuracy import DEFAULT_SNAPSHOT, SavedSnapshot, ScoringSnapshot
 from interviewer.config import Settings
+from interviewer.locks import LockError, one_at_a_time
 from interviewer.logs import log_event
 from interviewer.model_config import ModelConfig
 from interviewer.policy import INTERVIEW_POLICY, Move
@@ -38,6 +41,7 @@ from interviewer.tree_edit import TREE_FILE, read_tree
 INFO_FILE = "interview.json"
 TRANSCRIPT_FILE = "transcript.jsonl"
 POLICY_FILE = "policy.jsonl"
+SAVING_LOCK = "saving.lock"  # in the folder of all interviews
 
 
 class InterviewError(Exception):
@@ -92,7 +96,10 @@ class SavedMove(_Model):
 
 
 class Interview:
-    """A saved interview. Only one at a time may add to it."""
+    """A saved interview.
+
+    If it is open twice, only one can add to it: the other is refused from then on.
+    """
 
     def __init__(
         self,
@@ -116,8 +123,19 @@ class Interview:
     def moves(self) -> tuple[SavedMove, ...]:
         return tuple(self._moves.saved)
 
+    @property
+    def pending_move(self) -> SavedMove | None:
+        """The last move, if its question is not saved yet, such as after a crash between the two.
+
+        The next turn must ask it: the policy gives this same move again.
+        """
+        last = self._moves.saved[-1] if self._moves.saved else None
+        return last if last and last.turn > len(self._turns.saved) else None
+
     def add_move(self, move: Move) -> SavedMove:
         """Save the policy's move, before the turn that asks its question."""
+        if self.pending_move:  # else two moves would claim the same question
+            raise ValueError("the question of the last move is not saved yet")
         saved = SavedMove(
             number=len(self._moves.saved) + 1,
             time=datetime.now(UTC),
@@ -126,7 +144,7 @@ class Interview:
             claim_id=move.claim_id,
             reason=move.reason,
         )
-        self._moves.add(saved)
+        self._save(self._moves, saved)
         return saved
 
     def add_turn(
@@ -138,6 +156,8 @@ class Interview:
         interrupted_at: int | None = None,
     ) -> Turn:
         """Save what was said, once it is complete or interrupted."""
+        if self.pending_move and speaker == "user":
+            raise ValueError("the question of the last move must be saved before the answer")
         turn = Turn(
             number=len(self._turns.saved) + 1,
             speaker=speaker,
@@ -146,8 +166,18 @@ class Interview:
             ended=ended,
             interrupted_at=interrupted_at,
         )
-        self._turns.add(turn)
+        self._save(self._turns, turn)
         return turn
+
+    def _save[Line: (Turn, SavedMove)](self, lines: "_Lines[Line]", entry: Line) -> None:
+        try:
+            with one_at_a_time(self.folder.parent / SAVING_LOCK):
+                # Both, because a move names a turn.
+                self._turns.check()
+                self._moves.check()
+                lines.add(entry)
+        except LockError as error:
+            raise InterviewError(str(error)) from error
 
 
 class _Lines[Line: (Turn, SavedMove)]:
@@ -155,20 +185,14 @@ class _Lines[Line: (Turn, SavedMove)]:
 
     def __init__(self, file: Path, kind: type[Line]) -> None:
         self._file = file
-        self._size = 0  # of the complete lines, in bytes
         self.saved: list[Line] = []
-        self._read(kind)
-
-    def _read(self, kind: type[Line]) -> None:
-        try:
-            data = self._file.read_bytes()
-        except OSError as error:
-            raise _load_error(self._file, f"cannot read it: {error.strerror}") from error
+        self._failed: list[bytes] = []  # the lines that could not be saved since the last one
+        data = self._bytes()
         # The app ended while it wrote a line that has no end, so nobody was told it was saved.
-        self._size = data.rfind(b"\n") + 1
-        if self._size < len(data):
+        self._complete = data[: data.rfind(b"\n") + 1]
+        if self._complete != data:
             log_event(logging.WARNING, "interview.unfinished_line", file=self._file)
-        for number, line in enumerate(data[: self._size].split(b"\n")[:-1], start=1):
+        for number, line in enumerate(self._complete.split(b"\n")[:-1], start=1):
             try:
                 entry = kind.model_validate_json(line)
             except ValidationError as error:
@@ -179,19 +203,39 @@ class _Lines[Line: (Turn, SavedMove)]:
                 raise _load_error(self._file, f"line {number} has the number {entry.number}")
             self.saved.append(entry)
 
+    def _bytes(self) -> bytes:
+        try:
+            return self._file.read_bytes()
+        except OSError as error:
+            raise _load_error(self._file, f"cannot read it: {error.strerror}") from error
+
+    def check(self) -> None:
+        """Refuse a file with lines that this object does not know, so that none is lost."""
+        data = self._bytes()
+        rest = data.removeprefix(self._complete)
+        known = data.startswith(self._complete) and (b"\n" not in rest or rest in self._failed)
+        if not known:
+            log_event(logging.ERROR, "interview.save_refused", file=self._file)
+            raise InterviewError(
+                f"{self._file} was changed somewhere else, such as in another tab, so nothing "
+                "more is saved from here. Open the interview again"
+            )
+
     def add(self, entry: Line) -> None:
         start = time.perf_counter()
         line = entry.model_dump_json().encode() + b"\n"
         try:
             with self._file.open("r+b") as file:
                 # Normally the end. If not, what follows is of a line that could not be saved.
-                file.seek(self._size)
+                file.seek(len(self._complete))
                 file.truncate()
                 _write(file, line)
         except OSError as error:
+            self._failed.append(line)
             log_event(logging.ERROR, "interview.save_failed", file=self._file, error=error.strerror)
             raise InterviewError(f"cannot write {self._file}: {error.strerror}") from error
-        self._size += len(line)
+        self._complete += line
+        self._failed.clear()
         self.saved.append(entry)
         log_event(
             logging.INFO,
@@ -281,17 +325,17 @@ def load_interview(folder: Path) -> Interview:
         raise _load_error(file, f"cannot read it: {error.strerror}") from error
     except ValidationError as error:
         raise _load_error(file, f"it does not describe an interview:{explain(error)}") from error
-    return Interview(
-        folder,
-        info,
-        load_tree(folder / TREE_FILE),
-        _Lines(folder / TRANSCRIPT_FILE, Turn),
-        _Lines(folder / POLICY_FILE, SavedMove),
-    )
+    tree = load_tree(folder / TREE_FILE)
+    turns = _Lines(folder / TRANSCRIPT_FILE, Turn)
+    moves = _Lines(folder / POLICY_FILE, SavedMove)
+    # Only the question of the last move can be missing.
+    if moves.saved and moves.saved[-1].turn > len(turns.saved) + 1:
+        raise _load_error(folder / TRANSCRIPT_FILE, "turns that the policy log names are missing")
+    return Interview(folder, info, tree, turns, moves)
 
 
 def _write(file: BinaryIO, data: bytes) -> None:
-    """Return only when it is on the disk, so that it is also there after a power cut."""
+    """Return only when the system says that it is on the disk."""
     file.write(data)
     file.flush()
     os.fsync(file.fileno())
