@@ -23,6 +23,7 @@ from interviewer.tree import (
     TreeError,
     check_fits,
     explain,
+    level_shares,
     load_tree,
     normalized,
     shape_problems,
@@ -53,6 +54,8 @@ class TreeEdit(_Model):
 class TreeView(TreeEdit):
     problems: list[str]  # rules that the tree breaks, after a change by hand in the file
     weights: dict[str, float]  # the points of each topic by its id; empty without usable shares
+    shares: tuple[float, ...]  # the points of each level: its own or the default; also empty then
+    default_shares: dict[int, tuple[float, ...]]  # by the number of levels, where there are any
 
 
 def read_request[Form: BaseModel](form: type[Form], what: str, data: bytes) -> Form:
@@ -213,10 +216,18 @@ def _read(file: Path, files: list[tuple[str, bytes]]) -> TreeView:
     tree = load_tree(file)
     check_fits(tree, content_hash(files), file)
     try:
+        shares = level_shares(tree)
         weights = {weight.topic.id: weight.points for weight in topic_weights(tree)}
     except TreeError:  # it is among the problems
-        weights = {}
-    return TreeView(version=version, tree=tree, problems=_problems(tree, files), weights=weights)
+        shares, weights = (), {}
+    return TreeView(
+        version=version,
+        tree=tree,
+        problems=_problems(tree, files),
+        weights=weights,
+        shares=shares,
+        default_shares=DEFAULT_SHARES,
+    )
 
 
 def _problems(tree: TopicTree, files: list[tuple[str, bytes]]) -> list[str]:

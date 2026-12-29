@@ -88,6 +88,7 @@ def test_edits_are_saved_and_the_weights_still_add_to_100(
     assert saved["tree"] == view["tree"]
     assert saved["version"] != view["version"]
     assert sum(saved["weights"].values()) == pytest.approx(100)
+    assert saved["shares"] == [75, 25]
     # The main topics share 75 points, and one of them counts for 3.
     parts = len(topics) + 2
     assert saved["weights"]["A"] == pytest.approx(75 / parts)
@@ -105,6 +106,20 @@ def test_edits_are_saved_and_the_weights_still_add_to_100(
     edits = [event for event in events(content_dir) if event["event"] == "tree.edit"]
     assert [edit["needs_review"] for edit in edits] == [False, False]
     assert "Private" not in str(events(content_dir))
+
+
+def test_a_tree_without_shares_of_its_own_comes_with_the_default(
+    page: TestClient, workspace: Path
+) -> None:
+    file = workspace / "topics.json"
+    tree = json.loads(file.read_text("utf-8"))
+    del tree["level_shares"]
+    file.write_text(json.dumps(tree), "utf-8")
+    view = read(page, workspace)
+    assert view["tree"]["level_shares"] is None
+    assert view["shares"] == [80, 20]
+    assert view["default_shares"]["3"] == [62, 31, 7]
+    assert "5" not in view["default_shares"]
 
 
 def drop_the_subtopics(tree: Json) -> None:
@@ -223,6 +238,7 @@ def test_a_tree_that_was_broken_by_hand_is_shown_with_its_problems(
     file.write_text(json.dumps({**tree, "level_shares": [100]}), "utf-8")
     view = read(page, workspace)
     assert view["weights"] == {}
+    assert view["shares"] == []
     shares, page_source, repeated = view["problems"]
     assert "level shares: level_shares has 1 shares" in shares
     assert page_source == "A-c1: its source must be lines of a file"

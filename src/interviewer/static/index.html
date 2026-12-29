@@ -11,5 +11,30 @@
   <body>
     <h1>AI Interviewer</h1>
     <p id="status" role="status">Connecting…</p>
+    <h2>Topic tree</h2>
+    <p id="none" hidden>
+      There is no topic tree yet. Make one with <code>interviewer topics build</code>, then load
+      this page again.
+    </p>
+    <label id="pick" hidden>Content <select id="trees"></select></label>
+    <!-- autocomplete: else some browsers fill in old values when the page is loaded again. -->
+    <form id="tree" autocomplete="off" novalidate hidden>
+      <fieldset id="fields">
+        <h3>Points of each level</h3>
+        <div id="shares" class="row"></div>
+        <label><input id="reviewed" type="checkbox" /> I have looked this topic tree over</label>
+        <h3>Topics</h3>
+        <ul id="topics"></ul>
+      </fieldset>
+    </form>
+    <div id="bar">
+      <p id="message" role="alert"></p>
+      <div class="row">
+        <button id="save" form="tree" disabled>Save</button>
+        <button id="discard" type="button" disabled>Discard changes</button>
+        <button id="retry" type="button" hidden>Load again</button>
+        <span id="state" role="status"></span>
+      </div>
+    </div>
   </body>
 </html>

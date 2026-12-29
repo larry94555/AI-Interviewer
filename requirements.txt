@@ -12,6 +12,8 @@ pytest==9.2.0
 pytest-cov==7.1.0
 # What FastAPI's TestClient sends its requests with.
 httpx2==2.18.4
+# Runs the page in a browser. On Windows that is Edge, so there is none to download.
+playwright==1.63.0
 ruff==0.17.7
 mypy==2.4.1
 jsonschema==4.26.0
