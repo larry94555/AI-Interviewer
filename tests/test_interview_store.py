@@ -74,31 +74,32 @@ def events(settings: Settings, name: str) -> list[dict[str, Any]]:
 
 
 def fill(interview: Interview) -> None:
-    """Two questions: one answered, and one that the user interrupted."""
+    """Two questions: one answered, and one that is not answered yet."""
     interview.add_move(MOVES[0])
     interview.add_turn("interviewer", "What is it for?", START, START + timedelta(seconds=2))
     interview.add_turn("user", ANSWER, START + timedelta(seconds=3), START + timedelta(seconds=9))
     interview.add_move(MOVES[1])
-    interview.add_turn("interviewer", "And why?", START, START, interrupted_at=3)
+    interview.add_turn("interviewer", "And why?", START, START)
 
 
 def test_turns_and_moves_are_read_back_exactly(interview: Interview, settings: Settings) -> None:
     fill(interview)
+    interview.add_turn("interviewer", "In other words?", START, START, interrupted_at=3)
     again = load_interview(interview.folder)
     assert again.turns == interview.turns
     assert again.moves == interview.moves
     assert (again.info, again.tree) == (interview.info, interview.tree)
 
-    assert [turn.number for turn in again.turns] == [1, 2, 3]
-    assert [turn.speaker for turn in again.turns] == ["interviewer", "user", "interviewer"]
+    assert [turn.number for turn in again.turns] == [1, 2, 3, 4]
+    assert [turn.speaker for turn in again.turns[:3]] == ["interviewer", "user", "interviewer"]
     assert again.turns[1].text == ANSWER
     assert again.turns[1].started == START + timedelta(seconds=3)
-    assert [turn.interrupted_at for turn in again.turns] == [None, None, 3]
+    assert [turn.interrupted_at for turn in again.turns] == [None, None, None, 3]
     # Each move names the turn that asks its question.
     assert [(move.number, move.turn) for move in again.moves] == [(1, 1), (2, 3)]
     assert [Move(move.topic_id, move.claim_id, move.reason) for move in again.moves] == MOVES
 
-    assert len(events(settings, "interview.saved")) == 5
+    assert len(events(settings, "interview.saved")) == 6
     log = settings.log_file.read_text("utf-8")
     assert "caches" not in log and "What is it for?" not in log
 
@@ -355,9 +356,22 @@ def test_the_end_says_whether_the_last_claim_was_left_open(interview: Interview)
 def test_an_interrupted_question_was_not_asked(interview: Interview) -> None:
     interview.add_move(MOVES[0])
     interview.add_turn("interviewer", "Why", START, START, interrupted_at=3)
-    assert interview.left_open == "A-c1"
-    interview.add_turn("interviewer", "Why?", START, START)  # asked again
-    assert interview.left_open == "A-c1"
+    for same in (interview, load_interview(interview.folder)):
+        assert (same.pending_move, same.left_open) == (same.moves[0], "A-c1")
+        with pytest.raises(ValueError, match="question of the last move"):
+            same.add_move(MOVES[1])
+        with pytest.raises(ValueError, match="before the answer"):
+            same.add_turn("user", "Because", START, START)
+        with pytest.raises(ValueError, match="before the answer"):
+            same.add_turn("app", "", START, START, kind="No answer")
+
+    again = load_interview(interview.folder)
+    again.add_turn("interviewer", "Why?", START, START)  # asked again
+    for same in (again, load_interview(interview.folder)):
+        assert (same.pending_move, same.left_open) == (None, "A-c1")
+    again.add_turn("user", "Because", START, START)
+    assert again.left_open is None
+    assert again.add_move(MOVES[1]).turn == 4
 
 
 def test_an_interview_that_was_ended_elsewhere_stays_as_it_is(interview: Interview) -> None:

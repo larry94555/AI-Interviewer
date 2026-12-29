@@ -108,7 +108,7 @@ class SavedMove(_Model):
 
     number: PositiveInt  # from 1
     time: AwareDatetime
-    turn: PositiveInt  # the turn that asks it. If the app ended before it, there is none
+    turn: PositiveInt  # the first complete turn of the interviewer from this one on asks it
     topic_id: str
     claim_id: str
     reason: str
@@ -156,10 +156,15 @@ class Interview:
     def pending_move(self) -> SavedMove | None:
         """The last move, if its question is not saved yet, such as after a crash between the two.
 
-        The next turn must ask it: the policy gives this same move again.
+        A question that was interrupted is none. The interviewer must still ask it: the policy
+        gives this same move again.
         """
-        last = self._moves.saved[-1] if self._moves.saved else None
-        return last if last and last.turn > len(self._turns.saved) else None
+        if not self._moves.saved:
+            return None
+        last = self._moves.saved[-1]
+        turns = self._turns.saved[last.turn - 1 :]
+        asked = any(t.speaker == "interviewer" and t.interrupted_at is None for t in turns)
+        return None if asked else last
 
     @property
     def left_open(self) -> str | None:
@@ -211,7 +216,7 @@ class Interview:
         kind: Kind | None = None,
     ) -> Turn:
         """Save what was said, once it is complete or interrupted."""
-        if self.pending_move and speaker == "user":
+        if self.pending_move and speaker != "interviewer":
             raise ValueError("the question of the last move must be saved before the answer")
         turn = Turn(
             number=len(self._turns.saved) + 1,
