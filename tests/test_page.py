@@ -1,5 +1,6 @@
-"""The topic tree page in a real browser, with the real server and a stand-in for Claude."""
+"""The app's page in a real browser, with the real server and a stand-in for Claude."""
 
+import asyncio
 import json
 import re
 import socket
@@ -12,11 +13,21 @@ from pathlib import Path
 
 import pytest
 import uvicorn
-from fake_model import fake_app
-from playwright.sync_api import Browser, Dialog, Page, Route, expect, sync_playwright
+from fake_model import FakeModelClient, FakeModelSession, ScriptedAnswer, fake_app
+from playwright.sync_api import (
+    Browser,
+    Dialog,
+    Locator,
+    Page,
+    Route,
+    WebSocketRoute,
+    expect,
+    sync_playwright,
+)
 from test_regenerate import Writer, below, content_dir, workspace  # noqa: F401 (fixtures)
 from test_tree_edit import Json
 
+from interviewer.model import ModelError
 from interviewer.server import HOST
 
 
@@ -42,7 +53,7 @@ def file(workspace: Path) -> Path:  # noqa: F811
 
 
 @pytest.fixture
-def url(file: Path, writer: Writer) -> Iterator[str]:
+def url(file: Path, writer: FakeModelClient) -> Iterator[str]:
     """The address of the running app."""
     with socket.create_server((HOST, 0)) as listener:
         config = uvicorn.Config(fake_app(writer), log_config=None, timeout_graceful_shutdown=1)
@@ -374,3 +385,136 @@ def test_the_shares_can_be_corrected_when_there_is_no_default(page: Page, file: 
     save(page)
     expect(page.locator("#state")).to_have_text("Saved.")
     assert saved(file)["level_shares"] == [44, 25, 15, 10, 6]
+
+
+def open_chat(page: Page) -> Locator:
+    """The box to type in, once the app can take a message."""
+    page.get_by_role("link", name="Chat").click()
+    expect(page.locator("#status")).to_contain_text("Connected")
+    return page.get_by_label("Your message")
+
+
+def test_the_pages_are_reached_by_links_and_keep_what_was_typed(page: Page) -> None:
+    show(page, "B")
+    title = page.get_by_label("Title of B", exact=True)
+    title.fill("Changed")
+    open_chat(page).fill("A draft")
+    expect(title).to_be_hidden()
+    expect(page.get_by_role("link", name="Chat")).to_have_attribute("aria-current", "page")
+    page.go_back()
+    expect(title).to_have_value("Changed")
+    expect(page.get_by_label("Your message")).to_be_hidden()
+    page.go_forward()
+    expect(page.get_by_label("Your message")).to_have_value("A draft")
+    page.on("dialog", lambda dialog: dialog.accept())  # the tree has a change that is not saved
+    page.reload()
+    expect(page.get_by_label("Your message")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    "writer",
+    [
+        FakeModelClient(
+            {
+                "interviewer": [
+                    ["A <b>hash", "</b> map"],
+                    ["Second"],
+                    [f"line {number}\n" for number in range(60)],
+                ]
+            }
+        )
+    ],
+)
+def test_an_answer_of_claude_streams_into_the_chat(
+    page: Page, writer: FakeModelClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pieces = threading.Semaphore(0)  # that Claude may still send
+
+    async def wait(self: FakeModelSession) -> None:
+        while not pieces.acquire(blocking=False):
+            await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(FakeModelSession, "_wait", wait)
+    box = open_chat(page)
+    send = page.get_by_role("button", name="Send")
+    box.press("Enter")  # nothing to send
+    expect(page.locator(".turn")).to_have_count(0)
+    box.fill("What is <i>this</i>?")
+    box.press("Shift+Enter")
+    box.press_sequentially("Tell me")
+    box.press("Enter")
+    expect(page.locator(".you p")).to_have_text("What is <i>this</i>?\nTell me")
+    expect(box).to_have_value("")
+    answer = page.locator(".claude p")
+    pieces.release()
+    expect(answer).to_have_text("A <b>hash")
+    expect(page.locator("#chat-state")).to_have_text("Claude is answering…")
+    expect(send).to_be_disabled()
+    box.fill("Next")
+    box.press("Enter")  # not before the answer is complete
+    pieces.release(1000)
+    expect(answer).to_have_text("A <b>hash</b> map")
+    expect(send).to_be_enabled()
+    expect(box).to_have_value("Next")
+    expect(page.locator(".you")).to_have_count(1)
+    send.click()
+    expect(answer).to_have_text(["A <b>hash</b> map", "Second"])
+    assert [prompt for _, prompt in writer.prompts] == ["What is <i>this</i>?\nTell me", "Next"]
+
+    expect(send).to_be_enabled()
+    box.fill("More")
+    send.click()
+    expect(answer.last).to_contain_text("line 59")
+    turns = page.locator("#turns")
+    left = turns.evaluate("box => box.scrollHeight - box.scrollTop - box.clientHeight")
+    assert left < 2  # it follows the answer
+
+
+class Failing(FakeModelClient):
+    def next_answer(self, role: str, prompt: str) -> ScriptedAnswer:
+        if prompt == "fail":
+            raise ModelError("Claude did not answer: <b>overloaded</b>")
+        return super().next_answer(role, prompt)
+
+
+@pytest.mark.parametrize("writer", [Failing({"interviewer": [["One"], ["Two"], ["cut off"] * 99]})])
+def test_the_chat_says_when_an_answer_fails_or_the_connection_is_lost(
+    page: Page, writer: Failing
+) -> None:
+    connections: list[WebSocketRoute] = []
+
+    def pass_on(route: WebSocketRoute) -> None:
+        route.connect_to_server()
+        connections.append(route)
+
+    page.route_web_socket(re.compile("/ws$"), pass_on)
+    page.reload()
+    box = open_chat(page)
+    send = page.get_by_role("button", name="Send")
+    connections[0].close()
+    expect(page.locator("#status")).to_contain_text("Not connected")
+    expect(send).to_be_disabled()
+    expect(page.locator("#status")).to_contain_text("Connected")
+    expect(page.locator(".turn")).to_have_count(0)  # nothing was said, so nothing is lost
+
+    box.fill("fail")
+    box.press("Enter")
+    note = page.locator(".note p")
+    expect(note).to_contain_text("Claude did not answer: <b>overloaded</b>")
+    expect(page.locator(".claude")).to_have_count(0)  # no empty answer is left
+    for words, answer in (("a", "One"), ("b", "Two")):
+        expect(send).to_be_enabled()
+        box.fill(words)
+        box.press("Enter")
+        expect(page.locator(".claude p").last).to_have_text(answer)
+
+    writer.delay = 0.2
+    expect(send).to_be_enabled()
+    box.fill("c")
+    box.press("Enter")
+    expect(page.locator(".claude p").last).to_contain_text("cut off")
+    connections[1].close()
+    expect(note.last).to_contain_text("The connection to the app was lost.")
+    expect(page.locator("#chat-state")).to_be_empty()
+    expect(send).to_be_enabled()  # connected again
+    expect(note).to_have_count(2)

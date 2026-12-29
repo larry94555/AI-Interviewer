@@ -1,6 +1,7 @@
 // The topic tree page: shows a tree, changes it, and has Claude write a topic of it again.
 // The server checks every change and works out the points. src/interviewer/tree.py and tree_edit.py
 // say what each part of a tree is for.
+import { element, find } from "./dom";
 
 // Lines may be missing after a change by hand in the file: the server names it as a problem.
 type Source = { file: string; first_line?: number; last_line?: number };
@@ -31,7 +32,6 @@ const STEPS: Record<string, string> = {
   saving: "saving",
 };
 
-const find = <E extends HTMLElement>(selector: string) => document.querySelector<E>(selector)!;
 const picker = find<HTMLSelectElement>("#trees");
 const form = find<HTMLFormElement>("#tree");
 const fields = find<HTMLFieldSetElement>("#fields");
@@ -65,17 +65,6 @@ function explain(error: unknown): string {
   if (error instanceof Refused) return error.message;
   console.error(error);
   return "The app does not answer. Is it still running?";
-}
-
-/** Text is only ever set as text, never as HTML: it comes from Claude and from the content. */
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  properties: Partial<HTMLElementTagNameMap[K]> = {},
-  ...children: (Node | string)[]
-): HTMLElementTagNameMap[K] {
-  const made = Object.assign(document.createElement(tag), properties);
-  made.append(...children);
-  return made;
 }
 
 function button(text: string, label: string, onclick: () => void): HTMLButtonElement {

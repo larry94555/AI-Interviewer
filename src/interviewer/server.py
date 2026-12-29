@@ -4,7 +4,7 @@ It is for one user on one computer. It listens on 127.0.0.1 only, which other co
 reach, and it turns away other web sites that are open in the same browser, which could.
 
 The page reads and changes the topic trees over HTTP, under /api. Claude writes a part of one again
-in the background, and the page asks how far it is.
+in the background, and the page asks how far it is. The chat goes over the WebSocket.
 """
 
 import logging
@@ -27,12 +27,13 @@ from pydantic import ValidationError
 from starlette.requests import HTTPConnection
 
 from interviewer import __version__
+from interviewer.chat import Chat
 from interviewer.config import Settings
 from interviewer.ingest import ContentError
 from interviewer.logs import log_event
 from interviewer.model import ModelClient
 from interviewer.model_config import ModelConfig
-from interviewer.protocol import Error, Hello, ServerMessage, client_message
+from interviewer.protocol import Error, Hello, ServerMessage, Text, client_message
 from interviewer.regenerate import Regeneration, RegenerationRequest, Regenerator
 from interviewer.tree import TreeError
 from interviewer.tree_edit import (
@@ -79,7 +80,7 @@ def create_app(
     for error, status in ((NoTree, 404), (EditRefused, 422), (TreeError, 409), (ContentError, 409)):
         app.add_exception_handler(error, partial(_explain, status))
     _add_tree_api(app, settings.content_dir, regenerator)
-    app.add_api_websocket_route("/ws", _talk)
+    app.add_api_websocket_route("/ws", partial(_talk, new_client))
     app.mount("/", StaticFiles(directory=STATIC, html=True))
     return app
 
@@ -145,7 +146,7 @@ async def _always_check_for_a_new_version(
     return response
 
 
-async def _talk(websocket: WebSocket) -> None:
+async def _talk(new_client: Callable[[], ModelClient], websocket: WebSocket) -> None:
     if not _from_the_page(websocket):
         log_event(logging.WARNING, "ws.refused", reason="not from the app's own page")
         await websocket.close()  # before it is accepted: the other side gets "403 Forbidden"
@@ -153,13 +154,16 @@ async def _talk(websocket: WebSocket) -> None:
     start = time.perf_counter()
     await websocket.accept()
     log_event(logging.INFO, "ws.connect")
+    send = partial(_send, websocket)
+    chat = Chat(new_client())
     try:
-        await _send(websocket, Hello(version=__version__))
+        await send(Hello(version=__version__))
         while True:
-            await _send(websocket, _answer(await _receive(websocket)))
+            await _answer(await _receive(websocket), chat, send)
     except WebSocketDisconnect:
         pass
     finally:
+        await chat.close()
         seconds = round(time.perf_counter() - start, 3)
         log_event(logging.INFO, "ws.disconnect", seconds=seconds)
 
@@ -176,15 +180,20 @@ async def _send(websocket: WebSocket, message: ServerMessage) -> None:
     await websocket.send_text(message.model_dump_json())
 
 
-def _answer(data: str | bytes) -> ServerMessage:
+async def _answer(
+    data: str | bytes, chat: Chat, send: Callable[[ServerMessage], Awaitable[None]]
+) -> None:
     try:
         message = client_message.validate_json(data)
     except ValidationError as error:
         # Without the message itself, which can hold what the user said.
         log_event(logging.WARNING, "ws.message.refused", problems=error.error_count())
-        return Error(message="The app did not understand a message from its page.")
-    # R36 answers text; audio and interrupt come with the voice interview.
-    return Error(message=f"The app cannot do anything with {message.type} yet.")
+        await send(Error(message="The app did not understand a message from its page."))
+        return
+    if isinstance(message, Text):
+        await chat.answer(message.text, send)
+    else:  # they come with the voice interview
+        await send(Error(message=f"The app cannot do anything with {message.type} yet."))
 
 
 def serve(settings: Settings, models: ModelConfig, new_client: Callable[[], ModelClient]) -> None:

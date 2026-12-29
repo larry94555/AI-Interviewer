@@ -136,3 +136,55 @@ summary {
   color: light-dark(#b91c1c, #fca5a5);
   white-space: pre-wrap;
 }
+
+nav {
+  border-bottom: 1px solid #8886;
+}
+
+nav a {
+  padding: 0.4rem 0.2rem;
+  border-bottom: 3px solid transparent;
+  color: inherit;
+  text-decoration: none;
+}
+
+nav a[aria-current] {
+  border-color: #15803d;
+  font-weight: 600;
+}
+
+#turns {
+  /* So that the box to type in is in view too. */
+  height: max(12rem, 100vh - 32rem);
+  margin-bottom: 0.8rem;
+  padding: 0 0.8rem;
+  overflow: auto;
+  border: 1px solid #8886;
+  border-radius: 0.4rem;
+}
+
+.turn {
+  margin: 0.8rem 0;
+}
+
+.turn h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.turn p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.turn.you {
+  margin-left: 3rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 0.4rem;
+  background: #8883;
+}
+
+.turn.note {
+  color: light-dark(#b91c1c, #fca5a5);
+}

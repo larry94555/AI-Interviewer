@@ -175,8 +175,8 @@ All features start as **Planned** unless marked Conditional.
 
 | ID | Feature | M | Ref | Status |
 |---|---|---|---|---|
-| UI-1 | **Single chat window** in the browser on `localhost` (small TypeScript page served by the backend). Interviewer turns are shown as text. | M1 | 4, 4.3 | Planned |
-| UI-2 | **Typed answers** in the same chat. | M1 | 4 | Planned |
+| UI-1 | **Single chat window** in the browser on `localhost` (small TypeScript page served by the backend). Interviewer turns are shown as text. | M1 | 4, 4.3 | Done (R36: the chat, with plain answers of Claude that stream in; the interview itself comes into it with R40) |
+| UI-2 | **Typed answers** in the same chat. | M1 | 4 | Done (R36) |
 | UI-3 | **Spoken answers** transcribed into the chat as text; the transcription is shown and can be corrected before sending. | M2 | 3.2, 9 | Planned |
 | UI-4 | **Settings page:** the user sees and changes the settings of `interviewer.toml` in the app itself. | M1 | Larry, 2026-12-28 | Planned (R31: the first of them, the limits on a topic tree, are in the file; the page in R36a) |
 | VOICE-1 | **Turn detection:** Silero VAD (ONNX, CPU) with a tunable silence threshold, so thinking pauses do not end a turn. | M2 | 3.2 | Planned |
@@ -278,6 +278,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-29 | R36: UI-1 and UI-2 Done. The page that `interviewer serve` opens has a chat, beside the topic tree: a typed message goes to Claude, and the answer appears as it arrives. It is a plain conversation until the interview is built (R38, R40), and it is not saved. Each conversation is a run of its own for the usage caps. |
 | 2026-12-28 | R35: TOPIC-8 Done. The page that `interviewer serve` opens shows a topic tree with its claims, sources and points. Topics, claims, level shares, importance and the review flag are changed there, claims are added and removed, topics are removed, and a button has Claude write a topic again. A topic is not added by hand: Claude writes new ones. |
 | 2026-12-28 | R34a: TOPIC-8 stays In progress, MODEL-12 updated. While `interviewer serve` runs, Claude can write one topic again with all that is below it, in the background. The rest of the tree stays as it is, also what the user changes meanwhile, and the result is checked like an edit. Each time is a run of its own for the usage caps. |
 | 2026-12-28 | R34: TOPIC-8 In progress. While `interviewer serve` runs, a topic tree can be read and changed over HTTP: topics, claims, level shares, importance and the review flag, `needs_review`, which is on for a new tree. A change that breaks a rule is refused with the reason, and each earlier tree is kept in `topic_versions`. Regenerating a subtree is split off as R34a; the page is R35. |

@@ -159,9 +159,9 @@ def test_every_message_gets_an_answer_and_a_bad_one_does_not_end_the_connection(
             assert websocket.receive_json() == {"type": "error", "message": not_understood}
         websocket.send_bytes(b"\xff\0")
         assert websocket.receive_json() == {"type": "error", "message": not_understood}
-        websocket.send_json({"type": "text", "text": "private words"})
+        websocket.send_json({"type": "interrupt"})
         reply = websocket.receive_json()
-        assert reply["message"] == "The app cannot do anything with text yet."
+        assert reply["message"] == "The app cannot do anything with interrupt yet."
     entries = logged(tmp_path / "ai-interviewer-data")
     names = [entry["event"] for entry in entries]
     assert names == ["ws.connect", *["ws.message.refused"] * 5, "ws.disconnect"]
@@ -202,4 +202,4 @@ def test_both_sides_know_the_same_messages() -> None:
     page = (folder / "web" / "protocol.ts").read_text("utf-8")
     types = set(re.findall(r'type: Literal\["(\w+)"\]', python))
     assert types == set(re.findall(r'type: "(\w+)"', page))
-    assert len(types) == 5
+    assert len(types) == 6

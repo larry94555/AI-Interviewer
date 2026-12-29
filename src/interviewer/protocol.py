@@ -42,6 +42,12 @@ class Text(_Message):
     text: str
 
 
+class End(_Message):
+    """From the server: the answer is complete. An answer that fails ends with ``Error``."""
+
+    type: Literal["end"] = "end"
+
+
 class Audio(_Message):
     """A piece of sound, of the microphone or of the interviewer's voice."""
 
@@ -65,6 +71,6 @@ class Error(_Message):
 
 
 ClientMessage = Annotated[Text | Audio | Interrupt, Field(discriminator="type")]
-ServerMessage = Hello | Text | Audio | Interrupt | Error
+ServerMessage = Hello | Text | End | Audio | Interrupt | Error
 
 client_message: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)
