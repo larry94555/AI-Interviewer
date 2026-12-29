@@ -1,0 +1,162 @@
+"""The final grades of an interview, as the scoring gate gets them (GRADE-4).
+
+``scoring_inputs.jsonl`` has a record for each run of the grader and each claim that was asked, and
+``grading.json`` what they were made with. Both are in the folder of the interview.
+"""
+
+import logging
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+
+from interviewer.interview_store import Interview, InterviewError, SavedMove, Turn
+from interviewer.logs import log_event
+from interviewer.score import Grade
+from interviewer.summaries import save
+from interviewer.tree import explain
+
+INPUTS_FILE = "scoring_inputs.jsonl"
+GRADING_FILE = "grading.json"
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
+class Evidence(_Model):
+    """Words of the person that show why the grade is right: ``text[start:end]`` of the turn."""
+
+    turn: int
+    start: int
+    end: int
+    quote: str
+
+
+class ScoringInput(_Model):
+    """The grade that one run gave one claim. Whether it is right in itself, the gate checks."""
+
+    interview: str  # the name of its folder
+    move: int  # the number of the policy's move that chose the claim
+    topic_id: str
+    claim_id: str
+    question_turn: int
+    answer_turns: tuple[int, ...]  # all that the person said about it; empty if nothing
+    run: int  # from 1
+    grade: Grade
+    evidence: tuple[Evidence, ...]
+
+
+class StatedScores(_Model):
+    """The scores that the grader believes follow from its grades: only for a cross check."""
+
+    working: str
+    mastery: float
+    accuracy: float
+
+
+class Grading(_Model):
+    """What the grades were made with."""
+
+    model: str
+    prompts: str  # the version of the grader's prompts
+    runs: int
+    turns: int  # of the transcript, by then: more can follow if the interview still went on
+    sources: bool  # whether Claude had the lines of the content, or only the statements
+    version: str  # of the app
+    started: AwareDatetime
+    ended: AwareDatetime | None = None  # None: not finished
+    stated: StatedScores | None = None  # None also if no claim was asked
+
+    def goes_on(self, other: "Grading") -> bool:
+        """Whether the grades of the other one can be used together with those of this one."""
+        fields = {"model", "prompts", "runs", "turns", "sources"}
+        return self.model_dump(include=fields) == other.model_dump(include=fields)
+
+
+@dataclass(frozen=True)
+class AskedClaim:
+    move: SavedMove
+    question: Turn
+    turns: tuple[Turn, ...]  # all from the question up to the next move
+
+    @property
+    def answers(self) -> tuple[Turn, ...]:
+        return tuple(turn for turn in self.turns if turn.speaker == "user")
+
+
+def asked_claims(interview: Interview) -> list[AskedClaim]:
+    """Every claim that was asked, with what was said about it, without one left open (GRADE-4)."""
+    turns, moves = interview.turns, interview.moves
+    # The person says nothing between a move and its question, so the move ends the claim before.
+    ends = [move.turn for move in moves[1:]] + [len(turns) + 1]
+    asked = []
+    for move, end in zip(moves, ends, strict=False):  # without a move there is an end too many
+        if move.claim_id != interview.left_open:
+            question = _question(move, turns[move.turn - 1 : end - 1])
+            asked.append(AskedClaim(move, question, turns[question.number - 1 : end - 1]))
+    return asked
+
+
+def _question(move: SavedMove, turns: tuple[Turn, ...]) -> Turn:
+    """The first complete turn of the interviewer: an interrupted one is no question.
+
+    ``turns``: only those of the move, so that it never gets the question of the next one.
+    """
+    for turn in turns:
+        if turn.speaker == "interviewer" and turn.interrupted_at is None:
+            return turn
+    raise InterviewError(f"The transcript has no question for move {move.number} of the policy log")
+
+
+def load_grading(folder: Path) -> Grading | None:
+    """None if the interview was never graded."""
+    file = folder / GRADING_FILE
+    if not file.exists():
+        return None
+    try:
+        return Grading.model_validate_json(file.read_bytes())
+    except OSError as error:
+        raise _load_error(file, f"cannot read it: {error.strerror}") from error
+    except ValidationError as error:
+        raise _load_error(file, f"it is damaged:{explain(error)}") from error
+
+
+def load_inputs(folder: Path) -> list[ScoringInput]:
+    file = folder / INPUTS_FILE
+    try:
+        lines = file.read_text("utf-8").split("\n")
+        return [ScoringInput.model_validate_json(line) for line in lines if line]
+    except OSError as error:
+        raise _load_error(file, f"cannot read it: {error.strerror}") from error
+    except UnicodeDecodeError as error:
+        raise _load_error(file, "it is not saved as UTF-8 text") from error
+    except ValidationError as error:
+        raise _load_error(file, f"it is damaged:{explain(error)}") from error
+
+
+def save_inputs(folder: Path, inputs: Iterable[ScoringInput]) -> None:
+    """In the order of the interview, whichever was graded first."""
+    ordered = sorted(inputs, key=lambda entry: (entry.move, entry.run))
+    _save(folder / INPUTS_FILE, "\n".join(entry.model_dump_json() for entry in ordered))
+
+
+def save_grading(folder: Path, grading: Grading) -> None:
+    _save(folder / GRADING_FILE, grading.model_dump_json(indent=2))
+
+
+def _save(file: Path, text: str) -> None:
+    try:
+        save(text, file)
+    except OSError as error:
+        log_event(logging.ERROR, "grade.save_failed", file=file, error=error.strerror)
+        raise InterviewError(f"cannot write {file}: {error.strerror}") from error
+
+
+def _load_error(file: Path, problem: str) -> InterviewError:
+    log_event(logging.ERROR, "grade.load_failed", file=file)
+    return InterviewError(
+        f"{file}: {problem}\nTo grade the interview again, move {INPUTS_FILE} and {GRADING_FILE} "
+        "to another folder"
+    )

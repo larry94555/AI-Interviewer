@@ -28,10 +28,12 @@ from interviewer.calibration import NOT_CALIBRATED
 from interviewer.calibration_fit import fit_calibration
 from interviewer.capacity import capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, Settings, load_config
+from interviewer.grader import grade_interview
 from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
 from interviewer.harness_report import write_report
 from interviewer.harness_results import FitError, Source, save_fit
 from interviewer.ingest import TEXT_SUFFIXES, ContentError, ingest
+from interviewer.interview_store import InterviewError
 from interviewer.logs import log_event, setup_logging
 from interviewer.metrics import GroupedMetrics
 from interviewer.model import ModelClient, ModelError, Reply
@@ -47,6 +49,7 @@ from interviewer.score import (
     reported_reach,
     topic_scores,
 )
+from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE
 from interviewer.server import ServerError, serve
 from interviewer.simulate import PROFILES, simulate
 from interviewer.spike import questions_spike, session_spike
@@ -142,6 +145,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     score.add_argument("tree", type=Path, help="the topics.json file")
     score.add_argument("grades", type=Path, help="the JSON file with the grade of each claim")
+    grade = commands.add_parser(
+        "grade",
+        help="have Claude grade an interview that is over (3 Claude calls for each claim with an "
+        "answer, and 1 for the scores)",
+    )
+    grade.add_argument("interview", type=Path, help="the folder of the interview")
     harness = commands.add_parser("harness", help="test the scores on made up candidates")
     harness_commands = harness.add_subparsers(dest="harness_command", required=True)
     simulation = harness_commands.add_parser(
@@ -243,10 +252,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         def new_client() -> ModelClient:
             return CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
 
-        if args.command in ("ask", "spike", "topics"):
+        if args.command in ("ask", "grade", "spike", "topics"):
             client = new_client()
             if args.command == "ask":
                 asyncio.run(_ask(client, args.prompt))
+            elif args.command == "grade":
+                _grade(client, models, config.settings, args.interview)
             elif args.command == "topics":
                 if args.topics_command == "summarize":
                     _summarize(client, models, args.workspace)
@@ -303,6 +314,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         FitError,
         GradesError,
         HarnessError,
+        InterviewError,
         ModelError,
         ServerError,
         TreeError,
@@ -391,6 +403,20 @@ def _build_topics(
     print(f"Topics: {len(topics)}, levels: {result.tree.depth()}, claims: {claims}")
     print(f"Level shares: {_shown_shares(level_shares(result.tree))}")
     print(f"Topic tree: {result.file}")
+
+
+def _grade(client: ModelClient, models: ModelConfig, settings: Settings, folder: Path) -> None:
+    result = asyncio.run(grade_interview(client, models, settings, folder))
+    if not result.new:
+        print("This interview is graded already, and its grades are kept.")
+        print(f"To have it graded again, move {INPUTS_FILE} and {GRADING_FILE} away.")
+    grades: dict[str, list[str]] = {}
+    for entry in result.inputs:
+        grades.setdefault(entry.claim_id, []).append(entry.grade)
+    print("Claim       The grade of each run")
+    for claim_id, given in grades.items():
+        print(f"{claim_id:<12}{', '.join(given)}")
+    print(f"Saved in: {result.interview.folder / INPUTS_FILE}")
 
 
 def _check_tree(file: Path) -> None:
