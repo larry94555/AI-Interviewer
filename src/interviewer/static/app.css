@@ -71,7 +71,7 @@ details > .row {
   flex: 1;
 }
 
-#fields {
+.plain {
   margin: 0;
   padding: 0;
   border: 0;
@@ -131,8 +131,11 @@ summary {
 
 #message {
   max-height: 30vh;
-  margin: 0 0 0.4rem;
   overflow: auto;
+}
+
+.problem {
+  margin: 0 0 0.4rem;
   color: light-dark(#b91c1c, #fca5a5);
   white-space: pre-wrap;
 }
@@ -187,4 +190,40 @@ nav a[aria-current] {
 
 .turn.note {
   color: light-dark(#b91c1c, #fca5a5);
+}
+
+#waiting {
+  padding: 0.4rem 0.8rem;
+  border-left: 3px solid #b45309;
+}
+
+.setting {
+  margin: 1.2rem 0;
+}
+
+.setting label {
+  font-weight: 600;
+}
+
+.setting p {
+  margin: 0.2rem 0;
+}
+
+.setting input[type="text"] {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.setting input[type="number"] {
+  width: 8rem;
+}
+
+.origin,
+#settings-file {
+  overflow-wrap: anywhere;
+}
+
+.origin {
+  font-size: 0.9rem;
+  opacity: 0.8;
 }

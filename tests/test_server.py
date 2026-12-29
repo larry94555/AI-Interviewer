@@ -81,7 +81,9 @@ def test_serve_opens_the_page_and_talks_to_it_until_ctrl_c(
     assert seen.pop("page") == (STATIC / "index.html").read_bytes()
     hello = {"type": "hello", "version": __version__}
     assert seen == {"url": url, "refused": True, "hello": hello, "closed": True}
-    assert f"The app is at {url}" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert f"The app is at {url}" in output
+    assert output.endswith("The app has stopped.\n")
     events = {entry["event"]: entry for entry in logged(tmp_path / "ai-interviewer-data")}
     assert events["server.start"]["url"] == url
     assert "ws.connect" in events

@@ -3,6 +3,8 @@
 claude-agent-sdk==0.2.205
 fastapi==0.170.1
 pydantic==2.14.4
+# Changes interviewer.toml and keeps the user's comments in it.
+tomlkit==0.15.3
 tree-sitter==0.27.0
 tree-sitter-python==0.25.0
 tree-sitter-typescript==0.23.2

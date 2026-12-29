@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from interviewer import logs
-from interviewer.config import Settings
+from interviewer.config import ConfigError, Settings
 
 
 def test_file_gets_json_and_console_gets_readable_lines(
@@ -35,3 +35,19 @@ def test_file_rotates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for number in range(20):
         logs.log_event(logging.INFO, "filler", number=number)
     assert len(list(settings.log_file.parent.iterdir())) == 1 + logs.OLD_FILES_KEPT
+
+
+def test_a_log_file_that_cannot_be_opened_is_explained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[Path] = []
+
+    def refuse(file: Path, **_: object) -> None:
+        opened.append(file)
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(logs, "RotatingFileHandler", refuse)
+    settings = Settings(tmp_path, console_log_level="ERROR", file_log_level="INFO")
+    with pytest.raises(ConfigError, match=r"cannot write .*check data_dir.*Permission denied"):
+        logs.setup_logging(settings)
+    assert opened == [settings.log_file]  # once

@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: b39780948d2f55fefe05ca1432d5b91c41d483cc2db3d60530ddb112710f9411
+// Built from web/*.ts by "npm run build": do not edit. Sources: 9a8c6992c7e996c442ceeb072d2dc8690c95dc2d754b9b439e8f883e7d0dafea
 
 // dom.ts
 var find = (selector) => document.querySelector(selector);
@@ -46,14 +46,14 @@ function disconnected() {
   }
   begun = false;
 }
-function receive(message2) {
-  if (message2.type === "text") {
-    change(() => answer?.append(message2.text));
-  } else if (message2.type === "end") {
+function receive(message3) {
+  if (message3.type === "text") {
+    change(() => answer?.append(message3.text));
+  } else if (message3.type === "end") {
     setAnswer(null);
-  } else if (message2.type === "error") {
+  } else if (message3.type === "error") {
     setAnswer(null);
-    note(message2.message);
+    note(message3.message);
   }
 }
 form.addEventListener("submit", (event) => {
@@ -74,6 +74,106 @@ input.addEventListener("keydown", (event) => {
   form.requestSubmit();
 });
 
+// api.ts
+var Refused = class extends Error {
+};
+async function ask(path, method = "GET", body) {
+  const response = await fetch(`/api${path}`, { method, body: JSON.stringify(body) });
+  if (response.ok) return await response.json();
+  const answer2 = await response.json().catch(() => ({}));
+  throw new Refused(answer2.error ?? "Something went wrong in the app. Its log says more.");
+}
+function explain(error) {
+  if (error instanceof Refused) return error.message;
+  console.error(error);
+  return "The app does not answer. Is it still running?";
+}
+
+// settings.ts
+var form2 = find("#settings");
+var fields = find("#settings-fields");
+var waiting = find("#waiting");
+var message = find("#settings-message");
+var state2 = find("#settings-state");
+var save = find("#settings-save");
+var discard = find("#settings-discard");
+var shown = [];
+var visit = 0;
+var changes = () => Object.fromEntries(
+  shown.filter(({ setting, field: field2, before }) => !setting.fixed && field2.value !== before).map(({ setting, field: field2 }) => [setting.name, setting.limits ? Number(field2.value) : field2.value])
+);
+var changed = () => Object.keys(changes()).length > 0;
+function touch() {
+  save.disabled = !changed();
+  discard.textContent = changed() ? "Discard changes" : "Load again";
+  state2.textContent = changed() ? "Not saved yet." : "";
+}
+function makeField({ name, value, fixed, choices, limits }) {
+  const same = { id: `setting-${name}`, disabled: fixed, oninput: touch };
+  if (choices.length) {
+    const select = element("select", same, ...choices.map((choice) => element("option", {}, choice)));
+    select.value = String(value);
+    return select;
+  }
+  const field2 = element("input", { ...same, type: limits ? "number" : "text", required: true });
+  if (limits) [field2.min, field2.max] = limits.map(String);
+  field2.value = String(value);
+  return field2;
+}
+function origin({ source, fixed, default: usual, limits }) {
+  const from = fixed ? `Set by the environment variable ${source}, which wins over the file: change it there.` : source === "default" ? "Not changed." : "Set in the file.";
+  return `${from} Default: ${usual}.${limits ? ` From ${limits[0]} to ${limits[1]}.` : ""}`;
+}
+function show(view2) {
+  shown = view2.settings.map((setting) => {
+    const field2 = makeField(setting);
+    return { setting, field: field2, before: field2.value };
+  });
+  fields.replaceChildren(
+    ...shown.map(
+      ({ setting, field: field2 }) => element(
+        "div",
+        { className: "setting" },
+        element("label", { htmlFor: field2.id }, setting.name),
+        element("p", {}, setting.meaning),
+        field2,
+        element("p", { className: "origin" }, origin(setting))
+      )
+    )
+  );
+  find("#settings-file").textContent = view2.file;
+  waiting.hidden = view2.waiting.length === 0;
+  waiting.textContent = `The running app still uses the old value of ${view2.waiting.join(", ")}. To use the new one, press Ctrl+C in the console and start interviewer serve again. Other commands use it at once, when run in the same folder.`;
+  touch();
+}
+async function request(work, done) {
+  const mine = ++visit;
+  fields.disabled = save.disabled = discard.disabled = true;
+  message.textContent = "";
+  try {
+    const view2 = await work();
+    if (mine !== visit) return;
+    show(view2);
+    state2.textContent = done;
+  } catch (error) {
+    if (mine !== visit) return;
+    touch();
+    message.textContent = explain(error);
+  }
+  fields.disabled = discard.disabled = false;
+}
+async function load() {
+  if (!changed()) await request(() => ask("/settings"), "");
+}
+form2.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void request(() => ask("/settings", "PATCH", { changes: changes() }), "Saved.");
+});
+discard.addEventListener("click", () => void request(() => ask("/settings"), ""));
+addEventListener("beforeunload", (event) => {
+  if (changed()) event.preventDefault();
+});
+
 // tree.ts
 var POLL_MS = 1e3;
 var STEPS = {
@@ -83,35 +183,22 @@ var STEPS = {
   saving: "saving"
 };
 var picker = find("#trees");
-var form2 = find("#tree");
-var fields = find("#fields");
+var form3 = find("#tree");
+var fields2 = find("#fields");
 var sharesBox = find("#shares");
 var reviewed = find("#reviewed");
 var topicList = find("#topics");
-var state2 = find("#state");
-var message = find("#message");
-var save = find("#save");
-var discard = find("#discard");
+var state3 = find("#state");
+var message2 = find("#message");
+var save2 = find("#save");
+var discard2 = find("#discard");
 var retry = find("#retry");
 var view;
 var tree;
-var changed = false;
-var visit = 0;
+var changed2 = false;
+var visit2 = 0;
 var open = /* @__PURE__ */ new Set();
-var Refused = class extends Error {
-};
-async function ask(path, method = "GET", body) {
-  const response = await fetch(`/api/trees${path}`, { method, body: JSON.stringify(body) });
-  if (response.ok) return await response.json();
-  const answer2 = await response.json().catch(() => ({}));
-  throw new Refused(answer2.error ?? "Something went wrong in the app. Its log says more.");
-}
-var address = () => `/${encodeURIComponent(picker.value)}`;
-function explain(error) {
-  if (error instanceof Refused) return error.message;
-  console.error(error);
-  return "The app does not answer. Is it still running?";
-}
+var address = () => `/trees/${encodeURIComponent(picker.value)}`;
 function button(text, label, onclick) {
   return element("button", { type: "button", textContent: text, ariaLabel: label, onclick });
 }
@@ -121,7 +208,7 @@ function field(input2, label, put, problem) {
   input2.addEventListener("input", () => {
     put(input2.value);
     check();
-    touch();
+    touch2();
   });
   check();
   return input2;
@@ -133,15 +220,15 @@ function number(value, label, put, problem = share) {
   const input2 = element("input", { type: "number", step: "any", value: String(value ?? "") });
   return field(input2, label, (text) => put(Number(text)), problem);
 }
-function touch(isChanged = true) {
-  changed = isChanged;
-  form2.classList.toggle("changed", changed);
-  save.disabled = discard.disabled = !changed;
+function touch2(isChanged = true) {
+  changed2 = isChanged;
+  form3.classList.toggle("changed", changed2);
+  save2.disabled = discard2.disabled = !changed2;
   for (const again of topicList.querySelectorAll(".again")) {
-    again.disabled = changed;
-    again.title = changed ? "Save or discard your changes first." : "";
+    again.disabled = changed2;
+    again.title = changed2 ? "Save or discard your changes first." : "";
   }
-  state2.textContent = changed ? "Not saved yet. Saving updates the points." : "";
+  state3.textContent = changed2 ? "Not saved yet. Saving updates the points." : "";
 }
 var depth = (topics) => topics.length ? 1 + Math.max(...topics.map((topic) => depth(topic.subtopics))) : 0;
 var branch = (topic) => [topic, ...topic.subtopics.flatMap(branch)];
@@ -176,7 +263,7 @@ function showClaim(topic, claim) {
   difficulty.value = claim.difficulty;
   difficulty.onchange = () => {
     claim.difficulty = difficulty.value;
-    touch();
+    touch2();
   };
   const place = () => {
     claim.source = {
@@ -274,74 +361,74 @@ function draw() {
 }
 function redraw() {
   draw();
-  touch();
+  touch2();
 }
-function show(now) {
+function show2(now) {
   view = now;
   tree = structuredClone(now.tree);
   draw();
-  touch(false);
+  touch2(false);
   const problems = view.problems.map((problem) => `
   ${problem}`).join("");
-  message.textContent = problems && `This topic tree breaks some rules. Correct these first:${problems}`;
+  message2.textContent = problems && `This topic tree breaks some rules. Correct these first:${problems}`;
 }
-async function load(written) {
-  const mine = ++visit;
-  fields.disabled = true;
+async function load2(written) {
+  const mine = ++visit2;
+  fields2.disabled = true;
   retry.hidden = true;
-  message.textContent = "";
-  touch(false);
+  message2.textContent = "";
+  touch2(false);
   try {
     const latest = await ask(`${address()}/regeneration`);
     const now = await ask(address());
-    if (mine !== visit) return;
-    show(now);
-    form2.hidden = false;
+    if (mine !== visit2) return;
+    show2(now);
+    form3.hidden = false;
     if (latest && latest.step in STEPS) {
       void follow(latest);
       return;
     }
-    fields.disabled = false;
+    fields2.disabled = false;
     if (latest?.error) {
-      message.textContent = `Topic ${latest.topic} was not written again: ${latest.error}`;
+      message2.textContent = `Topic ${latest.topic} was not written again: ${latest.error}`;
     } else if (written && !latest) {
-      message.textContent = `The app was stopped meanwhile, so topic ${written} may be as it was.`;
+      message2.textContent = `The app was stopped meanwhile, so topic ${written} may be as it was.`;
     } else if (written) {
-      state2.textContent = `Topic ${written} is written again.`;
+      state3.textContent = `Topic ${written} is written again.`;
     }
   } catch (error) {
-    if (mine !== visit) return;
-    form2.hidden = true;
-    message.textContent = explain(error);
+    if (mine !== visit2) return;
+    form3.hidden = true;
+    message2.textContent = explain(error);
     retry.hidden = false;
   }
 }
 async function follow(begun2) {
-  const mine = visit;
+  const mine = visit2;
   let now = begun2;
-  fields.disabled = true;
+  fields2.disabled = true;
   while (now && now.step in STEPS) {
-    state2.textContent = `Topic ${begun2.topic} is written again: ${STEPS[now.step]}. This can take minutes.`;
+    state3.textContent = `Topic ${begun2.topic} is written again: ${STEPS[now.step]}. This can take minutes.`;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    if (mine !== visit) return;
+    if (mine !== visit2) return;
     try {
       now = await ask(`${address()}/regeneration`);
     } catch {
     }
-    if (mine !== visit) return;
+    if (mine !== visit2) return;
   }
-  await load(begun2.topic);
+  await load2(begun2.topic);
 }
 async function locked(work) {
-  fields.disabled = picker.disabled = save.disabled = discard.disabled = true;
-  message.textContent = "";
+  fields2.disabled = picker.disabled = save2.disabled = discard2.disabled = true;
+  message2.textContent = "";
   try {
     await work();
   } catch (error) {
-    message.textContent = explain(error);
+    message2.textContent = explain(error);
   }
-  fields.disabled = picker.disabled = false;
-  save.disabled = discard.disabled = !changed;
+  fields2.disabled = picker.disabled = false;
+  save2.disabled = discard2.disabled = !changed2;
 }
 async function regenerate(topic) {
   const question = `Have Claude write topic ${topic.id} again? It gets new claims, and new topics below it. This uses your Claude plan. The tree as it is now is kept in the folder topic_versions.`;
@@ -353,50 +440,50 @@ async function regenerate(topic) {
   });
   if (begun2) await follow(begun2);
 }
-form2.addEventListener("submit", (event) => {
+form3.addEventListener("submit", (event) => {
   event.preventDefault();
-  const wrong = form2.querySelector("input:invalid, textarea:invalid");
+  const wrong = form3.querySelector("input:invalid, textarea:invalid");
   if (wrong) {
     wrong.closest("details")?.setAttribute("open", "");
     wrong.reportValidity();
     return;
   }
   void locked(async () => {
-    show(await ask(address(), "PUT", { version: view.version, tree }));
-    state2.textContent = "Saved.";
+    show2(await ask(address(), "PUT", { version: view.version, tree }));
+    state3.textContent = "Saved.";
   });
 });
 reviewed.addEventListener("change", () => {
   tree.needs_review = !reviewed.checked;
-  touch();
+  touch2();
 });
-discard.addEventListener("click", () => void load());
-retry.addEventListener("click", () => void (shown ? load() : start()));
-var shown = "";
+discard2.addEventListener("click", () => void load2());
+retry.addEventListener("click", () => void (shown2 ? load2() : start()));
+var shown2 = "";
 picker.addEventListener("change", () => {
-  if (changed && !confirm("Leave this topic tree without saving your changes?")) {
-    picker.value = shown;
+  if (changed2 && !confirm("Leave this topic tree without saving your changes?")) {
+    picker.value = shown2;
     return;
   }
-  shown = picker.value;
+  shown2 = picker.value;
   open.clear();
-  void load();
+  void load2();
 });
 addEventListener("beforeunload", (event) => {
-  if (changed) event.preventDefault();
+  if (changed2) event.preventDefault();
 });
 async function start() {
   retry.hidden = true;
-  message.textContent = "";
+  message2.textContent = "";
   try {
-    const names = await ask("");
+    const names = await ask("/trees");
     picker.replaceChildren(...names.map((name) => element("option", {}, name)));
     find("#none").hidden = names.length > 0;
     find("#pick").hidden = names.length === 0;
-    shown = picker.value;
-    if (names.length) await load();
+    shown2 = picker.value;
+    if (names.length) await load2();
   } catch (error) {
-    message.textContent = explain(error);
+    message2.textContent = explain(error);
     retry.hidden = false;
   }
 }
@@ -413,23 +500,24 @@ function showPage() {
   for (const page of pages) page.hidden = page.dataset.page !== name;
   for (const link of links) link.ariaCurrent = link.hash === `#${name}` ? "page" : null;
 }
-function show2(text, connected2) {
+function show3(text, connected2) {
   status.textContent = text;
   status.classList.toggle("connected", connected2);
 }
 function connect() {
   const socket2 = new WebSocket(`ws://${location.host}/ws`);
   socket2.onmessage = (event) => {
-    const message2 = JSON.parse(event.data);
-    if (message2.type === "hello") {
-      show2(`Connected (version ${message2.version})`, true);
+    const message3 = JSON.parse(event.data);
+    if (message3.type === "hello") {
+      show3(`Connected (version ${message3.version})`, true);
       connected(socket2);
+      void load();
     } else {
-      receive(message2);
+      receive(message3);
     }
   };
   socket2.onclose = () => {
-    show2("Not connected. Start the app again with: interviewer serve", false);
+    show3("Not connected. Start the app again with: interviewer serve", false);
     disconnected();
     setTimeout(connect, RECONNECT_MS);
   };

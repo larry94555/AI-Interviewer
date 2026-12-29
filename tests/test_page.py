@@ -516,3 +516,102 @@ def test_the_chat_says_when_an_answer_fails_or_the_connection_is_lost(
     expect(page.locator("#chat-state")).to_be_empty()
     expect(send).to_be_enabled()  # connected again
     expect(note).to_have_count(2)
+
+
+def open_settings(page: Page) -> Locator:
+    page.get_by_role("link", name="Settings").click()
+    topics = page.get_by_label("max_topics")
+    expect(topics).to_be_visible()
+    return topics
+
+
+def origin(field: Locator) -> Locator:
+    return field.locator("xpath=following-sibling::p")
+
+
+def test_a_setting_is_changed_and_a_wrong_value_is_not(page: Page, tmp_path: Path) -> None:
+    file = tmp_path / "interviewer.toml"
+    topics = open_settings(page)
+    button = page.get_by_role("button", name="Save settings")
+    state = page.locator("#settings-state")
+    expect(topics).to_have_value("60")
+    expect(origin(topics)).to_have_text("Not changed. Default: 60. From 3 to 500.")
+    expect(page.locator("#settings-file")).to_have_text(str(file))
+    expect(page.locator("#waiting")).to_be_hidden()
+    expect(button).to_be_disabled()
+
+    topics.fill("2")
+    expect(state).to_have_text("Not saved yet.")
+    button.click()  # the browser says why not
+    expect(topics).to_be_focused()
+    topics.fill("40")
+    folder = page.get_by_label("data_dir")
+    before = folder.input_value()
+    folder.fill("not a <b>full</b> path")
+    button.click()
+    message = page.locator("#settings-message")
+    expect(message).to_contain_text("data_dir must be a full folder path")
+    expect(message).to_contain_text("<b>")
+    assert not file.exists()
+    expect(topics).to_have_value("40")  # what was typed stays
+    folder.fill(before)
+    page.get_by_label("console_log_level").select_option("INFO")
+    button.click()
+    expect(state).to_have_text("Saved.")
+    expect(message).to_be_empty()
+    assert file.read_text("utf-8") == "console_log_level = 'INFO'\nmax_topics = 40\n"
+    expect(origin(topics)).to_have_text("Set in the file. Default: 60. From 3 to 500.")
+    expect(page.locator("#waiting")).to_contain_text("old value of console_log_level, max_topics.")
+    expect(button).to_be_disabled()
+
+    topics.fill("50")
+    page.get_by_role("button", name="Discard changes").last.click()
+    expect(topics).to_have_value("40")
+    expect(state).to_be_empty()
+
+
+def test_a_setting_of_the_environment_is_shown_as_such_and_a_broken_file_is_explained(
+    page: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INTERVIEWER_MAX_TOPICS", "20")
+    page.reload()
+    topics = open_settings(page)
+    expect(topics).to_have_value("20")
+    expect(topics).to_be_disabled()
+    expect(origin(topics)).to_contain_text("the environment variable INTERVIEWER_MAX_TOPICS")
+
+    (tmp_path / "interviewer.toml").write_text("port = ", "utf-8")
+    again = page.get_by_role("button", name="Load again").last
+    again.click()
+    expect(page.locator("#settings-message")).to_contain_text("is not valid TOML")
+    (tmp_path / "interviewer.toml").write_text("port = 9000", "utf-8")
+    again.click()
+    expect(page.get_by_label("port", exact=True)).to_have_value("9000")
+    expect(page.locator("#settings-message")).to_be_empty()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no folders that end in a space")
+@pytest.mark.parametrize("fixed", [False, True])
+def test_a_folder_that_was_not_edited_stays_exactly_as_it_is(
+    page: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixed: bool
+) -> None:
+    file = tmp_path / "interviewer.toml"
+    folder = f"{tmp_path}/ends in a space "
+    before = "" if fixed else f"data_dir = '{folder}'\n"
+    file.write_text(before, "utf-8")
+    if fixed:
+        monkeypatch.setenv("INTERVIEWER_DATA_DIR", folder)
+    page.reload()
+    topics = open_settings(page)
+    state = page.locator("#settings-state")
+    expect(page.get_by_label("data_dir")).to_have_value(folder)
+    expect(page.get_by_role("button", name="Save settings")).to_be_disabled()
+    topics.fill("40")
+    page.get_by_role("button", name="Save settings").click()
+    expect(state).to_have_text("Saved.")
+    assert file.read_text("utf-8") == before + "max_topics = 40\n"
+    if not fixed:
+        page.get_by_label("data_dir").fill(folder + " ")
+        page.get_by_role("button", name="Save settings").click()
+        expect(state).to_have_text("Saved.")
+        assert file.read_text("utf-8") == f"data_dir = '{folder} '\nmax_topics = 40\n"

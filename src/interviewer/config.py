@@ -2,7 +2,6 @@
 
 import os
 import tomllib
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -74,45 +73,95 @@ def _folder(value: object) -> Path:
     raise ValueError("must be a full folder path, or one starting with ~")
 
 
-def _log_level(value: object) -> str:
-    if isinstance(value, str) and value.upper() in LOG_LEVELS:
+@dataclass(frozen=True)
+class Setting:
+    """What a setting is for, and what it may be: a folder, a word from a list or a number."""
+
+    meaning: str  # for the user, on the settings page
+    default: str | int
+    choices: tuple[str, ...] = ()
+    limits: tuple[int, int] | None = None  # the fewest and the most, for a number
+
+    def check(self, value: object) -> Any:
+        """The value as the app uses it. Raises ``ValueError`` with what it must be."""
+        if self.limits:
+            return _whole_number(value, *self.limits)
+        return _choice(value, self.choices) if self.choices else _folder(value)
+
+
+def _choice(value: object, choices: tuple[str, ...]) -> str:
+    if isinstance(value, str) and value.upper() in choices:
         return value.upper()
-    raise ValueError(f"must be one of {', '.join(LOG_LEVELS)}")
+    raise ValueError(f"must be one of {', '.join(choices)}")
 
 
-def _whole_number(fewest: int, most: int) -> Callable[[object], int]:
-    def check(value: object) -> int:
-        if isinstance(value, str) and value.isdecimal():  # from the environment
-            value = int(value)
-        if type(value) is int and fewest <= value <= most:  # not a bool, which is an int too
-            return value
-        raise ValueError(f"must be a whole number from {fewest} to {most}")
-
-    return check
+def _whole_number(value: object, fewest: int, most: int) -> int:
+    if isinstance(value, str) and value.isdecimal():  # from the environment
+        value = int(value)
+    if type(value) is int and fewest <= value <= most:  # not a bool, which is an int too
+        return value
+    raise ValueError(f"must be a whole number from {fewest} to {most}")
 
 
-# Every setting: its default and the function that validates it.
-_SETTINGS: dict[str, tuple[object, Callable[[object], Any]]] = {
-    "data_dir": ("~/ai-interviewer-data", _folder),
-    "console_log_level": ("WARNING", _log_level),
-    "file_log_level": ("INFO", _log_level),
-    "max_topics": (Settings.max_topics, _whole_number(3, 500)),
-    "max_levels": (Settings.max_levels, _whole_number(1, 4)),  # more have no default shares
-    "max_summary_chars": (Settings.max_summary_chars, _whole_number(10_000, 10_000_000)),
-    "port": (Settings.port, _whole_number(1024, 65535)),  # lower ones belong to the system
+# Every setting, in the order in which they are shown.
+SETTINGS = {
+    "data_dir": Setting(
+        "Folder for everything the app saves. A full path, or one starting with ~ (your user "
+        "folder). What is saved already stays in the old folder: move it yourself.",
+        "~/ai-interviewer-data",
+    ),
+    "console_log_level": Setting(
+        "Least serious log lines shown on the console.", "WARNING", choices=LOG_LEVELS
+    ),
+    "file_log_level": Setting(
+        "Least serious log lines written to the log file.", "INFO", choices=LOG_LEVELS
+    ),
+    "max_topics": Setting(
+        "The most topics that a topic tree may get. The scores were tested on trees of up to 60.",
+        Settings.max_topics,
+        limits=(3, 500),
+    ),
+    "max_levels": Setting(
+        "The most levels of topics and subtopics that a topic tree may get.",
+        Settings.max_levels,
+        limits=(1, 4),  # more have no default shares
+    ),
+    "max_summary_chars": Setting(
+        "How many characters of summaries Claude may get at once to plan the topics. 400000 is "
+        "about 100,000 tokens. Content with more is refused. With a much higher value the model "
+        "may not be able to take it all in.",
+        Settings.max_summary_chars,
+        limits=(10_000, 10_000_000),
+    ),
+    "port": Setting(
+        "The port of this page. After a change the page is at a new address, which "
+        "opens when you start the app again.",
+        Settings.port,
+        limits=(1024, 65535),  # lower ones belong to the system
+    ),
 }
 
 
 def load_config() -> LoadedConfig:
     """Read and validate the settings; raise ``ConfigError`` naming whatever is wrong."""
+    return parse_config(*read_config_file())
+
+
+def read_config_file() -> tuple[Path | None, str]:
+    """The settings file with its text, or None if there is no such file."""
     config_file = _find_config_file()
+    return config_file, _read_text(config_file) if config_file else ""
+
+
+def parse_config(config_file: Path | None, text: str) -> LoadedConfig:
+    """The settings in effect with this text in the file."""
     # name -> (value, source); later sources replace earlier ones.
     raw: dict[str, tuple[object, str]] = {
-        name: (default, "default") for name, (default, _) in _SETTINGS.items()
+        name: (setting.default, "default") for name, setting in SETTINGS.items()
     }
     if config_file:
         hint = " Put Windows paths in single quotes."
-        for name, value in read_toml(config_file, hint).items():
+        for name, value in _parse_toml(config_file, text, hint).items():
             _check_known(name, name, str(config_file))
             raw[name] = (value, str(config_file))
     for variable, value in os.environ.items():
@@ -124,7 +173,7 @@ def load_config() -> LoadedConfig:
     values = {}
     for name, (value, source) in raw.items():
         try:
-            values[name] = _SETTINGS[name][1](value)
+            values[name] = SETTINGS[name].check(value)
         except ValueError as error:
             raise ConfigError(f"{name} (from {source}) {error}, not {value!r}") from error
     return LoadedConfig(
@@ -142,20 +191,29 @@ def _find_config_file() -> Path | None:
     return path if path.exists() else None
 
 
-def read_toml(path: Path, hint: str = "") -> dict[str, Any]:
+def read_toml(path: Path) -> dict[str, Any]:
+    return _parse_toml(path, _read_text(path))
+
+
+def _read_text(path: Path) -> str:
     try:
         # utf-8-sig: Windows PowerShell 5.1 writes a byte order mark, which tomllib refuses.
-        return tomllib.loads(path.read_text(encoding="utf-8-sig"))
+        return path.read_text(encoding="utf-8-sig")
     except OSError as error:
         raise ConfigError(f"cannot read {path}: {error.strerror}") from error
     except UnicodeDecodeError as error:
         raise ConfigError(f"{path} is not saved as UTF-8 text") from error
+
+
+def _parse_toml(path: Path, text: str, hint: str = "") -> dict[str, Any]:
+    try:
+        return tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{path} is not valid TOML: {error}.{hint}") from error
 
 
 def _check_known(name: str, shown_as: str, where: str) -> None:
-    if name not in _SETTINGS:
+    if name not in SETTINGS:
         raise ConfigError(
-            f"unknown setting {shown_as} in {where}. Known settings: {', '.join(_SETTINGS)}"
+            f"unknown setting {shown_as} in {where}. Known settings: {', '.join(SETTINGS)}"
         )

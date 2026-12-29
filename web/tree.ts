@@ -1,6 +1,7 @@
 // The topic tree page: shows a tree, changes it, and has Claude write a topic of it again.
 // The server checks every change and works out the points. src/interviewer/tree.py and tree_edit.py
 // say what each part of a tree is for.
+import { ask, explain } from "./api";
 import { element, find } from "./dom";
 
 // Lines may be missing after a change by hand in the file: the server names it as a problem.
@@ -50,22 +51,7 @@ let changed = false;
 let visit = 0; // goes up when a tree is loaded, so that what still runs for the one before stops
 const open = new Set<string>(); // the ids of the topics whose claims are shown
 
-class Refused extends Error {}
-
-async function ask<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(`/api/trees${path}`, { method, body: JSON.stringify(body) });
-  if (response.ok) return (await response.json()) as T;
-  const answer = (await response.json().catch(() => ({}))) as { error?: string };
-  throw new Refused(answer.error ?? "Something went wrong in the app. Its log says more.");
-}
-
-const address = () => `/${encodeURIComponent(picker.value)}`;
-
-function explain(error: unknown): string {
-  if (error instanceof Refused) return error.message;
-  console.error(error);
-  return "The app does not answer. Is it still running?";
-}
+const address = () => `/trees/${encodeURIComponent(picker.value)}`;
 
 function button(text: string, label: string, onclick: () => void): HTMLButtonElement {
   return element("button", { type: "button", textContent: text, ariaLabel: label, onclick });
@@ -385,7 +371,7 @@ export async function start(): Promise<void> {
   retry.hidden = true;
   message.textContent = "";
   try {
-    const names = await ask<string[]>("");
+    const names = await ask<string[]>("/trees");
     picker.replaceChildren(...names.map((name) => element("option", {}, name)));
     find("#none").hidden = names.length > 0;
     find("#pick").hidden = names.length === 0;

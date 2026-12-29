@@ -3,8 +3,9 @@
 It is for one user on one computer. It listens on 127.0.0.1 only, which other computers cannot
 reach, and it turns away other web sites that are open in the same browser, which could.
 
-The page reads and changes the topic trees over HTTP, under /api. Claude writes a part of one again
-in the background, and the page asks how far it is. The chat goes over the WebSocket.
+The page reads and changes the topic trees and the settings over HTTP, under /api. Claude writes a
+part of a tree again in the background, and the page asks how far it is. The chat goes over the
+WebSocket.
 """
 
 import asyncio
@@ -30,13 +31,20 @@ from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIO
 
 from interviewer import __version__
 from interviewer.chat import Chat
-from interviewer.config import Settings
+from interviewer.config import ConfigError, Settings
 from interviewer.ingest import ContentError
 from interviewer.logs import log_event
 from interviewer.model import ModelClient
 from interviewer.model_config import ModelConfig
 from interviewer.protocol import Error, Hello, ServerMessage, Text, client_message
 from interviewer.regenerate import Regeneration, RegenerationRequest, Regenerator
+from interviewer.settings_edit import (
+    SettingRefused,
+    SettingsEdit,
+    SettingsView,
+    read_settings,
+    save_settings,
+)
 from interviewer.tree import TreeError
 from interviewer.tree_edit import (
     EditRefused,
@@ -79,9 +87,17 @@ def create_app(
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[HOST, "localhost"])
     app.middleware("http")(_only_the_page_changes_things)
     app.middleware("http")(_always_check_for_a_new_version)
-    for error, status in ((NoTree, 404), (EditRefused, 422), (TreeError, 409), (ContentError, 409)):
+    for error, status in (
+        (NoTree, 404),
+        (EditRefused, 422),
+        (SettingRefused, 422),
+        (TreeError, 409),
+        (ContentError, 409),
+        (ConfigError, 409),
+    ):
         app.add_exception_handler(error, partial(_explain, status))
     _add_tree_api(app, settings.content_dir, regenerator)
+    _add_settings_api(app, settings)
     app.add_api_websocket_route("/ws", partial(_talk, new_client))
     app.mount("/", StaticFiles(directory=STATIC, html=True))
     return app
@@ -111,6 +127,21 @@ def _add_tree_api(app: FastAPI, content_dir: Path, regenerator: Regenerator) -> 
     @app.get("/api/trees/{name}/regeneration")
     async def regeneration(name: str) -> Regeneration | None:
         return regenerator.latest(name)
+
+
+def _add_settings_api(app: FastAPI, in_use: Settings) -> None:
+    # Not async: they read and write files.
+    @app.get("/api/settings")
+    def read() -> SettingsView:
+        return read_settings(in_use)
+
+    @app.patch("/api/settings")
+    def save(edit: Annotated[SettingsEdit, Depends(_settings_edit)]) -> SettingsView:
+        return save_settings(in_use, edit)
+
+
+async def _settings_edit(request: Request) -> SettingsEdit:
+    return read_request(SettingsEdit, "a change of the settings", await request.body())
 
 
 async def _edit(request: Request) -> TreeEdit:
@@ -268,4 +299,8 @@ def serve(settings: Settings, models: ModelConfig, new_client: Callable[[], Mode
         print("Press Ctrl+C to stop it.", flush=True)
         # The port is open, so the browser waits for the server if it is the faster one.
         webbrowser.open(url)
-        new_server(create_app(settings, models, new_client)).run(sockets=[listener])
+        try:
+            new_server(create_app(settings, models, new_client)).run(sockets=[listener])
+        except KeyboardInterrupt:  # Ctrl+C, after the server has ended properly
+            print("The app has stopped.")
+            raise

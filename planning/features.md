@@ -178,7 +178,7 @@ All features start as **Planned** unless marked Conditional.
 | UI-1 | **Single chat window** in the browser on `localhost` (small TypeScript page served by the backend). Interviewer turns are shown as text. | M1 | 4, 4.3 | Done (R36: the chat, with plain answers of Claude that stream in; the interview itself comes into it with R40) |
 | UI-2 | **Typed answers** in the same chat. | M1 | 4 | Done (R36) |
 | UI-3 | **Spoken answers** transcribed into the chat as text; the transcription is shown and can be corrected before sending. | M2 | 3.2, 9 | Planned |
-| UI-4 | **Settings page:** the user sees and changes the settings of `interviewer.toml` in the app itself. | M1 | Larry, 2026-12-28 | Planned (R31: the first of them, the limits on a topic tree, are in the file; the page in R36a) |
+| UI-4 | **Settings page:** the user sees and changes the settings of `interviewer.toml` in the app itself. | M1 | Larry, 2026-12-28 | Done (R36a: the page, with all settings that there are so far; those of later PRs, such as FLOW-9, appear there too) |
 | VOICE-1 | **Turn detection:** Silero VAD (ONNX, CPU) with a tunable silence threshold, so thinking pauses do not end a turn. | M2 | 3.2 | Planned |
 | VOICE-2 | **Pause tolerance controls:** hold to keep talking, or press a key to end the turn at once. | M2 | 4.4 | Planned |
 | VOICE-3 | **Streaming speech to text:** faster-whisper `base.en` int8 on CPU in short chunks (fallbacks whisper.cpp, Moonshine or Parakeet on ONNX, Chrome on-device Web Speech), with the topic tree's key terms passed as a prompt. | M2 | 3.2 | Changed (R24, 2026-12-27): `base.en`, was `small.en`, because it is as accurate on Larry's voice and almost 3 times as fast |
@@ -278,6 +278,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-29 | R36a: UI-4 Done. The page that `interviewer serve` opens shows every setting of `interviewer.toml` with its meaning, its default and where its value comes from, and changes it. The user's comments in the file stay. The running app uses a changed setting after it is started again; other commands use it at once. |
 | 2026-12-29 | R36: UI-1 and UI-2 Done. The page that `interviewer serve` opens has a chat, beside the topic tree: a typed message goes to Claude, and the answer appears as it arrives. It is a plain conversation until the interview is built (R38, R40), and it is not saved. Each conversation is a run of its own for the usage caps. |
 | 2026-12-28 | R35: TOPIC-8 Done. The page that `interviewer serve` opens shows a topic tree with its claims, sources and points. Topics, claims, level shares, importance and the review flag are changed there, claims are added and removed, topics are removed, and a button has Claude write a topic again. A topic is not added by hand: Claude writes new ones. |
 | 2026-12-28 | R34a: TOPIC-8 stays In progress, MODEL-12 updated. While `interviewer serve` runs, Claude can write one topic again with all that is below it, in the background. The rest of the tree stays as it is, also what the user changes meanwhile, and the result is checked like an edit. Each time is a run of its own for the usage caps. |

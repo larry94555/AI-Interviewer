@@ -60,7 +60,7 @@ interviewer harness fit
 interviewer harness calibrate
 ```
 
-`serve` starts the app and opens it in your browser, at `http://127.0.0.1:8760`. The links at its top lead to your topic trees, where you can change them and have Claude write a part of one again (see below), and to a chat with Claude; the settings follow. The app runs until you press Ctrl+C in the console. Start it again and an open page connects by itself. Only this computer can reach it: it refuses other computers, and other web sites that are open in your browser. If another program uses the port, change `port` (see Settings).
+`serve` starts the app and opens it in your browser, at `http://127.0.0.1:8760`. The links at its top lead to your topic trees, where you can change them and have Claude write a part of one again (see below), to a chat with Claude, and to the settings (see Settings). The app runs until you press Ctrl+C in the console, which then says `The app has stopped.` Start it again and an open page connects by itself. Only this computer can reach it: it refuses other computers, and other web sites that are open in your browser. If another program uses the port, change `port` (see Settings).
 
 The chat is a plain conversation for now, until the interview is built. Type a message and press Enter to send it, or Shift+Enter for a new line; the answer appears as it arrives. It uses the model of the `interviewer` role. **This uses your Claude plan:** one call for each message, and each conversation is a run of its own for the usage caps below. The conversation is not saved. It ends when you close or reload the page or stop the app, which also stops an answer that is not complete, and when Claude cannot answer. If the page stays open, it says so, and your next message starts a new one. The log has a line `chat.answer` with the time each answer took, never what was said.
 
@@ -235,7 +235,9 @@ Below the table are the interruptions, the greeting included: the seconds from t
 
 ## Settings
 
-Every setting has a default, so no settings file is needed. To change one, create `interviewer.toml` in the folder you run `interviewer` from (git ignores it), or set the environment variable, which wins over the file. `interviewer config show` prints the settings in effect and where each came from. A wrong value or a misspelled name stops the app with the reason.
+Every setting has a default, so no settings file is needed. To change one, run `interviewer serve` and click **Settings**. The page shows what each setting is for, its default and where its value comes from, and saves your changes in `interviewer.toml`, in the folder you ran `interviewer` from (git ignores it). Your own comments in the file stay. Commands that you run in that folder use the new values at once; the running app does so after you start it again, and the page says which ones are waiting for that.
+
+You can also write the file yourself, or set the environment variable, which wins over the file: the page shows such a setting, but cannot change it. `interviewer config show` prints the settings in effect and where each came from. A wrong value or a misspelled name stops the app with the reason.
 
 | In `interviewer.toml` | Environment variable | Default | Meaning |
 |---|---|---|---|
@@ -256,6 +258,8 @@ max_topics = 40
 ```
 
 To use a settings file somewhere else, set `INTERVIEWER_CONFIG` to its path. The log is `logs\interviewer.log` in the data folder, one JSON object per line; it rolls over at 5 MB and keeps the last 5 files.
+
+The page reads the settings with `GET /api/settings` and changes them with `PATCH /api/settings`, which gets only those that are changed, as `{"changes": {"max_topics": 40}}`. If one of them is wrong, none is saved.
 
 ## Models
 
