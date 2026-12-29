@@ -58,6 +58,7 @@ def test_serve_opens_the_page_and_talks_to_it_until_ctrl_c(
                 seen["refused"] = True
             with connect(f"ws://{HOST}:{port}/ws", origin=url) as websocket:
                 seen["hello"] = json.loads(websocket.recv(timeout=10))
+                websocket.recv(timeout=10)  # that there is no interview
                 _thread.interrupt_main()  # Ctrl+C, while the page is still connected
                 with pytest.raises(Exception, match="1012"):  # the server says that it stops
                     websocket.recv(timeout=10)
@@ -156,6 +157,7 @@ def test_every_message_gets_an_answer_and_a_bad_one_does_not_end_the_connection(
     not_understood = "The app did not understand a message from its page."
     with page.websocket_connect(WS) as websocket:
         websocket.receive_json()
+        assert websocket.receive_json()["state"] == "idle"
         for bad in ("private words", '{"type": "shout"}', '{"type": "text"}', ""):
             websocket.send_text(bad)
             assert websocket.receive_json() == {"type": "error", "message": not_understood}
@@ -204,4 +206,4 @@ def test_both_sides_know_the_same_messages() -> None:
     page = (folder / "web" / "protocol.ts").read_text("utf-8")
     types = set(re.findall(r'type: Literal\["(\w+)"\]', python))
     assert types == set(re.findall(r'type: "(\w+)"', page))
-    assert len(types) == 6
+    assert len(types) == 12

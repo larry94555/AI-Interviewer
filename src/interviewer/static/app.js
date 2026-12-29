@@ -1,4 +1,19 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 9a8c6992c7e996c442ceeb072d2dc8690c95dc2d754b9b439e8f883e7d0dafea
+// Built from web/*.ts by "npm run build": do not edit. Sources: 017d2f62c436bfd727f8af89e83953c550a8e815197bd99f9dd497ae48c5257c
+
+// api.ts
+var Refused = class extends Error {
+};
+async function ask(path, method = "GET", body) {
+  const response = await fetch(`/api${path}`, { method, body: JSON.stringify(body) });
+  if (response.ok) return await response.json();
+  const answer = await response.json().catch(() => ({}));
+  throw new Refused(answer.error ?? "Something went wrong in the app. Its log says more.");
+}
+function explain(error) {
+  if (error instanceof Refused) return error.message;
+  console.error(error);
+  return "The app does not answer. Is it still running?";
+}
 
 // dom.ts
 var find = (selector) => document.querySelector(selector);
@@ -9,14 +24,21 @@ function element(tag, properties = {}, ...children) {
 }
 
 // chat.ts
+var TYPING_MS = 5e3;
+var begin = find("#begin");
+var contents = find("#contents");
+var start = find("#start");
 var turns = find("#turns");
 var form = find("#chat");
 var input = find("#answer");
 var send = find("#send");
-var state = find("#chat-state");
+var retry = find("#retry-turn");
+var finish = find("#finish");
+var status = find("#chat-state");
 var socket = null;
-var answer = null;
-var begun = false;
+var state = "idle";
+var speech = null;
+var told = 0;
 function change(work) {
   const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
   work();
@@ -27,67 +49,110 @@ function add(who, name, text) {
   change(() => turns.append(element("div", { className: `turn ${who}` }, element("h3", {}, name), said)));
   return said;
 }
-var note = (text) => add("note", "App", text);
-function setAnswer(now) {
-  if (answer?.textContent === "") answer.parentElement.remove();
-  answer = now;
-  state.textContent = answer ? "Claude is answering\u2026" : "";
-  send.disabled = !socket || !!answer;
+var tell = (message3) => socket?.send(JSON.stringify(message3));
+function show(now, what = "") {
+  state = now;
+  if (state === "idle" || state === "busy") {
+    speech?.parentElement.remove();
+    speech = null;
+  }
+  begin.hidden = state !== "idle";
+  form.hidden = state === "idle";
+  start.disabled = !socket || !contents.value;
+  send.disabled = state !== "listening";
+  retry.hidden = state !== "failed";
+  status.textContent = what;
+}
+function timeLeft(seconds) {
+  if (seconds === 0) return "The time is up: this is your last answer.";
+  const minutes = Math.ceil(seconds / 60);
+  return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left.`;
+}
+function typing() {
+  if (state !== "listening" || !input.value.trim() || Date.now() - told < TYPING_MS) return;
+  told = Date.now();
+  tell({ type: "typing" });
+}
+async function loadContents() {
+  try {
+    const names = await ask("/trees");
+    const before = contents.value;
+    contents.replaceChildren(...names.map((name) => element("option", {}, name)));
+    if (names.includes(before)) contents.value = before;
+    find("#no-contents").hidden = names.length > 0;
+  } catch (error) {
+    add("problem-note", "App", explain(error));
+  }
+  start.disabled = !socket || !contents.value;
 }
 function connected(now) {
   socket = now;
-  setAnswer(null);
 }
 function disconnected() {
   socket = null;
-  setAnswer(null);
-  if (begun) {
-    note("The connection to the app was lost. The conversation starts over: Claude does not know what was said above.");
+  if (state !== "idle") {
+    add("problem-note", "App", "The connection to the app was lost, so the interview is over. What was said until then is saved.");
   }
-  begun = false;
+  show("idle");
 }
 function receive(message3) {
-  if (message3.type === "text") {
-    change(() => answer?.append(message3.text));
+  if (message3.type === "state") {
+    if (message3.state === "listening") {
+      show("listening", timeLeft(message3.seconds_left ?? 0));
+      told = 0;
+      typing();
+    } else {
+      show(message3.state, message3.state === "busy" ? "Claude is thinking\u2026" : "");
+    }
+    if (message3.state === "idle") void loadContents();
+  } else if (message3.type === "text") {
+    speech ??= add("claude", "Interviewer", "");
+    change(() => speech.append(message3.text));
   } else if (message3.type === "end") {
-    setAnswer(null);
+    speech = null;
+  } else if (message3.type === "note") {
+    add("note", "App", message3.message);
   } else if (message3.type === "error") {
-    setAnswer(null);
-    note(message3.message);
+    add("problem-note", "App", message3.message);
   }
 }
-form.addEventListener("submit", (event) => {
+begin.addEventListener("submit", (event) => {
   event.preventDefault();
-  const text = input.value.trim();
-  if (!text || !socket || answer) return;
-  add("you", "You", text);
-  turns.scrollTop = turns.scrollHeight;
-  setAnswer(add("claude", "Claude", ""));
-  socket.send(JSON.stringify({ type: "text", text }));
-  begun = true;
+  if (!socket || state !== "idle" || !contents.value) return;
+  turns.replaceChildren();
+  tell({ type: "start", content: contents.value });
+  show("busy", "The interview starts\u2026");
   input.value = "";
   input.focus();
 });
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = input.value.trim();
+  if (!text || state !== "listening") return;
+  add("you", "You", text);
+  turns.scrollTop = turns.scrollHeight;
+  tell({ type: "text", text });
+  show("busy", "Claude is thinking\u2026");
+  input.value = "";
+  input.focus();
+});
+retry.addEventListener("click", () => {
+  tell({ type: "retry" });
+  show("busy", "Trying again\u2026");
+});
+finish.addEventListener("click", () => {
+  if (confirm("End the interview now? You cannot go on with it later.")) tell({ type: "finish" });
+});
+input.addEventListener("input", typing);
+setInterval(typing, TYPING_MS);
 input.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
   event.preventDefault();
   form.requestSubmit();
 });
-
-// api.ts
-var Refused = class extends Error {
-};
-async function ask(path, method = "GET", body) {
-  const response = await fetch(`/api${path}`, { method, body: JSON.stringify(body) });
-  if (response.ok) return await response.json();
-  const answer2 = await response.json().catch(() => ({}));
-  throw new Refused(answer2.error ?? "Something went wrong in the app. Its log says more.");
-}
-function explain(error) {
-  if (error instanceof Refused) return error.message;
-  console.error(error);
-  return "The app does not answer. Is it still running?";
-}
+addEventListener("beforeunload", (event) => {
+  if (state !== "idle") event.preventDefault();
+});
 
 // settings.ts
 var form2 = find("#settings");
@@ -124,7 +189,7 @@ function origin({ source, fixed, default: usual, limits }) {
   const from = fixed ? `Set by the environment variable ${source}, which wins over the file: change it there.` : source === "default" ? "Not changed." : "Set in the file.";
   return `${from} Default: ${usual}.${limits ? ` From ${limits[0]} to ${limits[1]}.` : ""}`;
 }
-function show(view2) {
+function show2(view2) {
   shown = view2.settings.map((setting) => {
     const field2 = makeField(setting);
     return { setting, field: field2, before: field2.value };
@@ -153,7 +218,7 @@ async function request(work, done) {
   try {
     const view2 = await work();
     if (mine !== visit) return;
-    show(view2);
+    show2(view2);
     state2.textContent = done;
   } catch (error) {
     if (mine !== visit) return;
@@ -192,7 +257,7 @@ var state3 = find("#state");
 var message2 = find("#message");
 var save2 = find("#save");
 var discard2 = find("#discard");
-var retry = find("#retry");
+var retry2 = find("#retry");
 var view;
 var tree;
 var changed2 = false;
@@ -363,7 +428,7 @@ function redraw() {
   draw();
   touch2();
 }
-function show2(now) {
+function show3(now) {
   view = now;
   tree = structuredClone(now.tree);
   draw();
@@ -375,14 +440,14 @@ function show2(now) {
 async function load2(written) {
   const mine = ++visit2;
   fields2.disabled = true;
-  retry.hidden = true;
+  retry2.hidden = true;
   message2.textContent = "";
   touch2(false);
   try {
     const latest = await ask(`${address()}/regeneration`);
     const now = await ask(address());
     if (mine !== visit2) return;
-    show2(now);
+    show3(now);
     form3.hidden = false;
     if (latest && latest.step in STEPS) {
       void follow(latest);
@@ -400,15 +465,15 @@ async function load2(written) {
     if (mine !== visit2) return;
     form3.hidden = true;
     message2.textContent = explain(error);
-    retry.hidden = false;
+    retry2.hidden = false;
   }
 }
-async function follow(begun2) {
+async function follow(begun) {
   const mine = visit2;
-  let now = begun2;
+  let now = begun;
   fields2.disabled = true;
   while (now && now.step in STEPS) {
-    state3.textContent = `Topic ${begun2.topic} is written again: ${STEPS[now.step]}. This can take minutes.`;
+    state3.textContent = `Topic ${begun.topic} is written again: ${STEPS[now.step]}. This can take minutes.`;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     if (mine !== visit2) return;
     try {
@@ -417,7 +482,7 @@ async function follow(begun2) {
     }
     if (mine !== visit2) return;
   }
-  await load2(begun2.topic);
+  await load2(begun.topic);
 }
 async function locked(work) {
   fields2.disabled = picker.disabled = save2.disabled = discard2.disabled = true;
@@ -433,12 +498,12 @@ async function locked(work) {
 async function regenerate(topic) {
   const question = `Have Claude write topic ${topic.id} again? It gets new claims, and new topics below it. This uses your Claude plan. The tree as it is now is kept in the folder topic_versions.`;
   if (!confirm(question)) return;
-  let begun2;
+  let begun;
   await locked(async () => {
     const wanted = { version: view.version, topic: topic.id };
-    begun2 = await ask(`${address()}/regeneration`, "POST", wanted);
+    begun = await ask(`${address()}/regeneration`, "POST", wanted);
   });
-  if (begun2) await follow(begun2);
+  if (begun) await follow(begun);
 }
 form3.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -449,7 +514,7 @@ form3.addEventListener("submit", (event) => {
     return;
   }
   void locked(async () => {
-    show2(await ask(address(), "PUT", { version: view.version, tree }));
+    show3(await ask(address(), "PUT", { version: view.version, tree }));
     state3.textContent = "Saved.";
   });
 });
@@ -458,7 +523,7 @@ reviewed.addEventListener("change", () => {
   touch2();
 });
 discard2.addEventListener("click", () => void load2());
-retry.addEventListener("click", () => void (shown2 ? load2() : start()));
+retry2.addEventListener("click", () => void (shown2 ? load2() : start2()));
 var shown2 = "";
 picker.addEventListener("change", () => {
   if (changed2 && !confirm("Leave this topic tree without saving your changes?")) {
@@ -472,8 +537,8 @@ picker.addEventListener("change", () => {
 addEventListener("beforeunload", (event) => {
   if (changed2) event.preventDefault();
 });
-async function start() {
-  retry.hidden = true;
+async function start2() {
+  retry2.hidden = true;
   message2.textContent = "";
   try {
     const names = await ask("/trees");
@@ -484,13 +549,13 @@ async function start() {
     if (names.length) await load2();
   } catch (error) {
     message2.textContent = explain(error);
-    retry.hidden = false;
+    retry2.hidden = false;
   }
 }
 
 // app.ts
 var RECONNECT_MS = 2e3;
-var status = find("#status");
+var status2 = find("#status");
 var pages = document.querySelectorAll("[data-page]");
 var links = document.querySelectorAll("nav a");
 function showPage() {
@@ -500,16 +565,16 @@ function showPage() {
   for (const page of pages) page.hidden = page.dataset.page !== name;
   for (const link of links) link.ariaCurrent = link.hash === `#${name}` ? "page" : null;
 }
-function show3(text, connected2) {
-  status.textContent = text;
-  status.classList.toggle("connected", connected2);
+function show4(text, connected2) {
+  status2.textContent = text;
+  status2.classList.toggle("connected", connected2);
 }
 function connect() {
   const socket2 = new WebSocket(`ws://${location.host}/ws`);
   socket2.onmessage = (event) => {
     const message3 = JSON.parse(event.data);
     if (message3.type === "hello") {
-      show3(`Connected (version ${message3.version})`, true);
+      show4(`Connected (version ${message3.version})`, true);
       connected(socket2);
       void load();
     } else {
@@ -517,7 +582,7 @@ function connect() {
     }
   };
   socket2.onclose = () => {
-    show3("Not connected. Start the app again with: interviewer serve", false);
+    show4("Not connected. Start the app again with: interviewer serve", false);
     disconnected();
     setTimeout(connect, RECONNECT_MS);
   };
@@ -525,4 +590,4 @@ function connect() {
 addEventListener("hashchange", showPage);
 showPage();
 connect();
-void start();
+void start2();

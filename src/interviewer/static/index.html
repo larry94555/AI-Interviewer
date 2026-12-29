@@ -13,7 +13,7 @@
     <p id="status" role="status">Connecting…</p>
     <nav class="row" aria-label="Pages">
       <a href="#topics-page">Topic tree</a>
-      <a href="#chat-page">Chat</a>
+      <a href="#chat-page">Interview</a>
       <a href="#settings-page">Settings</a>
     </nav>
     <main data-page="topics-page">
@@ -44,20 +44,42 @@
       </div>
     </main>
     <main data-page="chat-page" hidden>
-      <h2>Chat</h2>
+      <h2>Interview</h2>
+      <form id="begin" autocomplete="off" hidden>
+        <p>
+          Claude asks you questions about the content, and you type your answers. <strong>Please do
+          not look at the content during the interview.</strong> Take the time to answer in your own
+          words: Claude never says how it rates an answer.
+        </p>
+        <p id="no-contents" hidden>
+          There is no topic tree yet. Make one with <code>interviewer topics build</code>, then load
+          this page again.
+        </p>
+        <div class="row">
+          <label>Interview me about <select id="contents"></select></label>
+          <button id="start" disabled>Start the interview</button>
+        </div>
+        <p>
+          It takes 30 minutes unless you change <code>interview_minutes</code> on the page Settings,
+          and you can end it at any time. It uses your Claude plan, and it is saved on this
+          computer.
+        </p>
+      </form>
       <!-- tabindex: so that the keys can scroll it. -->
-      <div id="turns" role="log" aria-label="Conversation" tabindex="0"></div>
-      <form id="chat" autocomplete="off">
-        <textarea id="answer" rows="2" aria-label="Your message"></textarea>
+      <div id="turns" role="log" aria-label="Interview" tabindex="0"></div>
+      <form id="chat" autocomplete="off" hidden>
+        <textarea id="answer" rows="2" aria-label="Your answer"></textarea>
         <div class="row">
           <button id="send" disabled>Send</button>
+          <button id="retry-turn" type="button" hidden>Try again</button>
+          <button id="finish" type="button">End the interview</button>
           <span id="chat-state" role="status"></span>
         </div>
+        <p>
+          Enter sends, and Shift+Enter starts a new line. If you do not know, just say so. Closing
+          or reloading this page ends the interview.
+        </p>
       </form>
-      <p>
-        Enter sends, and Shift+Enter starts a new line. This uses your Claude plan. The conversation
-        is not saved: it is gone when you close or reload the page.
-      </p>
     </main>
     <main data-page="settings-page" hidden>
       <h2>Settings</h2>

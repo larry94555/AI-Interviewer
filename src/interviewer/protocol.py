@@ -42,8 +42,46 @@ class Text(_Message):
     text: str
 
 
+class Start(_Message):
+    """From the page: interview the user about this content, the name of a workspace."""
+
+    type: Literal["start"] = "start"
+    content: str
+
+
+class Typing(_Message):
+    """From the page, every few seconds while there is an answer that is not sent yet."""
+
+    type: Literal["typing"] = "typing"
+
+
+class Retry(_Message):
+    """From the page: try again what failed (``State`` "failed")."""
+
+    type: Literal["retry"] = "retry"
+
+
+class Finish(_Message):
+    """From the page: end the interview now."""
+
+    type: Literal["finish"] = "finish"
+
+
+class State(_Message):
+    """From the server: whose turn it is.
+
+    ``idle``: there is no interview. ``busy``: Claude is thinking or speaking, and a text that is
+    not complete does not count any more. ``listening``: the user can answer. ``failed``: the
+    interview waits for ``Retry`` or ``Finish``.
+    """
+
+    type: Literal["state"] = "state"
+    state: Literal["idle", "busy", "listening", "failed"]
+    seconds_left: int | None = None  # of the interview, when ``listening``
+
+
 class End(_Message):
-    """From the server: the answer is complete. An answer that fails ends with ``Error``."""
+    """From the server: what the interviewer says is complete, and saved."""
 
     type: Literal["end"] = "end"
 
@@ -63,6 +101,13 @@ class Interrupt(_Message):
     type: Literal["interrupt"] = "interrupt"
 
 
+class Note(_Message):
+    """From the server: something that the app itself tells the user."""
+
+    type: Literal["note"] = "note"
+    message: str
+
+
 class Error(_Message):
     """Something the server could not do. The message is written for the user."""
 
@@ -70,7 +115,9 @@ class Error(_Message):
     message: str
 
 
-ClientMessage = Annotated[Text | Audio | Interrupt, Field(discriminator="type")]
-ServerMessage = Hello | Text | End | Audio | Interrupt | Error
+ClientMessage = Annotated[
+    Start | Text | Typing | Retry | Finish | Audio | Interrupt, Field(discriminator="type")
+]
+ServerMessage = Hello | State | Text | End | Audio | Interrupt | Note | Error
 
 client_message: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)
