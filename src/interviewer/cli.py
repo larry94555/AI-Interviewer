@@ -49,7 +49,7 @@ from interviewer.score import (
 )
 from interviewer.server import ServerError, serve
 from interviewer.simulate import PROFILES, simulate
-from interviewer.spike import session_spike
+from interviewer.spike import questions_spike, session_spike
 from interviewer.summaries import summarize
 from interviewer.topic_build import build_topics
 from interviewer.topic_plan import Plan, plan_topics
@@ -96,6 +96,15 @@ def build_parser() -> argparse.ArgumentParser:
         "repo",
         type=Path,
         help="the folder of a git repository; the text files git tracks in it are sent to Claude",
+    )
+    questions = spike_commands.add_parser(
+        "questions",
+        help="answer some questions about your content in the console, to see how Claude asks and "
+        "grades (1 Claude call for each answer, and 1 to start)",
+    )
+    questions.add_argument("workspace", type=Path, help="the workspace folder, with a topic tree")
+    questions.add_argument(
+        "--questions", type=_count, default=5, help="how many to answer (default: 5)"
     )
     content = commands.add_parser(
         "ingest", help="read a repository, a zip file or a folder of documents, or read it again"
@@ -247,6 +256,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     _plan_topics(client, models, config.settings, args.workspace)
             elif args.spike_command == "session":
                 asyncio.run(session_spike(client))
+            elif args.spike_command == "questions":
+                asyncio.run(questions_spike(client, args.workspace, args.questions))
             else:
                 asyncio.run(capacity_spike(client, models, args.repo))
         elif args.command == "serve":
