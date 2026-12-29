@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from interviewer.config import Settings
 from interviewer.ingest import ContentError, copy_content
 from interviewer.logs import log_event
-from interviewer.model import ModelClient, ModelError, Reply
+from interviewer.model import ModelClient, ModelError, ModelSession, Reply
 from interviewer.model_config import ModelConfig
 from interviewer.summaries import (
     Chunk,
@@ -129,6 +129,39 @@ class Question[Answer: BaseModel, Result]:
     read: Callable[[Answer], Result]  # raises Unusable
 
 
+async def ask_usable[Answer: BaseModel, Result](
+    session: ModelSession,
+    prompt: str,
+    form: type[Answer],
+    read: Callable[[Answer], Result],
+    what: str,
+    retry: Callable[[int], object],
+) -> tuple[Answer, Result]:
+    """The answer, and what ``read`` makes of it. If it is unusable, Claude is told why and asked
+    again in the same session.
+
+    ``read`` raises ``Unusable``. ``what`` Claude gives, for the message if no attempt is usable.
+    ``retry`` is told the number of each attempt that another one follows.
+    """
+    problem = ""
+    for attempt in range(1, ATTEMPTS + 1):
+        data: Any = None
+        async for item in session.send(prompt):
+            if isinstance(item, Reply):
+                data = item.data
+        try:
+            answer = form.model_validate(data)
+            return answer, read(answer)
+        except ValidationError as error:
+            problem = explain(error)
+        except Unusable as error:
+            problem = str(error)
+        if attempt < ATTEMPTS:
+            retry(attempt)
+            prompt = f"That answer cannot be used:{problem}\nGive all of it again, corrected."
+    raise ModelError(f"Claude gave no usable {what} in {ATTEMPTS} attempts. The last one:{problem}")
+
+
 class Modeler:
     """Asks Claude about one version of the content, and saves each answer that can be used."""
 
@@ -193,38 +226,23 @@ class Modeler:
         file = self._file(question)
         schema = question.form.model_json_schema()
         prompt = marked(question.material) + question.task
+
+        def retry(attempt: int) -> None:
+            self.retries += 1
+            log_event(logging.WARNING, f"{question.event}.retry", attempt=attempt)
+
         try:
             file.parent.mkdir(exist_ok=True)  # before the call, so that no answer is lost
             async with self._client.open_session(
                 ROLE, question.system_prompt, schema, self._copy
             ) as session:
-                for attempt in range(1, ATTEMPTS + 1):
-                    data: Any = None
-                    async for item in session.send(prompt):
-                        if isinstance(item, Reply):
-                            data = item.data
-                    try:
-                        answer = question.form.model_validate(data)
-                        result = question.read(answer)
-                    except ValidationError as error:
-                        problem = explain(error)
-                    except Unusable as error:
-                        problem = str(error)
-                    else:
-                        save(answer.model_dump_json(indent=2), file)
-                        return result
-                    if attempt < ATTEMPTS:
-                        self.retries += 1
-                        log_event(logging.WARNING, f"{question.event}.retry", attempt=attempt)
-                        prompt = (
-                            f"That answer cannot be used:{problem}\n"
-                            "Give all of it again, corrected."
-                        )
+                answer, result = await ask_usable(
+                    session, prompt, question.form, question.read, question.what, retry
+                )
+                save(answer.model_dump_json(indent=2), file)
+                return result
         except OSError as error:
             raise ContentError(f"cannot write in {file.parent}: {error.strerror}") from error
-        raise ModelError(
-            f"Claude gave no usable {question.what} in {ATTEMPTS} attempts. The last one:{problem}"
-        )
 
     def _file[Answer: BaseModel, Result](self, question: Question[Answer, Result]) -> Path:
         """Another one whenever Claude would be asked something else, or could look up other
