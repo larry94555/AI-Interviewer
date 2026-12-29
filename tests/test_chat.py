@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 import uvicorn
-from fake_model import FakeModelClient, FakeModelSession, fake_app
+from fake_model import FakeModelClient, FakeModelSession, ScriptedAnswer, fake_app
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 from websockets.sync.client import ClientConnection, connect
@@ -112,11 +112,15 @@ def wait_for(happened: Callable[[], object]) -> None:
 
 
 class Recording(FakeModelClient):
-    """Knows which sessions are open. ``start_up`` is how long it takes to open one."""
+    """Knows which sessions are open. ``start_up`` is how long it takes to open one.
 
-    def __init__(self, delay: float, start_up: float = 0) -> None:
+    ``clean_up`` is how long it takes to close one, as the SDK waits for Claude Code to exit.
+    """
+
+    def __init__(self, delay: float, start_up: float = 0, clean_up: float = 0.1) -> None:
         super().__init__({"interviewer": [["word "] * 1000] * 2}, delay)
         self.start_up = start_up
+        self.clean_up = clean_up
         self.events: list[str] = []
 
     @asynccontextmanager
@@ -127,7 +131,8 @@ class Recording(FakeModelClient):
             async with super().open_session(*args, **kwargs) as session:
                 yield session
         finally:
-            await asyncio.sleep(0.1)  # as the SDK waits for Claude Code to exit
+            self.events.append("closing")
+            await asyncio.sleep(self.clean_up)
             self.events.append("closed")
 
 
@@ -173,10 +178,29 @@ def test_claude_is_stopped_at_once_when_the_page_is_closed(claude: Recording, pr
         wait_for(lambda: claude.events and len(claude.prompts) == prompts)
         assert claude.events == ["starting"]
         page.close()
-        wait_for(lambda: len(claude.events) > 1)  # the app itself goes on
+        wait_for(lambda: "closed" in claude.events)  # the app itself goes on
         time.sleep(0.2)
-        assert claude.events == ["starting", "closed"]
+        assert claude.events == ["starting", "closing", "closed"]
         assert len(claude.prompts) == prompts
+
+
+class Failing(Recording):
+    def next_answer(self, role: str, prompt: str) -> ScriptedAnswer:
+        super().next_answer(role, prompt)
+        raise ModelError("Claude did not answer: overloaded")
+
+
+def test_a_page_closed_after_an_error_does_not_break_off_the_cleanup() -> None:
+    claude = Failing(delay=0, clean_up=0.5)
+    with running(claude) as (page, _):
+        page.send(json.dumps(text("Tell me a lot")))
+        page.send(json.dumps(text("And then this")))  # must not be begun any more
+        wait_for(lambda: "closing" in claude.events)
+        page.close()
+        wait_for(lambda: "closed" in claude.events)
+        time.sleep(0.2)
+        assert claude.events == ["starting", "closing", "closed"]
+        assert len(claude.prompts) == 1
 
 
 def test_claude_is_stopped_when_the_app_stops() -> None:
@@ -185,7 +209,7 @@ def test_claude_is_stopped_when_the_app_stops() -> None:
         page.send(json.dumps(text("Tell me a lot")))
         wait_for(lambda: claude.prompts)
         stop()
-        assert claude.events == ["starting", "closed"]
+        assert claude.events == ["starting", "closing", "closed"]
 
 
 def test_an_error_in_the_app_ends_the_connection(monkeypatch: pytest.MonkeyPatch) -> None:

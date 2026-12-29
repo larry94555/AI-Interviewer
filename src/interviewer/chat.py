@@ -1,5 +1,6 @@
 """The chat of the page with Claude. A plain conversation for now: the interview comes with R38."""
 
+import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -26,6 +27,8 @@ class Chat:
         self._client = client
         self._session: ModelSession | None = None  # opened by the first message
         self._opened = AsyncExitStack()
+        self._closing = False
+        self.ended = False  # the page is gone: answer nothing more
 
     async def answer(self, text: str, send: Callable[[ServerMessage], Awaitable[None]]) -> None:
         """Send the answer piece by piece, then ``End``, or else ``Error``."""
@@ -55,6 +58,20 @@ class Chat:
                 error=error_kind,
             )
 
+    def end(self, answering: asyncio.Task[None]) -> None:
+        """Stop the task that uses this chat, but never break off the closing of a session.
+
+        A cancel would do that, also a second one while the first is being handled. So a task that
+        is closing one goes on until that is done, and then has to look at ``ended``.
+        """
+        self.ended = True
+        if not self._closing and not answering.cancelling():
+            answering.cancel()
+
     async def close(self) -> None:
         self._session = None
-        await self._opened.aclose()
+        self._closing = True
+        try:
+            await self._opened.aclose()
+        finally:
+            self._closing = False

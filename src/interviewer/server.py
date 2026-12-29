@@ -156,12 +156,13 @@ async def _talk(new_client: Callable[[], ModelClient], websocket: WebSocket) -> 
     await websocket.accept()
     log_event(logging.INFO, "ws.connect")
     messages: asyncio.Queue[str | bytes] = asyncio.Queue()
-    answering = asyncio.create_task(_answer_all(messages, Chat(new_client()), websocket))
-    reading = asyncio.create_task(_read_all(messages, websocket, answering))
+    chat = Chat(new_client())
+    answering = asyncio.create_task(_answer_all(messages, chat, websocket))
+    reading = asyncio.create_task(_read_all(messages, websocket, partial(chat.end, answering)))
     try:
         await asyncio.wait([answering, reading], return_when=asyncio.FIRST_COMPLETED)
     finally:
-        reading.cancel()  # which cancels ``answering``
+        reading.cancel()  # which ends ``answering``
         try:
             await asyncio.wait([answering, reading])
         finally:  # also when the app stops meanwhile
@@ -174,17 +175,14 @@ async def _talk(new_client: Callable[[], ModelClient], websocket: WebSocket) -> 
 
 
 async def _read_all(
-    messages: asyncio.Queue[str | bytes], websocket: WebSocket, answering: asyncio.Task[None]
+    messages: asyncio.Queue[str | bytes], websocket: WebSocket, end: Callable[[], None]
 ) -> None:
     """Read also during an answer: else a page that is closed is only noticed after it."""
     try:
         while True:
             messages.put_nowait(await _receive(websocket))
     finally:
-        # Here, so that it cannot begin with the next message. And only once: a second cancel would
-        # break off the closing of its session.
-        if not answering.cancelling():
-            answering.cancel()
+        end()  # here, so that no answer to the next message can begin
 
 
 async def _answer_all(
@@ -194,7 +192,7 @@ async def _answer_all(
     send = partial(_send, websocket)
     try:
         await send(Hello(version=__version__))
-        while True:
+        while not chat.ended:
             await _answer(await messages.get(), chat, send)
     finally:
         await chat.close()
