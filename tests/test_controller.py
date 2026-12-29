@@ -248,9 +248,10 @@ def test_silence_gets_the_prompt_and_then_the_question_in_other_words(
         say(websocket, "Now I know")
         websocket.send_json({"type": "finish"})
         until(websocket, "idle")
-    assert said(the_interview(settings))[:4] == [
+    assert said(the_interview(settings))[:5] == [
         ("Well. Question 1?", None),
         (SILENCE_PROMPT, "Silence prompt"),
+        ("", "No answer"),
         ("Well. Question 2?", "Rephrase"),
         ("Now I know", None),
     ]
@@ -435,6 +436,60 @@ def test_an_end_that_is_not_saved_is_not_reported_as_saved(
         [error] = until(websocket, "idle")
     assert error["type"] == "error" and "its end is not saved" in error["message"]
     assert the_interview(settings).end is None
+
+
+@pytest.mark.parametrize("by", ["failure", "stop"])
+def test_a_silence_that_was_waited_out_is_saved_before_claude_goes_on(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    by: str,
+) -> None:
+    monkeypatch.setattr(controller, "SILENCE_SECONDS", 0.2)
+    claude = Claude(ModelError("overloaded") if by == "failure" else "Rephrase")
+    with page(claude) as websocket:
+        begin(websocket, workspace)
+        if by == "failure":
+            until(websocket, "failed")
+        else:
+            claude.delay = 60
+            wait_for(lambda: len(claude.prompts) == 2)
+        websocket.send_json({"type": "finish"})
+        until(websocket, "idle")
+    interview = the_interview(settings)
+    assert (interview.turns[2].speaker, interview.turns[2].kind) == ("app", "No answer")
+    assert interview.end and interview.end.left_open is None
+
+
+def test_what_is_clicked_while_an_interview_is_prepared(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prepare = Controller._prepare
+    preparing, go_on = threading.Event(), threading.Event()
+
+    def slowly(self: Controller, content: str) -> tuple[Interview, dict[str, str]]:
+        preparing.set()
+        assert go_on.wait(timeout=10)
+        return prepare(self, content)
+
+    monkeypatch.setattr(Controller, "_prepare", slowly)
+    claude = Claude()
+    with page(claude) as websocket:
+        for _ in range(2):  # the second must not start another one later on
+            websocket.send_json({"type": "start", "content": workspace.name})
+        assert preparing.wait(timeout=10)
+        websocket.send_json({"type": "finish"})
+        websocket.send_json({"type": "shout"})  # its answer shows that all of them were read
+        assert websocket.receive_json()["state"] == "busy"
+        assert websocket.receive_json()["type"] == "error"
+        go_on.set()
+        assert "You ended it." in until(websocket, "idle")[-1]["message"]
+        time.sleep(0.3)
+    interview = the_interview(settings)  # only one
+    assert interview.end and interview.end.reason == "user"
+    assert claude.events == []
 
 
 def test_after_a_failure_the_interview_goes_on_when_the_user_says_so(

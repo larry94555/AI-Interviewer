@@ -329,8 +329,10 @@ def test_the_end_says_whether_the_last_claim_was_left_open(interview: Interview)
     assert interview.left_open == "A-c1"
     interview.add_turn("interviewer", "Take your time.", START, START, kind="Silence prompt")
     assert interview.left_open == "A-c1"
+    interview.add_turn("app", "", START, START, kind="No answer")
+    assert interview.left_open is None  # the silence was waited out
     interview.add_turn("interviewer", "In other words?", START, START, kind="Rephrase")
-    assert interview.left_open is None  # a silence was waited out
+    assert interview.left_open is None
     ask("A-c2")
     interview.add_turn("user", "Because", START, START)
     assert interview.left_open is None
@@ -341,7 +343,7 @@ def test_the_end_says_whether_the_last_claim_was_left_open(interview: Interview)
     assert (end.reason, end.left_open) == ("user", "A-c3")
     again = load_interview(interview.folder)
     assert again.end == end
-    assert [turn.kind for turn in again.turns[1:3]] == ["Silence prompt", "Rephrase"]
+    assert [turn.kind for turn in again.turns[1:4]] == ["Silence prompt", "No answer", "Rephrase"]
     for add in (lambda: again.finish("time"), lambda: ask("A-c4")):
         with pytest.raises(ValueError, match="the interview is over"):
             add()
@@ -356,8 +358,6 @@ def test_an_interrupted_question_was_not_asked(interview: Interview) -> None:
     assert interview.left_open == "A-c1"
     interview.add_turn("interviewer", "Why?", START, START)  # asked again
     assert interview.left_open == "A-c1"
-    interview.add_turn("interviewer", "I", START, START, interrupted_at=1)  # after a silence
-    assert interview.left_open is None
 
 
 def test_an_interview_that_was_ended_elsewhere_stays_as_it_is(interview: Interview) -> None:

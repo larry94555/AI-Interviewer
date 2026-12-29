@@ -12,7 +12,6 @@ from contextlib import AsyncExitStack, aclosing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
-from typing import Literal
 
 from interviewer.accuracy import ScoringSnapshot
 from interviewer.ask import (
@@ -33,6 +32,7 @@ from interviewer.interview_store import (
     Interview,
     InterviewError,
     Kind,
+    Speaker,
     Turn,
     create_interview,
 )
@@ -91,6 +91,8 @@ class Controller:
         self._send_now = send
         self._starts: asyncio.Queue[str] = asyncio.Queue()  # the content of each interview
         self._live: _LiveInterview | None = None
+        self._idle = False  # a new interview can start
+        self._finish_wanted = False  # already while the interview is prepared
         self._gone = False  # the page: begin nothing more
 
     async def _send(self, message: ServerMessage) -> None:
@@ -99,6 +101,8 @@ class Controller:
 
     async def run(self) -> None:
         while True:
+            self._idle = True
+            self._finish_wanted = False
             await self._send(State(state="idle"))
             content = await self._starts.get()
             if self._gone:
@@ -113,6 +117,8 @@ class Controller:
             self._live = _LiveInterview(interview, sources, self._new_client(), self._send)
             if self._gone:
                 self._live.stop("closed")
+            elif self._finish_wanted:
+                self._live.stop("user")
             try:
                 await self._live.run()
             finally:
@@ -132,8 +138,11 @@ class Controller:
     async def take(self, message: Start | Answer | Typing | Retry | Finish) -> None:
         """A message of the page, which can come at any time."""
         if isinstance(message, Start):
-            if not self._live and self._starts.empty():
+            if self._idle:  # until the last interview is over, not only until this one began
+                self._idle = False
                 self._starts.put_nowait(message.content)
+        elif isinstance(message, Finish) and not self._live and not self._idle:
+            self._finish_wanted = True
         elif not self._live:  # it crossed with the end of the interview
             log_event(logging.INFO, "interview.message_too_late", type=message.type)
         elif isinstance(message, Finish):
@@ -404,7 +413,13 @@ class _LiveInterview:
             await self._save_turn("user", answer, self._typing_since or now, now)
         if stopped:
             raise _Stopped
-        return None if self._expired and not answer else answer
+        if not answer:
+            if self._expired:
+                return None
+            # At once, because the next turn of Claude can fail: the claim is not left open.
+            now = datetime.now(UTC)
+            await self._save_turn("app", "", now, now, "No answer")
+        return answer
 
     def _check_limit(self, question: int) -> None:
         """End the wait for an answer when the time is up, also if the user is still typing.
@@ -425,7 +440,7 @@ class _LiveInterview:
 
     async def _save_turn(
         self,
-        speaker: Literal["interviewer", "user"],
+        speaker: Speaker,
         text: str,
         started: datetime,
         ended: datetime,

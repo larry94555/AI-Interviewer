@@ -48,8 +48,11 @@ POLICY_FILE = "policy.jsonl"
 END_FILE = "end.json"
 SAVING_LOCK = "saving.lock"  # in the folder of all interviews
 
-# What a turn of the interviewer is, if it is not the first question about a claim or a goodbye.
-Kind = Step | Literal["Silence prompt"]
+# ``app`` only notes that the person stayed silent until the wait was over: "No answer", no text.
+Speaker = Literal["interviewer", "user", "app"]
+
+# What a turn is, if it is not an answer, the first question about a claim or a goodbye.
+Kind = Step | Literal["Silence prompt", "No answer"]
 
 # Every topic that it could reach is covered, the time is up, the user ended it, or the page was
 # closed or the app stopped.
@@ -85,7 +88,7 @@ class Turn(_Model):
     """One question or answer, or another thing that one of the two said."""
 
     number: PositiveInt  # from 1, in the order said
-    speaker: Literal["interviewer", "user"]
+    speaker: Speaker
     text: str
     started: AwareDatetime
     ended: AwareDatetime
@@ -162,18 +165,13 @@ class Interview:
     def left_open(self) -> str | None:
         """The last claim, if the person had no chance to answer: it counts as not asked (GRADE-4).
 
-        So nothing followed its question, or only the silence prompt. After a silence that was
-        waited out, the interviewer has said something else, and the claim is Not answered. An
-        interrupted turn is no question yet: the next one that is complete is.
+        So the person has said nothing about it, and no silence was waited out.
         """
         if not self._moves.saved:
             return None
         last = self._moves.saved[-1]
-        turns = iter(self._turns.saved[last.turn - 1 :])
-        for turn in turns:
-            if turn.interrupted_at is None:  # the question
-                break
-        return last.claim_id if all(turn.kind == "Silence prompt" for turn in turns) else None
+        followed = self._turns.saved[last.turn :]
+        return last.claim_id if all(t.speaker == "interviewer" for t in followed) else None
 
     def finish(self, reason: EndReason) -> InterviewEnd:
         """Save that the interview is over. Nothing can be added after that."""
@@ -205,7 +203,7 @@ class Interview:
 
     def add_turn(
         self,
-        speaker: Literal["interviewer", "user"],
+        speaker: Speaker,
         text: str,
         started: datetime,
         ended: datetime,
