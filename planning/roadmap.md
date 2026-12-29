@@ -16,7 +16,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.4% |
 | 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.2% |
 | 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 8 | 100% | 8 of 8 | 8.3% |
-| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 6 | 83.3% | 5 of 6 | 6.3% |
+| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 6 | 100% | 6 of 6 | 6.3% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.2% |
 | 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.3% |
 | 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.3% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.2% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.3% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.3% |
-| | **Total** | | **96** | **43.8%** | **42 of 96** | **100%** |
+| | **Total** | | **96** | **44.8%** | **43 of 96** | **100%** |
 
 Sizes: 27 Simple, 69 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -420,13 +420,14 @@ The browser app: a local server, the tree review screen and the chat window. Aft
 - **Can show:** Larry types a message and sees Claude's reply stream into the chat.
 - **Built:** `src/interviewer/chat.py` and `web/chat.ts`. Each open page has a conversation of its own with the `interviewer` role's model, which starts with the first message and is a run of its own for the usage caps *(default)*. A new message, `end`, tells the page that an answer is complete; an answer that fails ends with `error`. After an error of Claude, and after a lost connection, the conversation starts over, and the chat says so. The tree and the chat are parts of one page with links at the top *(default)*; the tree opens first. Log line: `chat.answer`. As planned. For R36a: add a link in `nav` and a `main` with `data-page` in `index.html`; `web/app.ts` does the rest. For R38: replace the system prompt and what `Chat.answer` does. When the page is closed, Claude is stopped at once, also while it starts or before its first word (Codex's review). For R61: the server reads messages during an answer too, but keeps them until it is complete; `_read_all` in `server.py` is where an `interrupt` can be acted on at once.
 
-### R36a. Settings page (Medium) · item UI-4
+### R36a. Settings page (Medium) · item UI-4 · Done in [PR #NN](https://github.com/larry94555/ai-interviewer/pull/NN)
 - Added by Larry, 2026-12-28.
 - A page in the app that shows every setting of `interviewer.toml` with its meaning, its default and where its value came from, and changes it. Settings that later PRs add, such as the time budget and the target Accuracy (R40), appear there too.
 - Saved to `interviewer.toml`, with the same checks as at start; a wrong value is refused with the reason. The user's own comments in the file are kept. A setting that an environment variable overrides is shown as such.
 - `models.toml` (models and usage caps) stays a file for now *(default)*.
 - Log line: `config.saved`.
 - **Can show:** Larry lowers the number of topics on the page, `interviewer config show` prints the new value, and the next `topics plan` keeps to it.
+- **Built:** `src/interviewer/settings_edit.py`, `/api/settings` in `server.py`, and `web/settings.ts`. The page is made from `SETTINGS` in `config.py`, which holds the meaning, the default and the allowed values of each setting. Only the changed settings are sent, and either all of them are saved or none. `tomlkit`, a new package, writes the file, because Python itself can only read TOML *(default)*. A data folder that the app cannot write in is refused, because the app could not start again. The running app keeps the values it started with, and the page names those that wait for a restart *(default)*. A setting that an environment variable overrides cannot be changed on the page. As planned. For R40: add a setting to `Settings` and `SETTINGS`, and it is on the page; numbers are whole numbers so far. An interview should take over changed settings without a restart: read them with `load_config` when it starts.
 
 ## Milestone 8: Typed interview
 

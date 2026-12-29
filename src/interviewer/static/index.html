@@ -14,6 +14,7 @@
     <nav class="row" aria-label="Pages">
       <a href="#topics-page">Topic tree</a>
       <a href="#chat-page">Chat</a>
+      <a href="#settings-page">Settings</a>
     </nav>
     <main data-page="topics-page">
       <h2>Topic tree</h2>
@@ -24,7 +25,7 @@
       <label id="pick" hidden>Content <select id="trees"></select></label>
       <!-- autocomplete: else some browsers fill in old values when the page is loaded again. -->
       <form id="tree" autocomplete="off" novalidate hidden>
-        <fieldset id="fields">
+        <fieldset id="fields" class="plain">
           <h3>Points of each level</h3>
           <div id="shares" class="row"></div>
           <label><input id="reviewed" type="checkbox" /> I have looked this topic tree over</label>
@@ -33,7 +34,7 @@
         </fieldset>
       </form>
       <div id="bar">
-        <p id="message" role="alert"></p>
+        <p id="message" class="problem" role="alert"></p>
         <div class="row">
           <button id="save" form="tree" disabled>Save</button>
           <button id="discard" type="button" disabled>Discard changes</button>
@@ -57,6 +58,20 @@
         Enter sends, and Shift+Enter starts a new line. This uses your Claude plan. The conversation
         is not saved: it is gone when you close or reload the page.
       </p>
+    </main>
+    <main data-page="settings-page" hidden>
+      <h2>Settings</h2>
+      <p>Saved in <code id="settings-file"></code>. The file <code>models.toml</code> holds the models and usage caps.</p>
+      <p id="waiting" role="status" hidden></p>
+      <form id="settings" autocomplete="off">
+        <fieldset id="settings-fields" class="plain"></fieldset>
+        <p id="settings-message" class="problem" role="alert"></p>
+        <div class="row">
+          <button id="settings-save" disabled>Save settings</button>
+          <button id="settings-discard" type="button">Load again</button>
+          <span id="settings-state" role="status"></span>
+        </div>
+      </form>
     </main>
   </body>
 </html>

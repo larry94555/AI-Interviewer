@@ -1,6 +1,7 @@
 import * as chat from "./chat";
 import { find } from "./dom";
 import type { ServerMessage } from "./protocol";
+import * as settings from "./settings";
 import { start } from "./tree";
 
 const RECONNECT_MS = 2000;
@@ -30,6 +31,7 @@ function connect(): void {
     if (message.type === "hello") {
       show(`Connected (version ${message.version})`, true);
       chat.connected(socket);
+      void settings.load(); // also after the app was started again, with other settings
     } else {
       chat.receive(message);
     }

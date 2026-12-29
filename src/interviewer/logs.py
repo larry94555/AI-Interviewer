@@ -34,18 +34,10 @@ def only_warnings() -> Iterator[None]:
 def setup_logging(settings: Settings) -> None:
     """Send events to the log file and the console, replacing any earlier setup."""
     close_logging()
-    try:
-        settings.log_file.parent.mkdir(parents=True, exist_ok=True)
-        file_handler = RotatingFileHandler(
-            settings.log_file,
-            maxBytes=MAX_FILE_BYTES,
-            backupCount=OLD_FILES_KEPT,
-            encoding="utf-8",
-        )
-    except OSError as error:
-        raise ConfigError(
-            f"cannot write the log file {settings.log_file} (check data_dir): {error.strerror}"
-        ) from error
+    check_log_file(settings)
+    file_handler = RotatingFileHandler(
+        settings.log_file, maxBytes=MAX_FILE_BYTES, backupCount=OLD_FILES_KEPT, encoding="utf-8"
+    )
     file_handler.setLevel(settings.file_log_level)
     file_handler.setFormatter(_JsonFormatter())
     console_handler = logging.StreamHandler()
@@ -54,6 +46,17 @@ def setup_logging(settings: Settings) -> None:
     _logger.setLevel(logging.DEBUG)  # each handler applies its own level
     _logger.addHandler(file_handler)
     _logger.addHandler(console_handler)
+
+
+def check_log_file(settings: Settings) -> None:
+    """Refuse a data folder that the app cannot write in. Makes it if there is none."""
+    try:
+        settings.log_file.parent.mkdir(parents=True, exist_ok=True)
+        settings.log_file.open("a").close()
+    except OSError as error:
+        raise ConfigError(
+            f"cannot write the log file {settings.log_file} (check data_dir): {error.strerror}"
+        ) from error
 
 
 def close_logging() -> None:
