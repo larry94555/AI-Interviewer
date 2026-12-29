@@ -461,6 +461,7 @@ def test_an_interview_in_the_page(
     expect(question).to_have_text("Hello. What is a <b>hash</b> map?")
     expect(state).to_have_text("About 30 minutes left.")
     expect(send).to_be_enabled()
+    page.wait_for_timeout(100)  # the clock of Windows can take 16 ms to go on
     box.press("Shift+Enter")
     box.press_sequentially("Really")
     box.press("Enter")

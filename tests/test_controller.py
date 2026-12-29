@@ -139,6 +139,7 @@ def test_an_interview_is_asked_answered_ended_and_saved(
         assert claude.events == []  # nothing is started before the interview
         assert begin(websocket, workspace) == "Well. Question 1?"
         websocket.send_json({"type": "typing"})
+        time.sleep(0.1)  # the clock of Windows can take 16 ms to go on
         assert say(websocket, " Secret one ") == "Well. Question 2?"
         assert say(websocket, "Secret two") == "Well. Question 3?"
         assert say(websocket, "Secret three") == "Well. Question 4?"
@@ -289,7 +290,7 @@ def test_each_interview_is_a_run_of_its_own_and_a_cap_can_end_it(
 ) -> None:
     Path("models.toml").write_text("[caps.run]\nall = 1\n", "utf-8")
     with page(Claude()) as websocket:
-        for _ in range(2):
+        for number in range(2):
             begin(websocket, workspace)
             websocket.send_json({"type": "start", "content": workspace.name})  # it goes on
             websocket.send_json({"type": "text", "text": "a"})
@@ -298,7 +299,7 @@ def test_each_interview_is_a_run_of_its_own_and_a_cap_can_end_it(
             websocket.send_json({"type": "finish"})
             until(websocket, "idle")
             [folder] = settings.interviews_dir.glob("2*")
-            folder.rename(folder.with_name(f"done-{time.monotonic_ns()}"))  # same second
+            folder.rename(folder.with_name(f"done-{number}"))  # same second
 
 
 def test_why_an_interview_cannot_start_is_said(
