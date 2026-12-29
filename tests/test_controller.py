@@ -182,6 +182,11 @@ def test_an_interview_is_asked_answered_ended_and_saved(
     assert interview.turns[1].started < interview.turns[1].ended  # since the typing began
     assert interview.end and interview.end.reason == "user"
     assert interview.end.left_open == interview.moves[-1].claim_id
+    # The last grade was saved with the last move, so the end does not repeat it.
+    grades = [move.live and (move.live.claim_id, move.live.grade) for move in interview.moves]
+    first, second, _ = (move.claim_id for move in interview.moves)
+    assert grades == [None, (first, "Met"), (second, "Not met")]
+    assert interview.end.live is None
     info = interview.info
     assert (info.language, info.minutes, info.target_accuracy) == ("ENGLISH", 30, 90)
     assert (info.prompts, info.expected_questions) == (PROMPTS_VERSION, 25)

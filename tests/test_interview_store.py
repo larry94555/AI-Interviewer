@@ -356,9 +356,34 @@ def test_the_end_says_whether_the_last_claim_was_left_open(interview: Interview)
         load_interview(interview.folder)
 
 
+def test_a_grade_is_saved_with_the_next_move_or_with_the_end_but_not_twice(
+    interview: Interview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex's example."""
+    fill(interview)
+    later = LIVE.model_copy(update={"claim_id": "B-c2"})
+    interview.add_turn("user", "Because", START, START)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", lambda _: (_ for _ in ()).throw(OSError(5, "I/O error")))
+        with pytest.raises(InterviewError, match="I/O error"):
+            interview.add_move(Move("C", "C-c1", "new round"), later)
+    other = interview.folder.with_name("other")
+    shutil.copytree(interview.folder, other)
+    interview.finish("user", later)  # its move is not saved, so the grade would be lost
+    assert load_interview(interview.folder).end == interview.end
+    assert interview.end and interview.end.live == later
+
+    (other / "policy.jsonl").write_bytes((interview.folder / "policy.jsonl").read_bytes())
+    again = load_interview(other)
+    again.add_move(Move("C", "C-c1", "new round"), later)
+    assert again.finish("user", later).live is None
+    assert [move.live for move in load_interview(other).moves] == [None, LIVE, later]
+
+
 def test_an_interview_from_before_the_live_scores_can_still_be_read(interview: Interview) -> None:
     fill(interview)
-    interview.finish("user", LIVE)
+    interview.finish("user", LIVE.model_copy(update={"claim_id": "B-c2"}))
+    assert interview.end and interview.end.live
     assert load_interview(interview.folder).end == interview.end
     for name, saved in {"policy.jsonl": interview.moves, "end.json": [interview.end]}.items():
         old = "".join(entry.model_dump_json(exclude={"live"}) + "\n" for entry in saved if entry)

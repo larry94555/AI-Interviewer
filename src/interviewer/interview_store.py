@@ -132,7 +132,7 @@ class InterviewEnd(_Model):
     time: AwareDatetime
     reason: EndReason
     left_open: str | None  # see ``Interview.left_open``
-    # After the last answer that got a grade: no move may follow it. None as in ``SavedMove``.
+    # Only if no saved move has them, so that each grade is in the folder once.
     live: LiveScores | None = None
 
 
@@ -193,9 +193,14 @@ class Interview:
         return last.claim_id if all(t.speaker == "interviewer" for t in followed) else None
 
     def finish(self, reason: EndReason, live: LiveScores | None = None) -> InterviewEnd:
-        """Save that the interview is over. Nothing can be added after that."""
+        """Save that the interview is over. Nothing can be added after that.
+
+        ``live``: after the last answer that got a grade, also if the last move has it already.
+        """
         file = self.folder / END_FILE
         with self._saving():
+            if self._moves.saved and self._moves.saved[-1].live == live:
+                live = None
             end = InterviewEnd(
                 time=datetime.now(UTC), reason=reason, left_open=self.left_open, live=live
             )
