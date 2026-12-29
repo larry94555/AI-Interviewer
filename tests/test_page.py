@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 import time
+import tomllib
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
@@ -590,13 +591,14 @@ def test_a_setting_of_the_environment_is_shown_as_such_and_a_broken_file_is_expl
     expect(page.locator("#settings-message")).to_be_empty()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no folders that end in a space")
 @pytest.mark.parametrize("fixed", [False, True])
 def test_a_folder_that_was_not_edited_stays_exactly_as_it_is(
     page: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixed: bool
 ) -> None:
     file = tmp_path / "interviewer.toml"
-    folder = f"{tmp_path}/ends in a space "
+    # A no-break space: a page that trims would drop it, and Windows allows it at the end of a
+    # folder's name, unlike a plain space.
+    folder = str(tmp_path / "ends in a space\u00a0")
     before = "" if fixed else f"data_dir = '{folder}'\n"
     file.write_text(before, "utf-8")
     if fixed:
@@ -611,7 +613,9 @@ def test_a_folder_that_was_not_edited_stays_exactly_as_it_is(
     expect(state).to_have_text("Saved.")
     assert file.read_text("utf-8") == before + "max_topics = 40\n"
     if not fixed:
-        page.get_by_label("data_dir").fill(folder + " ")
+        page.get_by_label("data_dir").fill(folder + "\u00a0")
         page.get_by_role("button", name="Save settings").click()
         expect(state).to_have_text("Saved.")
-        assert file.read_text("utf-8") == f"data_dir = '{folder} '\nmax_topics = 40\n"
+        changed = tomllib.loads(file.read_text("utf-8"))
+        assert changed == {"data_dir": folder + "\u00a0", "max_topics": 40}
+        assert Path(folder + "\u00a0").is_dir()

@@ -7,6 +7,8 @@ from dataclasses import astuple, dataclass
 from functools import cache
 from typing import Self
 
+from pydantic import BaseModel, ConfigDict
+
 from interviewer.calibration import NOT_CALIBRATED, Calibration, corrected, load_calibrations
 from interviewer.estimate import (
     UNIFORM_PRIOR,
@@ -60,6 +62,21 @@ class ScoringSnapshot:
                     f"calibration {self.calibration} is only for scoring rule {fitted.rule}, "
                     f"method {fitted.method}, priors {fitted.priors} and delta {fitted.delta:g}"
                 )
+
+
+class SavedSnapshot(BaseModel):
+    """A snapshot as a file holds it, also one that this version of the app no longer knows.
+
+    All of them are required, because ``ScoringSnapshot`` fills in what is missing.
+    """
+
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
+
+    rule: str
+    method: str
+    priors: str
+    calibration: str
+    delta: float
 
 
 def _fits(calibration: Calibration, snapshot: ScoringSnapshot) -> bool:

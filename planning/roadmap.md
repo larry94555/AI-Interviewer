@@ -17,7 +17,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.2% |
 | 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 8 | 100% | 8 of 8 | 8.3% |
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 6 | 100% | 6 of 6 | 6.3% |
-| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 0% | 0 of 5 | 5.2% |
+| 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 20% | 1 of 5 | 5.2% |
 | 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 0% | 0 of 7 | 7.3% |
 | 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.3% |
 | 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 0% | 0 of 5 | 5.2% |
@@ -25,7 +25,7 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.2% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.3% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.3% |
-| | **Total** | | **96** | **44.8%** | **43 of 96** | **100%** |
+| | **Total** | | **96** | **45.8%** | **44 of 96** | **100%** |
 
 Sizes: 27 Simple, 69 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -435,11 +435,12 @@ The interview itself, typed: storage, the one call per turn interviewer, the con
 
 **Milestone test:** Larry runs a typed interview on that tree from the browser; it descends only after good answers, stops by its rule, and the folder holds the transcript and policy log.
 
-### R37. Interview storage (Medium) · item STORE-1 (part 1)
+### R37. Interview storage (Medium) · item STORE-1 (part 1) · Done in [PR #51](https://github.com/larry94555/ai-interviewer/pull/51)
 - One folder per interview: `transcript.jsonl` (every turn with timestamps and interruptions), `policy.jsonl` (each move and why), the `topics.json` snapshot, and the run metadata (model names, versions, seed, prompts version).
 - Append only writes that survive a crash.
 - Log lines: `interview.created`, `interview.saved`.
 - **Can show:** tests create an interview, append turns and moves, and reload them exactly.
+- **Built:** `src/interviewer/interview_store.py`. `create_interview` makes a folder in `interviews` in the data folder, named after the time and the workspace; `load_interview` reads one back, to look at it or to go on with it. The run metadata is `interview.json`. Besides what the plan names, it holds the policy, the expected number of questions and the scoring snapshot, so that the same grades give the same moves again. Each turn and each move is flushed to the disk before the call returns *(default)*, so it survives a crash of the app; for a power cut that is the best the app can do, because Windows gives no way to flush a new folder (Codex's review). A line that a crash cut short is left out when the interview is read, with a warning in the log. If an interview is open twice, the one that is behind is refused, so that it cannot overwrite what the other saved (Codex's review). The level shares are written out in the snapshot of the tree, so that another default later on changes no old interview *(default)*. An interview is refused when the tree breaks a rule, no longer fits the content, or still has `needs_review` *(default)*. As planned. Nothing in the app makes an interview yet: that is R40. For R38: save the policy's move with `add_move` before the question, which becomes the next turn; after a crash between the two, `pending_move` is the move that is still to be asked, and nothing else is accepted before it (Codex's review); give `create_interview` a version of the prompts. For R39: a follow up is a turn without a move, so it belongs to the last move before it. For R40: a save waits for the disk, so call it with `asyncio.to_thread`, one at a time; `TreeError`, `ContentError` and `InterviewError` hold a text for the user. For R41: add the provisional grade and the live scores to `SavedMove`. For R42: the grader's model is not in `interview.json`, so save it with the grades.
 
 ### R38. Interviewer turn (Medium) · items ASK-1, ASK-2, ASK-3, ASK-4, MODEL-4 (part 2), MODEL-9 (part 3), TOPIC-6
 - One fast model call per turn returns a provisional grade of the targeted claims (structured output) and the next question for the branch that grade selects, streaming the text.

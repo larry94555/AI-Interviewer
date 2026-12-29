@@ -19,7 +19,7 @@ from pydantic import (
     model_validator,
 )
 
-from interviewer.accuracy import ScoringSnapshot, is_certain
+from interviewer.accuracy import SavedSnapshot, ScoringSnapshot, is_certain
 from interviewer.estimate import MAX_POOL
 
 Counts = tuple[int, int, int]
@@ -65,18 +65,6 @@ class Topic(BaseModel):
         return self
 
 
-class _Snapshot(BaseModel):
-    """All of them are required, because ``ScoringSnapshot`` fills in what is missing."""
-
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    rule: str
-    method: str
-    priors: str
-    calibration: str
-    delta: float
-
-
 class Interview(BaseModel):
     """What a fit needs of a line of the results. The rest of the line is not looked at."""
 
@@ -88,7 +76,7 @@ class Interview(BaseModel):
     batch_runs: PositiveInt
     batch_seed: int
     questions: PositiveInt
-    snapshot: _Snapshot
+    snapshot: SavedSnapshot
     topics: list[Topic]
 
 
