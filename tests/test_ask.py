@@ -24,7 +24,7 @@ from interviewer.cli import main
 from interviewer.config import Settings, load_config
 from interviewer.ingest import content_hash, ingest, locked_files
 from interviewer.logs import setup_logging
-from interviewer.model import ModelError
+from interviewer.model import ModelError, Reply
 from interviewer.policy import Move, PolicyRun, adaptive
 from interviewer.score import Grade
 from interviewer.tree import LineSource, TopicTree, TreeError, synthetic_tree
@@ -180,7 +180,9 @@ def test_claude_says_goodbye_when_nothing_is_left_to_ask() -> None:
     _, asked = answer(claude, {**NEXT, "Met": None, "Partially met": None})
     assert asked == Asked("Thank you!", "Met")
     prompt = claude.prompts[0][1]
-    assert "If your grade is Met or Partially met, the interview is over: thank" in prompt
+    assert (
+        "If your grade is Met or Partially met, the interview is over: thank" in prompt
+    )
     assert "If your grade is Not met or Not answered, ask about" in prompt
 
 
@@ -301,3 +303,83 @@ def test_a_turn_that_is_broken_off_is_logged(settings: Settings) -> None:
 
     asyncio.run(turn())
     assert turns_logged(settings)[-1]["error"] == "stopped"
+
+
+REACTION = ["Met\nThanks for ", "your answer."]
+
+
+def test_a_missing_question_is_asked_for_and_follows_the_reaction(settings: Settings) -> None:
+    claude = FakeModelClient({ROLE: [REACTION, ["\nWhy ", "so?"]]})
+    pieces, asked = answer(claude, NEXT)
+    assert pieces == ["Thanks for ", "your answer.", " Why ", "so?"]  # what was shown stays
+    assert asked == Asked("Thanks for your answer. Why so?", "Met")
+    assert "Write only the question that is missing" in claude.prompts[1][1]
+    assert turns_logged(settings)[-1]["retries"] == 1
+
+    with pytest.raises(ModelError, match="did not ask a question"):
+        answer(FakeModelClient({ROLE: [REACTION, ["Well."]]}), NEXT)
+    end = turns_logged(settings)[-1]
+    assert (end["grade"], end["error"]) == ("Met", "ModelError")
+
+
+def test_a_greeting_alone_is_not_a_first_question() -> None:
+    claude = FakeModelClient({ROLE: [["Hello!"], ['What is "it"?)\n'], ["Hello!"], ["Hi."]]})
+
+    async def turn() -> Asked:
+        async with claude.open_session(ROLE, SYSTEM_PROMPT) as session:
+            move = Move("B", "B-c2", "breadth floor")
+            stream = Interviewer(session, TREE, SOURCES).first_question(move)
+            return (await read(stream))[1]
+
+    assert asyncio.run(turn()) == Asked('Hello! What is "it"?)\n', None)
+    with pytest.raises(ModelError, match="did not ask a question"):
+        asyncio.run(turn())
+
+
+def test_a_goodbye_with_a_question_is_never_shown() -> None:
+    moves: dict[Grade, Move | None] = {**NEXT, "Met": None}
+    wrong = ["Met\nThanks! ", "And why?"]
+    claude = FakeModelClient({ROLE: [wrong, ["Met\nThanks, ", "bye!"]]})
+    assert answer(claude, moves) == (["Thanks, bye!"], Asked("Thanks, bye!", "Met"))
+    claude = FakeModelClient({ROLE: [wrong, ["Not met\nWhy?"]]})  # the new grade counts
+    assert answer(claude, moves) == (["Why?"], Asked("Why?", "Not met"))
+    with pytest.raises(ModelError):
+        answer(FakeModelClient({ROLE: [wrong, wrong]}), moves)
+
+
+class Interrupted:
+    """A session whose one answer is interrupted after these pieces."""
+
+    def __init__(self, *pieces: str) -> None:
+        self.pieces = pieces
+        self.calls = 0
+
+    async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
+        self.calls += 1
+        for piece in self.pieces:
+            yield piece
+        yield Reply("".join(self.pieces), interrupted=True)
+
+    async def interrupt(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    ("pieces", "moves", "asked"),
+    [
+        (["Met\nWell,"], NEXT, Asked("Well,", "Met", interrupted=True)),
+        (["Met\n"], NEXT, Asked("", "Met", interrupted=True)),
+        (["Me"], NEXT, Asked("", None, interrupted=True)),
+        ([], NEXT, Asked("", None, interrupted=True)),
+        (["Met\nThank"], dict.fromkeys(NEXT), Asked("", "Met", interrupted=True)),
+    ],
+)
+def test_an_interrupted_turn_says_so_and_is_not_asked_for_again(
+    settings: Settings, pieces: list[str], moves: dict[Grade, Move | None], asked: Asked
+) -> None:
+    session = Interrupted(*pieces)
+    stream = Interviewer(session, TREE, SOURCES).next_question(LAST, moves)
+    assert asyncio.run(read(stream))[1] == asked
+    assert session.calls == 1
+    end = turns_logged(settings)[-1]
+    assert (end["interrupted"], end["retries"], end["error"]) == (True, 0, None)

@@ -75,12 +75,12 @@ From GATE-3 and decision row R1 in [roadmap.md](roadmap.md):
 |---|---|---|---|
 | Summaries | `chunk_summarizer` | 1 for each part of 40,000 characters, at most 25 parts (about 20,000 lines, the size in T-16) | The part. 3 sessions side by side. |
 | Topic tree | `topic_modeler` | 1 for the tree, then 1 for each main topic (3 to 8) | All summaries, then each topic to write its pools of claims for |
-| Interview | `interviewer` | 35, in one session | The last answer, the claim to test next and 4,000 characters of the content |
+| Interview | `interviewer` | 35, in one session | The last answer, the claim to test next and 4,000 characters of the content (the real turn can hold more, see below) |
 | Final grading | `grader` | 105: 35 answers, k = 3 | The claim, question, answer and 4,000 characters of the content. 3 sessions side by side, one for each run. |
 
 The person's answers are put together from the claims, so no calls are made to play the person.
 
-**Not included**, because they were not built yet: lookups in other files during the summaries (R30a: up to 15 calls for a part instead of 1; at a cap, up to 3 more calls in each run can start if Claude asks for a tool that does not exist), retries, speculative questions (ASK-7) and the voice path. GATE-2 is measured again with the real parts before release.
+**Not included**, because they were not built yet: lookups in other files during the summaries (R30a: up to 15 calls for a part instead of 1; at a cap, up to 3 more calls in each run can start if Claude asks for a tool that does not exist), retries, speculative questions (ASK-7) and the voice path. **Changed since (R38):** a real interviewer turn holds the lines of the claim that was asked and of a claim for each grade that leads to another one, up to 4,000 characters each. So its limit is 20,000 characters of the content, not 4,000, and with one session the earlier turns stay in the conversation. The usual claim leads to a few lines, but this is not measured. GATE-2 is measured again with the real parts before release.
 
 ### When it passes
 

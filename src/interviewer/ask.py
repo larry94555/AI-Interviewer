@@ -23,7 +23,8 @@ from interviewer.tree_edit import TREE_FILE
 
 ROLE = "interviewer"
 ATTEMPTS = 2  # the first one included. The person is waiting, so no more
-# The most of a claim's lines that Claude gets: as much as Gate 2 measured for a turn.
+# The most of one claim's lines that Claude gets. A turn can hold those of five claims: the one that
+# was asked and one for each grade. Gate 2 measured 4,000 for a whole turn, so R65a measures again.
 MAX_SOURCE_CHARS = 4_000
 
 # For ``create_interview``. Change it with any change to what Claude is told below.
@@ -49,7 +50,7 @@ they said something wrong, you may correct it. Say nothing else about the conten
 not say themselves, because other questions may be about it.
 - Then ask one question that tests the statement that belongs to your grade. Only one: do not \
 join two, and do not add a second one. Ask why, how or what happens when, rather than for a name \
-or a number.
+or a number. The question comes last and ends with a question mark.
 - Never give away what a statement says, neither in the reaction nor in the question, also not as \
 a hint or as a choice between answers.
 - Make clear what the question is about, such as by naming the part of the content. Do not mention \
@@ -82,7 +83,11 @@ class Asked:
     """What a turn ended with; always the last item of its stream. Read the stream to its end."""
 
     text: str  # everything that was streamed: the reaction and the question
-    grade: Grade | None  # of the last answer; None in the first turn. It never enters a score
+    # Of the last answer. None in the first turn, or if it was interrupted before the grade. It
+    # never enters a score.
+    grade: Grade | None
+    # By ``ModelSession.interrupt``: the text may be partial, so the question may be missing.
+    interrupted: bool = False
 
 
 def claim_sources(workspace: Path, tree: TopicTree) -> dict[str, str]:
@@ -131,7 +136,9 @@ class Interviewer:
         """Grade the answer, and stream the reaction and the question of the move for that grade.
 
         ``moves``: see ``PolicyRun.next_moves``. After a grade without a move, Claude says goodbye.
-        Raises ``ModelError`` when Claude does not answer, or not in a usable way.
+        If the question is missing, Claude is asked for it once more, and it is streamed too.
+        Raises ``ModelError`` when Claude does not answer, or not in a usable way. Part of the text
+        may have been streamed by then, but the turn does not count: do not go on to a next move.
         """
         grades: dict[str | None, list[Grade]] = {}  # by the claim they lead to
         for grade, move in moves.items():
@@ -144,46 +151,73 @@ class Interviewer:
         for claim_id, leading in grades.items():
             after = f"If your grade is {' or '.join(leading)}, "
             if claim_id is None:
-                parts.append(
-                    f"{after}the interview is over: thank the person instead of asking a question."
-                )
+                parts.append(f"{after}the interview is over: thank the person, and ask nothing.")
             else:
                 parts.append(f"{after}ask about this statement:\n{self._statement(claim_id)}")
         claims = [claim_id for claim_id in grades if claim_id]
-        return self._turn("\n\n".join(parts), graded=True, claims=claims)
+        last_grades = frozenset(grades.get(None, ()))
+        return self._turn("\n\n".join(parts), graded=True, claims=claims, last=last_grades)
 
     def _statement(self, claim_id: str) -> str:
         return marked(f"{self._claims[claim_id].text}\n\n{self._sources[claim_id]}\n")
 
     async def _turn(
-        self, prompt: str, graded: bool, claims: list[str]
+        self, prompt: str, graded: bool, claims: list[str], last: frozenset[Grade] = frozenset()
     ) -> AsyncIterator[str | Asked]:
+        """``last``: the grades after which the interview is over, so that no question follows."""
         start = time.perf_counter()
         log_event(logging.INFO, "ask.turn.start", claims=claims, chars=len(prompt))
         grade: Grade | None = None
-        text = ""
+        text = ""  # shown to the person, so it cannot be taken back
+        done = interrupted = False
         retries = -1
         error_kind: str | None = "stopped"  # unless it ends in another way
+
+        def show(piece: str) -> str:
+            nonlocal text
+            if not text:
+                seconds = round(time.perf_counter() - start, 3)
+                log_event(logging.INFO, "ask.turn.first_token", seconds=seconds)
+            text += piece
+            return piece
+
         try:
             for _ in range(ATTEMPTS):
                 retries += 1
                 answer = _Answer(graded)
+                goodbye = ""  # kept back until it is complete: it could hold a question
                 async for item in self._session.send(prompt):
-                    piece = "" if isinstance(item, Reply) else answer.spoken(item)
-                    if piece:
-                        if not text:
-                            seconds = round(time.perf_counter() - start, 3)
-                            log_event(logging.INFO, "ask.turn.first_token", seconds=seconds)
-                        text += piece
-                        yield piece
-                grade = answer.grade
-                if text:
+                    if isinstance(item, Reply):
+                        interrupted = item.interrupted
+                        continue
+                    piece = answer.spoken(item)
+                    if not piece:
+                        continue
+                    if answer.grade in last:
+                        goodbye += piece
+                        continue
+                    if text and answer.first:  # the question that was missing
+                        piece = f" {piece}"
+                    answer.first = False
+                    yield show(piece)
+                grade = answer.grade or grade
+                if interrupted:
                     break
-                prompt = f"That could not be used. {_FORM[graded]}"
-            if not text:
+                if goodbye and not _QUESTION_END.search(goodbye):
+                    yield show(goodbye)
+                    done = True
+                elif not goodbye:
+                    done = bool(_QUESTION_END.search(text))
+                if done:
+                    break
+                if text:
+                    prompt, graded = _ONLY_THE_QUESTION, False
+                else:
+                    prompt, grade = f"That could not be used. {_FORM[graded]}", None
+            if not done and not interrupted:
                 raise ModelError("Claude did not ask a question in a usable way. Try again")
             error_kind = None
-            yield Asked(text, grade)
+            yield Asked(text, grade, interrupted)
         except Exception as error:
             error_kind = type(error).__name__
             raise
@@ -194,14 +228,24 @@ class Interviewer:
                 seconds=round(time.perf_counter() - start, 3),
                 grade=grade,
                 retries=retries,
+                interrupted=interrupted,
                 error=error_kind,
             )
 
 
+# Whether the text ends with a question, also in quotes. What it asks is not checked.
+_QUESTION_END = re.compile(r"\?[^\w?]*$")
+
 _FORM = {
-    True: "Answer again: first the line with only the grade, then what you say to the person.",
-    False: "Answer again, with only what you say to the person.",
+    True: "Answer again: first the line with only the grade, then what you say to the person. End "
+    "with one question and its question mark, or ask nothing at all if the interview is over.",
+    False: "Answer again, with only what you say to the person. End with one question and its "
+    "question mark.",
 }
+_ONLY_THE_QUESTION = (
+    "You did not end with a question, and the person has seen what you wrote. Write only the "
+    "question that is missing, about the same statement as before: no grade and no reaction."
+)
 
 
 class _Answer:
@@ -210,7 +254,8 @@ class _Answer:
     def __init__(self, graded: bool) -> None:
         self.grade: Grade | None = None
         self._graded = graded
-        self._begun = False  # something was shown
+        self.first = True  # nothing of this answer was shown yet
+        self._begun = False  # past the empty lines before the first word
         self._waiting = ""  # not shown yet
 
     def spoken(self, piece: str) -> str:
