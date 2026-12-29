@@ -161,7 +161,7 @@ All features start as **Planned** unless marked Conditional.
 
 | ID | Feature | M | Ref | Status |
 |---|---|---|---|---|
-| STORE-1 | Per interview: `transcript.jsonl` (every turn with timestamps and interruptions), `policy.jsonl` (each move and why), `scoring_inputs.jsonl`, `topics.json` snapshot, `scores.json`, model names, versions, seed and prompts version, and a **scoring snapshot**: the scoring rule, priors version, calibration version, δ and Accuracy method used, so later refits never change an old interview's scores and the audit can be replayed exactly. | M1 | 4.1 (#9) | Planned |
+| STORE-1 | Per interview: `transcript.jsonl` (every turn with timestamps and interruptions), `policy.jsonl` (each move and why), `scoring_inputs.jsonl`, `topics.json` snapshot, `scores.json`, model names, versions, seed and prompts version, and a **scoring snapshot**: the scoring rule, priors version, calibration version, δ and Accuracy method used, so later refits never change an old interview's scores and the audit can be replayed exactly. | M1 | 4.1 (#9) | In progress (R37: the folder with the transcript, the policy log, the tree and `interview.json`, which holds the rest; the grades and scores come with R42 and R45) |
 | STORE-2 | Optional audio recording. | M2 | 4.1 (#9) | Planned |
 | STORE-3 | **`transcript.html`**: the full conversation, one numbered turn per question or answer, saved beside the CSV files. | M1 | 5.9 | Planned |
 | STORE-4 | **`report.md`**: both scores, each topic's score and confidence (asked out of its pool, or not reached), grading confidence, the share of topic weight reached, the spreadsheet formulas, the gate's results and Claude's stated scores side by side, provisional status, evasion flag. | M1 | 4.1 (#9), 5.9 | Planned |
@@ -278,6 +278,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-29 | R37: STORE-1 In progress. An interview gets a folder of its own, with the transcript, the policy log, the topic tree as it was at the start and what the interview ran with. What is saved stays when the app or the computer stops. A tree that the user has not looked over yet (`needs_review`) is refused. Nothing in the app makes an interview until R40. |
 | 2026-12-29 | R36a: UI-4 Done. The page that `interviewer serve` opens shows every setting of `interviewer.toml` with its meaning, its default and where its value comes from, and changes it. The user's comments in the file stay. The running app uses a changed setting after it is started again; other commands use it at once. |
 | 2026-12-29 | R36: UI-1 and UI-2 Done. The page that `interviewer serve` opens has a chat, beside the topic tree: a typed message goes to Claude, and the answer appears as it arrives. It is a plain conversation until the interview is built (R38, R40), and it is not saved. Each conversation is a run of its own for the usage caps. |
 | 2026-12-28 | R35: TOPIC-8 Done. The page that `interviewer serve` opens shows a topic tree with its claims, sources and points. Topics, claims, level shares, importance and the review flag are changed there, claims are added and removed, topics are removed, and a button has Claude write a topic again. A topic is not added by hand: Claude writes new ones. |

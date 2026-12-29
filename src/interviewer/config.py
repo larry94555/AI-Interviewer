@@ -41,6 +41,10 @@ class Settings:
         return self.data_dir / "content"
 
     @property
+    def interviews_dir(self) -> Path:
+        return self.data_dir / "interviews"
+
+    @property
     def harness_file(self) -> Path:
         return self.data_dir / "harness" / "results.jsonl"
 

@@ -1,0 +1,280 @@
+"""The folder of an interview: what is added is read back exactly, also after a crash."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from interviewer.accuracy import DEFAULT_SNAPSHOT, ScoringSnapshot
+from interviewer.config import Settings, load_config
+from interviewer.ingest import ContentError, content_hash, ingest, locked_files
+from interviewer.interview_store import (
+    Interview,
+    InterviewError,
+    create_interview,
+    load_interview,
+)
+from interviewer.logs import setup_logging
+from interviewer.model_config import HAIKU, ModelConfig, load_model_config
+from interviewer.policy import POLICIES, Move, PolicyRun
+from interviewer.tree import TopicTree, TreeError, load_tree, synthetic_tree
+
+START = datetime(2026, 12, 29, 9, 30, 0, 123456, tzinfo=UTC)
+# Line ends of all kinds, which must not end a line of the file.
+ANSWER = 'It "caches"\r\nthe résumé\u2028in C:\\temp 🙂\x85\n'
+MOVES = [Move("A", "A-c1", "breadth floor"), Move("B", "B-c2", "new round")]
+
+
+@pytest.fixture
+def settings() -> Settings:
+    settings = load_config().settings
+    setup_logging(settings)
+    return settings
+
+
+@pytest.fixture
+def models(tmp_path: Path) -> ModelConfig:
+    return load_model_config(tmp_path)
+
+
+@pytest.fixture
+def workspace(tmp_path: Path, settings: Settings) -> Path:
+    """With a topic tree that has been looked over."""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "synthetic.md").write_text("word\n" * 600, "utf-8")
+    workspace = ingest(docs, settings.content_dir).workspace
+    with locked_files(workspace) as files:
+        made_from = content_hash(files)
+    tree = synthetic_tree(1, levels=2)
+    save_tree(workspace, tree.model_copy(update={"content_hash": made_from, "needs_review": False}))
+    return workspace
+
+
+@pytest.fixture
+def interview(settings: Settings, models: ModelConfig, workspace: Path) -> Interview:
+    return create_interview(settings, models, workspace.name, "prompts-1", 30, seed=7)
+
+
+def save_tree(workspace: Path, tree: TopicTree) -> None:
+    (workspace / "topics.json").write_text(tree.model_dump_json(exclude_none=True), "utf-8")
+
+
+def events(settings: Settings, name: str) -> list[dict[str, Any]]:
+    entries = [json.loads(line) for line in settings.log_file.read_text("utf-8").splitlines()]
+    return [entry for entry in entries if entry["event"] == name]
+
+
+def fill(interview: Interview) -> None:
+    """Two questions: one answered, and one that the user interrupted."""
+    interview.add_move(MOVES[0])
+    interview.add_turn("interviewer", "What is it for?", START, START + timedelta(seconds=2))
+    interview.add_turn("user", ANSWER, START + timedelta(seconds=3), START + timedelta(seconds=9))
+    interview.add_move(MOVES[1])
+    interview.add_turn("interviewer", "And why?", START, START, interrupted_at=3)
+
+
+def test_turns_and_moves_are_read_back_exactly(interview: Interview, settings: Settings) -> None:
+    fill(interview)
+    again = load_interview(interview.folder)
+    assert again.turns == interview.turns
+    assert again.moves == interview.moves
+    assert (again.info, again.tree) == (interview.info, interview.tree)
+
+    assert [turn.number for turn in again.turns] == [1, 2, 3]
+    assert [turn.speaker for turn in again.turns] == ["interviewer", "user", "interviewer"]
+    assert again.turns[1].text == ANSWER
+    assert again.turns[1].started == START + timedelta(seconds=3)
+    assert [turn.interrupted_at for turn in again.turns] == [None, None, 3]
+    # Each move names the turn that asks its question.
+    assert [(move.number, move.turn) for move in again.moves] == [(1, 1), (2, 3)]
+    assert [Move(move.topic_id, move.claim_id, move.reason) for move in again.moves] == MOVES
+
+    assert len(events(settings, "interview.saved")) == 5
+    log = settings.log_file.read_text("utf-8")
+    assert "caches" not in log and "What is it for?" not in log
+
+
+def test_the_folder_holds_what_the_interview_ran_with(
+    interview: Interview, settings: Settings, workspace: Path
+) -> None:
+    assert sorted(file.name for file in interview.folder.iterdir()) == [
+        "interview.json",
+        "policy.jsonl",
+        "topics.json",
+        "transcript.jsonl",
+    ]
+    assert interview.folder.parent == settings.data_dir / "interviews"
+    info = interview.info
+    assert interview.folder.name.endswith(f"-{workspace.name}")
+    assert (info.content, info.prompts, info.seed) == (workspace.name, "prompts-1", 7)
+    assert info.models == {"interviewer": HAIKU}
+    assert info.versions.keys() == {"interviewer", "claude-agent-sdk", "python"}
+    assert ScoringSnapshot(**info.snapshot.model_dump()) == DEFAULT_SNAPSHOT
+    assert [event["seed"] for event in events(settings, "interview.created")] == [7]
+
+
+def test_the_policy_gives_the_same_moves_again(interview: Interview) -> None:
+    def run(interview: Interview) -> PolicyRun:
+        info = interview.info
+        snapshot = ScoringSnapshot(**info.snapshot.model_dump())
+        policy = POLICIES[info.policy]
+        return PolicyRun(policy, interview.tree, info.seed, info.expected_questions, snapshot)
+
+    first = run(interview)
+    for _ in range(12):
+        assert first.move
+        interview.add_move(first.move)
+        first.answer("Met")
+    loaded = load_interview(interview.folder)
+    again = run(loaded)
+    for saved in loaded.moves:
+        assert again.move == Move(saved.topic_id, saved.claim_id, saved.reason)
+        again.answer("Met")
+
+
+def test_the_tree_stays_as_it_was_at_the_start(interview: Interview, workspace: Path) -> None:
+    tree = load_tree(workspace / "topics.json")
+    assert tree.level_shares is None
+    # The default shares are written out, because the default can change.
+    assert interview.tree == tree.model_copy(update={"level_shares": (80, 20)})
+    (workspace / "topics.json").unlink()
+    assert load_interview(interview.folder).tree == interview.tree
+
+
+def test_each_interview_has_a_seed_of_its_own(
+    settings: Settings, models: ModelConfig, workspace: Path
+) -> None:
+    first = create_interview(settings, models, workspace.name, "p", 30)
+    first.folder.rename(first.folder.with_name("first"))  # else both can have the same second
+    second = create_interview(settings, models, workspace.name, "p", 30)
+    assert first.info.seed != second.info.seed
+
+
+def test_what_is_saved_survives_a_crash(interview: Interview) -> None:
+    """The process is ended at once, without any of what Python does at its end."""
+    code = f"""
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+from interviewer.interview_store import load_interview
+from interviewer.policy import Move
+
+interview = load_interview(Path({str(interview.folder)!r}))
+interview.add_move(Move("A", "A-c1", "breadth floor"))
+now = datetime.now(UTC)
+interview.add_turn("interviewer", "What is it for?", now, now)
+os._exit(9)
+"""
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 9
+    again = load_interview(interview.folder)
+    assert [turn.text for turn in again.turns] == ["What is it for?"]
+    assert [move.claim_id for move in again.moves] == ["A-c1"]
+
+
+def test_a_crash_at_any_byte_of_a_line_loses_only_that_line(
+    interview: Interview, settings: Settings, tmp_path: Path
+) -> None:
+    fill(interview)
+    data = (interview.folder / "transcript.jsonl").read_bytes()
+    first, second = data.index(b"\n") + 1, data.index(b"\n", data.index(b"\n") + 1) + 1
+    for cut in range(first, second):
+        folder = tmp_path / "cut"
+        shutil.copytree(interview.folder, folder)
+        (folder / "transcript.jsonl").write_bytes(data[:cut])
+        cut_short = load_interview(folder)
+        assert cut_short.turns == interview.turns[:1]
+        # The interview can go on, and the rest of the broken line is gone.
+        cut_short.add_turn("user", "Again", START, START)
+        assert [turn.text for turn in load_interview(folder).turns] == ["What is it for?", "Again"]
+        shutil.rmtree(folder)
+    # Not for the cut at the end of the first line, which leaves nothing unfinished.
+    assert len(events(settings, "interview.unfinished_line")) == second - first - 1
+
+
+def test_after_a_failed_save_the_next_one_is_right(
+    interview: Interview, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fill(interview)
+
+    def full(_: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", full)
+        with pytest.raises(InterviewError, match="cannot write .*No space left"):
+            interview.add_turn("user", "A long answer that is not saved", START, START)
+    assert len(interview.turns) == 3
+    assert len(events(settings, "interview.save_failed")) == 1
+
+    interview.add_turn("user", "Short", START, START)
+    assert load_interview(interview.folder).turns == interview.turns
+    assert [turn.text for turn in interview.turns][-2:] == ["And why?", "Short"]
+
+
+def test_an_interruption_after_the_end_of_the_text_is_refused(interview: Interview) -> None:
+    with pytest.raises(ValueError, match="after the end of the text"):
+        interview.add_turn("interviewer", "Why?", START, START, interrupted_at=5)
+    assert interview.turns == ()
+
+
+@pytest.mark.parametrize(
+    ("file", "change", "message"),
+    [
+        ("transcript.jsonl", lambda data: b"{}\n" + data, "line 1 is damaged"),
+        ("transcript.jsonl", lambda data: data + data, "line 4 has the number 1"),
+        ("policy.jsonl", lambda data: data.split(b"\n", 1)[1], "line 1 has the number 2"),
+        ("policy.jsonl", None, "cannot read it"),
+        ("interview.json", None, "cannot read it"),
+        ("interview.json", lambda data: data[:-10], "does not describe an interview"),
+        ("interview.json", lambda data: data.replace(b'"rule"', b'"x"'), "snapshot.rule"),
+    ],
+)
+def test_a_damaged_interview_is_refused(
+    interview: Interview, settings: Settings, file: str, change: Any, message: str
+) -> None:
+    fill(interview)
+    path = interview.folder / file
+    if change:
+        path.write_bytes(change(path.read_bytes()))
+    else:
+        path.unlink()
+    with pytest.raises(InterviewError, match=message) as error:
+        load_interview(interview.folder)
+    assert str(path) in str(error.value)
+    assert len(events(settings, "interview.load_failed")) == 1
+
+
+def test_a_tree_that_is_not_ready_is_refused(
+    settings: Settings, models: ModelConfig, workspace: Path
+) -> None:
+    def refused(kind: type[Exception], message: str) -> None:
+        with pytest.raises(kind, match=message):
+            create_interview(settings, models, workspace.name, "p", 30)
+        assert not settings.interviews_dir.exists()
+
+    tree = load_tree(workspace / "topics.json")
+    save_tree(workspace, tree.model_copy(update={"needs_review": True}))
+    refused(TreeError, "still to be looked over")
+    save_tree(workspace, tree.model_copy(update={"topics": tree.topics[:2]}))
+    refused(TreeError, "must be corrected first:\n  level 1: 2 topics")
+    save_tree(workspace, tree.model_copy(update={"content_hash": "other"}))
+    refused(TreeError, "not made from the content as it is now")
+    save_tree(workspace, tree)
+    (workspace / "source" / "files" / "synthetic.md").write_text("changed", "utf-8")
+    refused(ContentError, "a file in it was changed")
+
+
+def test_a_folder_that_cannot_be_made_is_explained(
+    settings: Settings, models: ModelConfig, workspace: Path
+) -> None:
+    settings.interviews_dir.write_text("a file in its place", "utf-8")
+    with pytest.raises(InterviewError, match="cannot make"):
+        create_interview(settings, models, workspace.name, "p", 30)
+    assert len(events(settings, "interview.create_failed")) == 1
