@@ -18,6 +18,7 @@ from test_interview_store import (  # noqa: F401
 )
 
 from interviewer import cli, grader
+from interviewer.accuracy import CALIBRATIONS, PRIORS
 from interviewer.cli import main
 from interviewer.config import Settings
 from interviewer.interview_store import Interview, Kind, Speaker
@@ -195,7 +196,9 @@ def test_claude_gets_the_statement_its_lines_and_all_that_was_said(
     # Neither the interrupted turn, which is no question, nor what belongs to the next claim.
     assert "Half" not in first and "B-c2" not in first
     assert "Statement B-c2" in second and "turn 6" not in second
-    assert scores.startswith("The margin is 10 points. The topics:\nA: ")
+    assert scores.startswith(
+        "The margin is 10 points.\nThe steps of the correction of P:\n  from 0:"
+    )
     assert "  A-c1: Met\n" in scores and "not reached" in scores
     assert load_inputs(interview.folder)[0].question_turn == 2
 
@@ -348,6 +351,102 @@ def test_an_interview_that_went_on_is_graded_again(
     ask(interview, "B-c2", "It caches it too.")
     assert grade(Grader()) == 0
     assert len(load_inputs(interview.folder)) == 6
+
+
+def test_grades_with_and_without_the_lines_are_not_mixed(
+    interview: Interview,  # noqa: F811
+    grade: Grade,
+    one_run: None,
+    workspace: Path,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ask(interview, "A-c1", "It caches it.")
+    ask(interview, "B-c2", "It caches it too.")
+    stops_halfway: list[dict[str, Any] | Exception] = [
+        graded("Not met", (2, "caches")),
+        ModelError("no answer"),
+    ]
+
+    def kept() -> tuple[bool, list[str]]:
+        grading = load_grading(interview.folder)
+        assert grading
+        return grading.sources, [entry.grade for entry in load_inputs(interview.folder)]
+
+    away = workspace.with_name("away")
+    assert grade(Grader(*stops_halfway)) == 1
+    assert kept() == (True, ["Not met"])
+    workspace.rename(away)
+    client = Grader(*stops_halfway)
+    assert grade(client) == 1
+    assert "Statement A-c1\n</content" in client.asked[0]  # it starts over, without the lines
+    assert kept() == (False, ["Not met"])
+    assert "were made with something else" in capsys.readouterr().out
+    away.rename(workspace)
+    client = Grader()
+    assert grade(client) == 0
+    assert "From synthetic.md:" in client.asked[0] and len(client.asked) == 3
+    assert kept() == (True, ["Met", "Met"])
+
+
+def test_claude_gets_the_settings_of_the_interview_for_the_scores(
+    interview: Interview,  # noqa: F811
+    grade: Grade,
+    one_run: None,
+) -> None:
+    ask(interview, "A-c1", "It caches it.")
+    file = interview.folder / "interview.json"
+    info = json.loads(file.read_text("utf-8"))
+
+    def table(priors: str, calibration: str) -> str:
+        info["snapshot"] |= {"priors": priors, "calibration": calibration}
+        file.write_text(json.dumps(info), "utf-8")
+        for name in (INPUTS_FILE, GRADING_FILE):
+            (interview.folder / name).unlink(missing_ok=True)
+        client = Grader()
+        assert grade(client) == 0
+        return client.asked[-1]
+
+    prior = PRIORS["v2"][1]
+    fitted = f"prior {prior.not_met:.6g} / {prior.partially_met:.6g} / {prior.met:.6g}\n"
+    step = CALIBRATIONS["v2"].steps[-1]
+    calibrated, plain, uniform = table("v2", "v2"), table("v2", "none"), table("uniform", "none")
+    assert fitted in calibrated and fitted in plain
+    assert f"  from {100 * step.start:.6g}: {100 * step.chance:.6g}\n" in calibrated
+    assert "There is no correction of P." in plain and "from" not in plain
+    assert "prior 1 / 1 / 1\n" in uniform
+
+
+def test_settings_that_the_app_does_not_know_are_refused_before_any_call(
+    interview: Interview,  # noqa: F811
+    grade: Grade,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ask(interview, "A-c1", "It caches it.")
+    file = interview.folder / "interview.json"
+    info = json.loads(file.read_text("utf-8"))
+    info["snapshot"]["priors"] = "v99"
+    file.write_text(json.dumps(info), "utf-8")
+    client = Grader()
+    assert grade(client) == 1
+    assert client.asked == [] and "cannot score" in capsys.readouterr().err
+
+
+def test_a_move_never_gets_the_question_of_the_next_one(
+    interview: Interview,  # noqa: F811
+    grade: Grade,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ask(interview, "A-c1", "It caches it.")
+    ask(interview, "B-c2", "It caches it too.")
+    # As in a damaged transcript: the first question was interrupted.
+    file = interview.folder / "transcript.jsonl"
+    first, *rest = file.read_text("utf-8").splitlines()
+    first = json.dumps(json.loads(first) | {"interrupted_at": 4})
+    file.write_text("\n".join([first, *rest]) + "\n", "utf-8")
+    client = Grader()
+    assert grade(client) == 1
+    assert "no question for move 1" in capsys.readouterr().err
+    assert client.asked == [] and not (interview.folder / INPUTS_FILE).exists()
 
 
 def test_the_content_was_replaced(

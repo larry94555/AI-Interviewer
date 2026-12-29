@@ -63,6 +63,7 @@ class Grading(_Model):
     prompts: str  # the version of the grader's prompts
     runs: int
     turns: int  # of the transcript, by then: more can follow if the interview still went on
+    sources: bool  # whether Claude had the lines of the content, or only the statements
     version: str  # of the app
     started: AwareDatetime
     ended: AwareDatetime | None = None  # None: not finished
@@ -70,8 +71,8 @@ class Grading(_Model):
 
     def goes_on(self, other: "Grading") -> bool:
         """Whether the grades of the other one can be used together with those of this one."""
-        mine = (self.model, self.prompts, self.runs, self.turns)
-        return mine == (other.model, other.prompts, other.runs, other.turns)
+        fields = {"model", "prompts", "runs", "turns", "sources"}
+        return self.model_dump(include=fields) == other.model_dump(include=fields)
 
 
 @dataclass(frozen=True)
@@ -93,14 +94,17 @@ def asked_claims(interview: Interview) -> list[AskedClaim]:
     asked = []
     for move, end in zip(moves, ends, strict=False):  # without a move there is an end too many
         if move.claim_id != interview.left_open:
-            question = _question(move, turns)
+            question = _question(move, turns[move.turn - 1 : end - 1])
             asked.append(AskedClaim(move, question, turns[question.number - 1 : end - 1]))
     return asked
 
 
 def _question(move: SavedMove, turns: tuple[Turn, ...]) -> Turn:
-    """The first complete turn of the interviewer: an interrupted one is no question."""
-    for turn in turns[move.turn - 1 :]:
+    """The first complete turn of the interviewer: an interrupted one is no question.
+
+    ``turns``: only those of the move, so that it never gets the question of the next one.
+    """
+    for turn in turns:
         if turn.speaker == "interviewer" and turn.interrupted_at is None:
             return turn
     raise InterviewError(f"The transcript has no question for move {move.number} of the policy log")

@@ -8,7 +8,7 @@ import logging
 import re
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -16,8 +16,11 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from interviewer import __version__
+from interviewer.accuracy import CALIBRATIONS, PRIORS, ScoringSnapshot
 from interviewer.ask import claim_sources
+from interviewer.calibration import NOT_CALIBRATED
 from interviewer.config import Settings
+from interviewer.estimate import UNIFORM_PRIOR
 from interviewer.ingest import ContentError
 from interviewer.interview_store import Interview, InterviewError, Turn, load_interview
 from interviewer.jobs import work_through
@@ -47,7 +50,7 @@ RUNS = 3  # each in a session of its own, side by side
 GRADING_LOCK = "grading.lock"  # in the folder of all interviews
 
 # Change it with any change to what Claude is told below.
-PROMPTS_VERSION = "grader-1"
+PROMPTS_VERSION = "grader-2"
 
 SYSTEM_PROMPT = """\
 You grade an interview that tested how well a person understands some content, such as a code \
@@ -88,10 +91,22 @@ all differ. Met is worth 1, Partially met 0.5, Not met and Not answered 0.
 - A topic's score is the average of its claims that were asked. The other claims are left out. A \
 topic that was not reached scores 0.
 - mastery: the sum over all topics of the topic's points times its score. The points add to 100.
-- accuracy: for each topic that was reached, how likely it is, from 0 to 100, that its score would \
-change by at most the margin if all its claims were asked. It is 100 if they all were. The \
-accuracy is the average of that over the topics that were reached, weighted by their points. An \
-estimate will do."""
+- accuracy: the average, over the topics that were reached and weighted by their points, of the \
+chance P, from 0 to 100, that the topic's score would change by at most the margin if all its \
+claims were asked. For each topic, P is worked out from its own grades only:
+  1. If no grades of its claims that were not asked could change its score by more than the \
+margin, P is 100, and the correction is not used.
+  2. Else the grades of the claims not asked follow a Dirichlet multinomial distribution. Its \
+three parameters are the topic's prior for Not met, Partially met and Met, each plus the number \
+of its claims that got that grade. P is the total chance of the outcomes that keep the score of \
+all its claims within the margin.
+  3. Then P is corrected by the steps of the correction, if there is one: take the last step that \
+starts at or below P.
+- Round both half up. Give 100 for mastery only if every topic scores 1, and for accuracy only if \
+P is 100 by rule 1 for every topic that was reached; else at most 99.99. An accuracy above 0 is \
+at least 0.01.
+
+Follow these rules as closely as you can. If you must estimate a chance, say so in working."""
 
 
 class _Model(BaseModel):
@@ -141,6 +156,12 @@ class _Grader:
         self._folder = interview.folder
         self._interview = interview
         self._claims = asked_claims(self._interview)
+        try:
+            self._snapshot = ScoringSnapshot(**interview.info.snapshot.model_dump())
+        except ValueError as error:
+            raise InterviewError(
+                f"This version of the app cannot score {self._folder}: {error}"
+            ) from error
         self._texts = {
             claim.id: claim.text
             for _, topic in self._interview.tree.walk()
@@ -151,6 +172,7 @@ class _Grader:
             prompts=PROMPTS_VERSION,
             runs=RUNS,
             turns=len(self._interview.turns),
+            sources=False,  # until they are read
             version=__version__,
             started=datetime.now(UTC),
         )
@@ -162,18 +184,21 @@ class _Grader:
         before = load_grading(self._folder)
         if before and before.ended and before.turns == self._grading.turns:
             return GradingResult(self._interview, load_inputs(self._folder), new=False)
+        if any(claim.answers for claim in self._claims):
+            self._sources = self._read_sources()
+        self._grading = self._grading.model_copy(update={"sources": bool(self._sources)})
         if before and not before.ended and before.goes_on(self._grading):
             self._grading = before
             self._inputs = {(entry.move, entry.run): entry for entry in load_inputs(self._folder)}
         else:
+            if before:
+                print("The grades that are there were made with something else, so all are new.")
             self._begin()
         missing = {
             run: [claim for claim in self._claims if (claim.move.number, run) not in self._inputs]
             for run in range(1, RUNS + 1)
         }
         calls = sum(len(claims) for claims in missing.values())
-        if calls:
-            self._sources = self._read_sources()
         scores = 1 if self._claims else 0
         print(f"Claims asked: {len(self._claims)}, each graded {RUNS} times")
         if self._interview.left_open:
@@ -326,11 +351,23 @@ class _Grader:
         grades: dict[str, list[Grade]] = defaultdict(list)
         for entry in sorted(self._inputs.values(), key=lambda entry: entry.run):
             grades[entry.claim_id].append(entry.grade)
-        rows = [f"The margin is {self._interview.info.snapshot.delta:g} points. The topics:"]
+        snapshot = self._snapshot
+        rows = [f"The margin is {snapshot.delta:g} points."]
+        if snapshot.calibration == NOT_CALIBRATED:
+            rows.append("There is no correction of P.")
+        else:
+            rows.append("The steps of the correction of P:")
+            steps = CALIBRATIONS[snapshot.calibration].steps
+            rows += [f"  from {100 * step.start:.6g}: {100 * step.chance:.6g}" for step in steps]
+        rows.append("The topics:")
         for weight in topic_weights(self._interview.tree):
             claims = weight.topic.claims
             asked = [claim.id for claim in claims if claim.id in grades]
-            reached = f"{len(asked)} of {len(claims)} claims asked" if asked else "not reached"
+            reached = "not reached"
+            if asked:
+                prior = PRIORS[snapshot.priors].get(weight.level, UNIFORM_PRIOR)
+                numbers = " / ".join(f"{value:.6g}" for value in astuple(prior))
+                reached = f"{len(asked)} of {len(claims)} claims asked, prior {numbers}"
             rows.append(f"{weight.topic.id}: {weight.points:.4f} points, {reached}")
             rows += [f"  {claim_id}: {', '.join(grades[claim_id])}" for claim_id in asked]
         return "\n".join(rows)
