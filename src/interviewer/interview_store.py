@@ -1,10 +1,10 @@
 """The folder of each interview (STORE-1): what was said, what was asked and why, and with what.
 
 ``interview.json`` holds the settings, ``topics.json`` the topic tree as it was at the start,
-``transcript.jsonl`` a line for each turn, and ``policy.jsonl`` a line for each move of the question
-policy. A line that was saved stays, however the app ends, and is never changed. For a power cut
-the app does what it can: each line is flushed to the disk, but Windows gives no way to do that for
-a new folder.
+``transcript.jsonl`` a line for each turn, ``policy.jsonl`` a line for each move of the question
+policy, and ``end.json`` how it ended. A line that was saved stays, however the app ends, and is
+never changed. For a power cut the app does what it can: each line is flushed to the disk, but
+Windows gives no way to do that for a new folder.
 """
 
 import logging
@@ -29,19 +29,29 @@ from pydantic import (
 )
 
 from interviewer import __version__
-from interviewer.accuracy import DEFAULT_SNAPSHOT, SavedSnapshot, ScoringSnapshot
+from interviewer.accuracy import SavedSnapshot, snapshot_with
+from interviewer.ask import Step
 from interviewer.config import Settings
 from interviewer.locks import LockError, one_at_a_time
 from interviewer.logs import log_event
 from interviewer.model_config import ModelConfig
 from interviewer.policy import INTERVIEW_POLICY, Move
+from interviewer.summaries import save
 from interviewer.tree import TopicTree, TreeError, explain, load_tree
 from interviewer.tree_edit import TREE_FILE, read_tree
 
 INFO_FILE = "interview.json"
 TRANSCRIPT_FILE = "transcript.jsonl"
 POLICY_FILE = "policy.jsonl"
+END_FILE = "end.json"
 SAVING_LOCK = "saving.lock"  # in the folder of all interviews
+
+# What a turn of the interviewer is, if it is not the first question about a claim or a goodbye.
+Kind = Step | Literal["Silence prompt"]
+
+# Every topic that it could reach is covered, the time is up, the user ended it, or the page was
+# closed or the app stopped.
+EndReason = Literal["target", "time", "user", "closed"]
 
 
 class InterviewError(Exception):
@@ -63,6 +73,9 @@ class InterviewInfo(_Model):
     policy: str
     seed: int
     expected_questions: PositiveInt
+    language: str
+    minutes: PositiveInt
+    target_accuracy: PositiveInt
     snapshot: SavedSnapshot
 
 
@@ -76,6 +89,7 @@ class Turn(_Model):
     ended: AwareDatetime
     # If it was interrupted: how many characters of the text were said by then.
     interrupted_at: NonNegativeInt | None = None
+    kind: Kind | None = None
 
     @model_validator(mode="after")
     def _within_the_text(self) -> Self:
@@ -95,6 +109,14 @@ class SavedMove(_Model):
     reason: str
 
 
+class InterviewEnd(_Model):
+    """How the interview ended. There is none if the app crashed."""
+
+    time: AwareDatetime
+    reason: EndReason
+    left_open: str | None  # see ``Interview.left_open``
+
+
 class Interview:
     """A saved interview.
 
@@ -108,10 +130,12 @@ class Interview:
         tree: TopicTree,
         turns: "_Lines[Turn]",
         moves: "_Lines[SavedMove]",
+        end: InterviewEnd | None = None,
     ) -> None:
         self.folder = folder
         self.info = info
         self.tree = tree
+        self.end = end
         self._turns = turns
         self._moves = moves
 
@@ -131,6 +155,36 @@ class Interview:
         """
         last = self._moves.saved[-1] if self._moves.saved else None
         return last if last and last.turn > len(self._turns.saved) else None
+
+    @property
+    def left_open(self) -> str | None:
+        """The last claim, if the person had no chance to answer: it counts as not asked (GRADE-4).
+
+        So nothing followed its question, or only the silence prompt. After a silence that was
+        waited out, the interviewer has said something else, and the claim is Not answered.
+        """
+        if not self._moves.saved:
+            return None
+        last = self._moves.saved[-1]
+        followed = self._turns.saved[last.turn :]
+        return last.claim_id if all(turn.kind == "Silence prompt" for turn in followed) else None
+
+    def finish(self, reason: EndReason) -> InterviewEnd:
+        """Save that the interview is over. Nothing can be added after that."""
+        self._check_open()
+        end = InterviewEnd(time=datetime.now(UTC), reason=reason, left_open=self.left_open)
+        file = self.folder / END_FILE
+        try:
+            save(end.model_dump_json(indent=2), file)
+        except OSError as error:
+            log_event(logging.ERROR, "interview.save_failed", file=file, error=error.strerror)
+            raise InterviewError(f"cannot write {file}: {error.strerror}") from error
+        self.end = end
+        return end
+
+    def _check_open(self) -> None:
+        if self.end:
+            raise ValueError("the interview is over")
 
     def add_move(self, move: Move) -> SavedMove:
         """Save the policy's move, before the turn that asks its question."""
@@ -154,6 +208,7 @@ class Interview:
         started: datetime,
         ended: datetime,
         interrupted_at: int | None = None,
+        kind: Kind | None = None,
     ) -> Turn:
         """Save what was said, once it is complete or interrupted."""
         if self.pending_move and speaker == "user":
@@ -165,11 +220,13 @@ class Interview:
             started=started,
             ended=ended,
             interrupted_at=interrupted_at,
+            kind=kind,
         )
         self._save(self._turns, turn)
         return turn
 
     def _save[Line: (Turn, SavedMove)](self, lines: "_Lines[Line]", entry: Line) -> None:
+        self._check_open()
         try:
             with one_at_a_time(self.folder.parent / SAVING_LOCK):
                 # Both, because a move names a turn.
@@ -265,7 +322,6 @@ def create_interview(
     expected_questions: int,
     *,
     seed: int | None = None,
-    snapshot: ScoringSnapshot = DEFAULT_SNAPSHOT,
 ) -> Interview:
     """Make the folder of a new interview about the content of this workspace.
 
@@ -297,7 +353,10 @@ def create_interview(
         policy=INTERVIEW_POLICY,
         seed=secrets.randbelow(2**32) if seed is None else seed,
         expected_questions=expected_questions,
-        snapshot=SavedSnapshot(**asdict(snapshot)),
+        language=settings.language,
+        minutes=settings.interview_minutes,
+        target_accuracy=settings.target_accuracy,
+        snapshot=SavedSnapshot(**asdict(snapshot_with(settings.accuracy_margin))),
     )
     # In local time, for the user.
     folder = settings.interviews_dir / f"{created.astimezone():%Y-%m-%d-%H%M%S}-{content}"
@@ -329,20 +388,28 @@ def create_interview(
 
 def load_interview(folder: Path) -> Interview:
     """Read an interview, to look at it or to go on with it."""
-    file = folder / INFO_FILE
-    try:
-        info = InterviewInfo.model_validate_json(file.read_bytes())
-    except OSError as error:
-        raise _load_error(file, f"cannot read it: {error.strerror}") from error
-    except ValidationError as error:
-        raise _load_error(file, f"it does not describe an interview:{explain(error)}") from error
+    info = _read(folder / INFO_FILE, InterviewInfo, "it does not describe an interview")
     tree = load_tree(folder / TREE_FILE)
     turns = _Lines(folder / TRANSCRIPT_FILE, Turn)
     moves = _Lines(folder / POLICY_FILE, SavedMove)
     # Only the question of the last move can be missing.
     if moves.saved and moves.saved[-1].turn > len(turns.saved) + 1:
         raise _load_error(folder / TRANSCRIPT_FILE, "turns that the policy log names are missing")
-    return Interview(folder, info, tree, turns, moves)
+    end = None
+    if (folder / END_FILE).exists():
+        end = _read(folder / END_FILE, InterviewEnd, "it does not say how the interview ended")
+    return Interview(folder, info, tree, turns, moves, end)
+
+
+def _read[Saved: (InterviewInfo, InterviewEnd)](
+    file: Path, kind: type[Saved], problem: str
+) -> Saved:
+    try:
+        return kind.model_validate_json(file.read_bytes())
+    except OSError as error:
+        raise _load_error(file, f"cannot read it: {error.strerror}") from error
+    except ValidationError as error:
+        raise _load_error(file, f"{problem}:{explain(error)}") from error
 
 
 def _write(file: BinaryIO, data: bytes) -> None:

@@ -1,7 +1,6 @@
 import json
 import random
 from dataclasses import replace
-from functools import partial
 from pathlib import Path
 from typing import get_args
 
@@ -373,9 +372,15 @@ def test_adaptive_goes_deep_in_the_one_branch_that_is_known() -> None:
 
 
 def test_adaptive_asks_less_of_each_topic_with_a_lower_target() -> None:
-    grades: list[Grade] = ["Met"] * 2000
-    low = partial(adaptive, target=50)
-    assert len(_interview(low, grades)) < len(_interview(adaptive, grades))
+    def asked(target: float) -> int:
+        count = 0
+        run = PolicyRun(adaptive, TREE, SEED, 30, target=target)
+        while run.move:
+            run.answer("Met")
+            count += 1
+        return count
+
+    assert asked(50) < asked(90)
 
 
 def test_adaptive_refuses_a_topic_with_too_many_claims() -> None:

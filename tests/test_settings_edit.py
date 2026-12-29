@@ -95,6 +95,11 @@ def test_a_change_makes_the_file_and_the_commands_use_it(
     assert f"max_topics = 40  ({file})" in capsys.readouterr().out
 
 
+def test_an_interview_setting_waits_for_no_restart() -> None:
+    view = change(app(), interview_minutes=20, max_topics=40)
+    assert view["waiting"] == ["max_topics"]
+
+
 def test_comments_and_everything_else_in_the_file_stay(tmp_path: Path, file: Path) -> None:
     before = "# Mine\nmax_topics = 30  # for the exam: größer\n\n'port' = 9000\n# The end"
     file.write_text(before, "utf-8-sig")  # as Windows PowerShell 5.1 saves it

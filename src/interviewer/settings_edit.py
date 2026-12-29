@@ -116,7 +116,11 @@ def _view(config: LoadedConfig, in_use: Settings) -> SettingsView:
             )
             for name, setting in SETTINGS.items()
         ],
-        waiting=[name for name, value in asdict(in_use).items() if value != now[name]],
+        waiting=[
+            name
+            for name, value in asdict(in_use).items()
+            if SETTINGS[name].at_start and value != now[name]
+        ],
     )
 
 

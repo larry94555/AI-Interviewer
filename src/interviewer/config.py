@@ -27,6 +27,11 @@ class Settings:
     max_summary_chars: int = 400_000
     # Where `serve` opens the app: http://127.0.0.1:<port>
     port: int = 8760
+    # Of an interview. ``accuracy_margin`` is the delta of the Accuracy Score.
+    language: str = "ENGLISH"
+    interview_minutes: int = 30
+    target_accuracy: int = 90
+    accuracy_margin: int = 10
 
     @property
     def log_file(self) -> Path:
@@ -85,6 +90,8 @@ class Setting:
     default: str | int
     choices: tuple[str, ...] = ()
     limits: tuple[int, int] | None = None  # the fewest and the most, for a number
+    # False: each interview reads it when it starts, so the running app needs no restart.
+    at_start: bool = True
 
     def check(self, value: object) -> Any:
         """The value as the app uses it. Raises ``ValueError`` with what it must be."""
@@ -142,6 +149,34 @@ SETTINGS = {
         "opens when you start the app again.",
         Settings.port,
         limits=(1024, 65535),  # lower ones belong to the system
+    ),
+    "language": Setting(
+        "The language of an interview. Only English so far.",
+        Settings.language,
+        choices=("ENGLISH",),
+        at_start=False,
+    ),
+    "interview_minutes": Setting(
+        "How long an interview takes, in minutes. When the time is up, you can still answer the "
+        "question that you were asked. It ends earlier only when every topic that it can still "
+        "reach is covered to target_accuracy.",
+        Settings.interview_minutes,
+        limits=(1, 240),
+        at_start=False,
+    ),
+    "target_accuracy": Setting(
+        "How sure, in percent, an interview wants to be of a topic before it leaves it. Lower it "
+        "if interviews reach too few topics in their time.",
+        Settings.target_accuracy,
+        limits=(1, 100),
+        at_start=False,
+    ),
+    "accuracy_margin": Setting(
+        "How many points, up or down, the score of a topic may be off and still count as right "
+        "for the Accuracy Score. The Accuracy Score was tested and corrected for 10 only.",
+        Settings.accuracy_margin,
+        limits=(1, 50),
+        at_start=False,
     ),
 }
 

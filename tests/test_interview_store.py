@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -314,6 +315,59 @@ def test_after_a_crash_before_the_question_the_move_is_still_to_be_asked(
         ("C-c1", asked.number),
         ("A-c2", 6),
     ]
+
+
+def test_the_end_says_whether_the_last_claim_was_left_open(interview: Interview) -> None:
+    def ask(claim: str) -> None:
+        interview.add_move(Move("A", claim, "new round"))
+        interview.add_turn("interviewer", "Why?", START, START)
+
+    assert interview.left_open is None  # nothing was asked
+    interview.add_move(MOVES[0])
+    assert interview.left_open == "A-c1"  # its question is not saved
+    interview.add_turn("interviewer", "Why?", START, START)
+    assert interview.left_open == "A-c1"
+    interview.add_turn("interviewer", "Take your time.", START, START, kind="Silence prompt")
+    assert interview.left_open == "A-c1"
+    interview.add_turn("interviewer", "In other words?", START, START, kind="Rephrase")
+    assert interview.left_open is None  # a silence was waited out
+    ask("A-c2")
+    interview.add_turn("user", "Because", START, START)
+    assert interview.left_open is None
+    ask("A-c3")
+
+    assert load_interview(interview.folder).end is None
+    end = interview.finish("user")
+    assert (end.reason, end.left_open) == ("user", "A-c3")
+    again = load_interview(interview.folder)
+    assert again.end == end
+    assert [turn.kind for turn in again.turns[1:3]] == ["Silence prompt", "Rephrase"]
+    for add in (lambda: again.finish("time"), lambda: ask("A-c4")):
+        with pytest.raises(ValueError, match="the interview is over"):
+            add()
+    (interview.folder / "end.json").write_text("{}", "utf-8")
+    with pytest.raises(InterviewError, match="does not say how the interview ended"):
+        load_interview(interview.folder)
+
+
+def test_an_end_that_cannot_be_saved_is_explained(
+    interview: Interview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "replace", full)
+    with pytest.raises(InterviewError, match="cannot write .*end.json: No space left"):
+        interview.finish("user")
+    assert interview.end is None
+
+
+def test_another_margin_is_saved_and_has_no_calibration(
+    settings: Settings, models: ModelConfig, workspace: Path
+) -> None:
+    changed = replace(settings, accuracy_margin=5)
+    snapshot = create_interview(changed, models, workspace.name, "p", 30).info.snapshot
+    assert (snapshot.delta, snapshot.calibration) == (5, "none")
 
 
 def test_a_lock_that_cannot_be_taken_is_explained(interview: Interview) -> None:

@@ -321,7 +321,7 @@ def test_a_turn_that_is_broken_off_is_logged(settings: Settings) -> None:
         async with claude.open_session(ROLE, SYSTEM_PROMPT) as session:
             stream = Interviewer(session, TREE, SOURCES).next_question([LAST], NEXT)
             assert await anext(stream) == "Well, "
-            await stream.aclose()  # type: ignore[attr-defined]
+            await stream.aclose()
 
     asyncio.run(turn())
     assert turns_logged(settings)[-1]["error"] == "stopped"

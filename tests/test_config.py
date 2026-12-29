@@ -39,6 +39,10 @@ def test_environment_overrides_file_overrides_default(
         "max_levels": "INTERVIEWER_MAX_LEVELS",
         "max_summary_chars": "default",
         "port": "default",
+        "language": "default",
+        "interview_minutes": "default",
+        "target_accuracy": "default",
+        "accuracy_margin": "default",
     }
 
 
