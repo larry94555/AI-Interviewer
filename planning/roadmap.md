@@ -462,7 +462,7 @@ The interview itself, typed: storage, the one call per turn interviewer, the con
 - Settings in `interviewer.toml`: English only, δ = ±10 points per topic, time budget (30 minutes by default), target Accuracy (90 by default, decision row R40).
 - The start screen reminds the person not to look at the content (not enforced).
 - Saves with each of the interviewer's turns whether it is a follow up, a rephrase or the silence prompt, in a new optional field of `Turn`, because the text and the moves do not say it. To go on with an interview, the exchanges of the last move and `prompted` of the `Listener` are made from it: a question followed by another one, with no turn of the person between them, was met with silence (Codex's review of R39).
-- Records whether the interview ended before the person could answer the last question, so that R42 does not take it for a silence.
+- Saves the end of the interview with its reason, and whether its last claim was left open (GRADE-4): the interview ended before the person said anything about it or a silence was waited out, or before its question was saved. R42 then does not take it for a silence.
 - Log lines: `interview.start`, `interview.turn`, `interview.end` (with reason: time or target).
 - **Can show:** Larry starts a typed interview from the chat page, answers a few questions and ends it; the folder holds the transcript and the policy log.
 
@@ -479,21 +479,22 @@ After the interview: the configured grader model grades every answer with verbat
 **Milestone test:** after that interview, the grader and gate produce `scores.json` without manual steps once R53a lands; until then `interviewer grade` and `interviewer gate` produce it, and a forced bad record shows the provisional path.
 
 ### R42. Final grader (Medium) · items GRADE-1, GRADE-2, GRADE-3, GRADE-4, GRADE-5, STORE-1 (part 2)
-- Grades every answer against its targeted claims with the configured grader model, k = 3 runs: Met, Partially met, Not met, Not answered, each with a verbatim quote and character offsets; the faking it rule grades bluffing as Not met.
-- Groups what was said by the policy moves: the turns from the question of a move up to the question of the next one belong to its claim, with every rephrase and follow up. The claim gets one grade for all of the person's turns among them; the quotes can come from several of these turns, and each names its turn (GRADE-4). Without a turn of the person, the app itself writes the k records as Not answered, with no answer turns and no quote, and does not ask Claude.
+- Gives every asked claim one grade with the configured grader model, k = 3 runs: Met, Partially met, Not met, Not answered, each with verbatim quotes and character offsets, unless the person said nothing; the faking it rule grades bluffing as Not met.
+- Groups what was said by the policy moves: the turns from the question of a move up to the question of the next one belong to its claim, with every rephrase and follow up. The claim gets one grade for all of the person's turns among them; the quotes can come from several of these turns, and each names its turn (GRADE-4). A claim left open gets no records and counts as not asked *(default)*. For any other claim without a turn of the person, the app itself writes the k records as Not answered, with no answer turns and no quote, and does not ask Claude.
 - Writes `scoring_inputs.jsonl`, one record per run per claim, and the scores the grader believes follow, for the cross check.
 - Log lines: `grade.start`, `grade.claim`, `grade.end`.
-- **Can show:** after a typed interview, `scoring_inputs.jsonl` holds three records per asked claim, each with a quote unless nothing was answered; tests cover quotes from two answers to one claim, and a claim with none.
+- **Can show:** after a typed interview, `scoring_inputs.jsonl` holds three records per asked claim, each with a quote unless nothing was answered; tests cover quotes from two answers to one claim, a claim with none, and one left open, with and without a saved question.
 
 ### R43. Gate: structure checks (Medium) · items GATE-S1, GATE-S2
 - Plain Python, no language model, run after the interview.
 - Validates the schema; claim and topic ids exist in the snapshot; turn ids exist in the transcript; the question turn targeted that claim per the policy log.
 - The answer turns are exactly the person's turns of that move; none of them means Not answered and no quotes, and only then the list may be empty.
+- Only the last move can be left open, only if the saved end and the transcript agree on it, and a record for it is rejected.
 - Log lines: `gate.check` (name, passed, failed).
-- **Can show:** tests feed records with a bad claim id, a missing turn, an untargeted claim, an answer turn of another move, a left out answer turn and a Met without answer turns, and each is rejected with its reason.
+- **Can show:** tests feed records with a bad claim id, a missing turn, an untargeted claim, an answer turn of another move, a left out answer turn, a Met without answer turns and a record for a claim left open, and each is rejected with its reason.
 
 ### R44. Gate: traceability and weight checks (Medium) · items GATE-S3, GATE-S4
-- Every quote appears verbatim at its offsets in the turn it names, which is one of the record's answer turns; one claim can have quotes from several; Met or Partially met without a valid quote is rejected; every asked claim has exactly k runs.
+- Every quote appears verbatim at its offsets in the turn it names, which is one of the record's answer turns; one claim can have quotes from several; Met or Partially met without a valid quote is rejected; every claim of a move has exactly k runs, except one left open, which has none.
 - Level shares add to 100, topic weights add to each level's share, no orphans.
 - **Can show:** tests with a shifted quote, a quote that names the wrong one of two answers, a missing run and weights that add to 99 are each rejected with the reason.
 
@@ -526,7 +527,7 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 **Milestone test:** Larry ends a typed interview and the results appear on their own: report, transcript and audit files, and the spreadsheet formulas reproduce both scores.
 
 ### R49. Mastery audit file (Medium) · items AUDIT-1, AUDIT-4 (part 1), GATE-S9 (part 2)
-- `audit_claims.csv`, one row per claim: asked, grade, question turn, answer turns (several, or none) and a concise reason (grader runs, turns and quote).
+- `audit_claims.csv`, one row per claim: asked, grade, question turn, answer turns (several, or none) and a concise reason (grader runs, turns and quotes). A claim left open is shown as not asked, with that reason.
 - `audit_mastery.csv`, one row per topic: weight and its reason, pool size, asked, sum of grades, score (or 0 and "not reached") and its reason.
 - A test recomputes each topic's asked and sum with COUNTIFS and SUMIFS over the claims file, and 100 × SUMPRODUCT(weight, score), and matches `scores.json` exactly.
 - **Can show:** Larry opens the files in a spreadsheet, types the formulas, and gets the reported Mastery (T-5, T-6).
