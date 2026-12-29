@@ -1,0 +1,260 @@
+"""The scoring gate: records that do not fit their interview are rejected, each with the reason."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_grader import Grade, Grader, ask, grade, say, silence  # noqa: F401
+from test_interview_store import (  # noqa: F401
+    events,
+    interview,
+    models,
+    settings,
+    workspace,
+)
+
+from interviewer.cli import main
+from interviewer.config import Settings
+from interviewer.gate import GateResult, check_structure, run_gate
+from interviewer.interview_store import END_FILE, Interview, InterviewError
+from interviewer.policy import Move
+from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE, asked_claims
+
+QUOTE = {"turn": 2, "start": 3, "end": 12, "quote": "caches it"}
+
+
+@pytest.fixture
+def talk(interview: Interview) -> Interview:  # noqa: F811
+    """Move 1 has the answers 2 and 4, move 2 a silence and move 3 the answer 9."""
+    ask(interview, "A-c1", "It caches it.", "Yes, it caches it.")
+    ask(interview, "B-c2")
+    silence(interview)
+    ask(interview, "A-c3", "It caches it.")
+    return interview
+
+
+def record(interview: Interview, move: int = 1, /, **changes: Any) -> dict[str, Any]:  # noqa: F811
+    """The right record of this move, with changes."""
+    asked = next(claim for claim in asked_claims(interview) if claim.move.number == move)
+    answers = [turn.number for turn in asked.answers]
+    return {
+        "interview": interview.folder.name,
+        "move": move,
+        "topic_id": asked.move.topic_id,
+        "claim_id": asked.move.claim_id,
+        "question_turn": asked.question.number,
+        "answer_turns": answers,
+        "run": 1,
+        "grade": "Met" if answers else "Not answered",
+        "evidence": [QUOTE] if answers else [],
+    } | changes
+
+
+def check(interview: Interview, *records: dict[str, Any]) -> GateResult:  # noqa: F811
+    return check_structure(interview, [json.dumps(entry).encode() for entry in records])
+
+
+def counts(result: GateResult) -> dict[str, tuple[int, int]]:
+    return {check.name: (check.passed, check.failed) for check in result.checks}
+
+
+def test_right_records_pass(talk: Interview) -> None:
+    talk.finish("user")
+    # An answer about something else is Not answered too.
+    unclear = record(talk, 3, grade="Not answered")
+    result = check(talk, record(talk, 1), record(talk, 2), unclear)
+    assert result.failures == ()
+    assert [entry.move for entry in result.records] == [1, 2, 3]
+    assert counts(result) == {
+        "schema": (3, 0),
+        "end": (1, 0),
+        "ids": (3, 0),
+        "left open": (3, 0),
+        "question": (3, 0),
+        "answers": (3, 0),
+    }
+
+
+@pytest.mark.parametrize(
+    ("move", "changes", "name", "reason"),
+    [
+        (1, {"grade": "Great"}, "schema", "grade: Input should be"),
+        (1, {"move": "1"}, "schema", "move: Input should be a valid integer"),
+        (1, {"score": 1}, "schema", "score: Extra inputs are not permitted"),
+        (1, {"interview": "other"}, "ids", "it is of the interview other, but this folder is"),
+        (1, {"claim_id": "A-c99"}, "ids", "the topic tree has no claim A-c99"),
+        (1, {"topic_id": "Z"}, "ids", "the topic tree has no topic Z"),
+        (1, {"topic_id": "B"}, "ids", "claim A-c1 is of topic A, not B"),
+        (1, {"move": 0}, "question", "the policy log has no move 0"),
+        (1, {"move": 4}, "question", "the policy log has no move 4"),
+        (1, {"claim_id": "A-c2"}, "question", "move 1 asked about claim A-c1 of topic A, not"),
+        (1, {"move": 3}, "question", "move 3 asked about claim A-c3 of topic A, not"),
+        (1, {"question_turn": 99}, "question", "the transcript has no turn 99"),
+        (1, {"question_turn": 3}, "question", "the question of move 1 is turn 1, not 3"),
+        (1, {"answer_turns": [2, 0, 99]}, "answers", "the transcript has no turn 0, 99"),
+        (1, {"answer_turns": [2, 4, 9]}, "answers", "are 2, 4, but the record has 2, 4, 9"),
+        (1, {"answer_turns": [2, 3, 4]}, "answers", "are 2, 4, but the record has 2, 3, 4"),
+        (1, {"answer_turns": [4]}, "answers", "are 2, 4, but the record has 4"),
+        (1, {"answer_turns": [4, 2]}, "answers", "are 2, 4, but the record has 4, 2"),
+        (1, {"answer_turns": []}, "answers", "are 2, 4, but the record has none"),
+        (2, {"answer_turns": [7]}, "answers", "are none, but the record has 7"),
+        (2, {"grade": "Met"}, "answers", "said nothing about this claim, so it cannot be Met"),
+        (2, {"evidence": [QUOTE]}, "answers", "so there can be no quote"),
+    ],
+)
+def test_a_wrong_record_is_rejected_with_its_reason(
+    talk: Interview, move: int, changes: dict[str, Any], name: str, reason: str
+) -> None:
+    good = record(talk, 3)
+    result = check(talk, record(talk, move, **changes), good)
+    (failure,) = result.failures
+    assert (failure.check, failure.line) == (name, 1)
+    assert reason in failure.reason
+    assert (failure.record is None) == (name == "schema")
+    # The other one is kept, and the checks after that one do not count it any more.
+    assert [entry.move for entry in result.records] == [3]
+    assert counts(result)[name] == (1, 1)
+    assert counts(result)["answers"] == ((1, 1) if name == "answers" else (1, 0))
+
+
+def test_a_damaged_line_is_named_and_the_others_are_kept(talk: Interview) -> None:
+    good = json.dumps(record(talk)).encode()
+    result = check_structure(talk, [good, b'{"interview"', b"\xff", b"", good, b""])
+    assert [(failure.check, failure.line) for failure in result.failures] == [
+        ("schema", 2),
+        ("schema", 3),
+    ]
+    assert len(result.records) == 2
+
+
+@pytest.mark.parametrize("saved_question", [True, False])
+def test_a_record_for_a_claim_left_open_is_rejected(talk: Interview, saved_question: bool) -> None:
+    talk.add_move(Move("B", "B-c1", "test"))
+    if saved_question:
+        say(talk, "interviewer", "What about it?")
+    talk.finish("user")
+    for_it = {"move": 4, "topic_id": "B", "claim_id": "B-c1", "question_turn": 10}
+    result = check(talk, record(talk), record(talk, 2, **for_it))
+    (failure,) = result.failures
+    assert (failure.check, failure.line) == ("left open", 2)
+    assert failure.reason == "claim B-c1 was left open, so it counts as not asked"
+    assert counts(result)["end"] == (1, 0)
+
+
+def test_only_the_last_move_can_be_left_open(talk: Interview) -> None:
+    ask(talk, "A-c1")  # the policy never asks the same again, but a damaged log could say so
+    talk.finish("user")
+    assert talk.left_open == "A-c1"
+    assert check(talk, record(talk)).failures == ()
+
+
+@pytest.mark.parametrize(
+    ("last_answered", "saved", "reason"),
+    [
+        (True, "A-c3", "is A-c3 by the saved end of the interview, but none by the transcript"),
+        (False, None, "is none by the saved end of the interview, but B-c1 by the transcript"),
+        (False, "A-c1", "is A-c1 by the saved end of the interview, but B-c1 by the transcript"),
+    ],
+)
+def test_the_saved_end_and_the_transcript_must_agree(
+    talk: Interview, last_answered: bool, saved: str | None, reason: str
+) -> None:
+    if not last_answered:
+        ask(talk, "B-c1")
+    end = talk.finish("user")
+    talk.end = end.model_copy(update={"left_open": saved})
+    result = check(talk, record(talk))
+    (failure,) = result.failures
+    assert (failure.check, failure.line, failure.record) == ("end", None, None)
+    assert reason in failure.reason
+    assert counts(result)["end"] == (0, 1)
+    assert len(result.records) == 1
+
+
+def test_without_a_saved_end_nothing_confirms_that_a_claim_was_left_open(talk: Interview) -> None:
+    assert check(talk).failures == ()  # the last claim has an answer
+    ask(talk, "B-c1")
+    (failure,) = check(talk).failures
+    assert failure.check == "end" and "how the interview ended is not saved" in failure.reason
+
+
+def test_the_command_checks_what_the_grader_wrote(
+    talk: Interview,
+    grade: Grade,  # noqa: F811
+    settings: Settings,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ask(talk, "B-c1")
+    talk.finish("user")
+    assert grade(Grader()) == 0
+    capsys.readouterr()
+    assert main(["gate", str(talk.folder)]) == 0
+    output = capsys.readouterr().out
+    assert "answers            9         0\n" in output
+    assert "OK: 9 records." in output
+    assert run_gate(talk.folder) == run_gate(talk.folder)
+
+    file = talk.folder / INPUTS_FILE
+    first, *rest = file.read_text("utf-8").split("\n")
+    wrong = json.dumps(json.loads(first) | {"answer_turns": [2]})
+    file.write_text("\n".join([wrong, "{}", *rest[1:]]), "utf-8")
+    (talk.folder / END_FILE).unlink()
+    before = len(events(settings, "gate.check"))
+    assert main(["gate", str(talk.folder)]) == 1
+    output, error = capsys.readouterr()
+    assert (
+        f"{INPUTS_FILE}, line 1, claim A-c1, run 1: the person's turns about this claim are 2, 4, "
+        "but the record has 2\n"
+    ) in output
+    assert f"{INPUTS_FILE}, line 2: it is damaged:" in output
+    assert "The interview: the transcript has no answer to the last claim, B-c1" in output
+    assert "has problems in its grades: 3" in error
+    logged = [
+        (event["name"], event["passed"], event["failed"])
+        for event in events(settings, "gate.check")[before:]
+    ]
+    assert logged == [
+        ("schema", 8, 1),
+        ("end", 0, 1),
+        ("ids", 8, 0),
+        ("left open", 8, 0),
+        ("question", 8, 0),
+        ("answers", 7, 1),
+    ]
+
+
+def _not_finished(folder: Path) -> None:
+    file = folder / GRADING_FILE
+    file.write_text(json.dumps(json.loads(file.read_text("utf-8")) | {"ended": None}), "utf-8")
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (lambda folder: (folder / GRADING_FILE).unlink(), "is not graded yet"),
+        (_not_finished, "is not finished"),
+        (lambda folder: (folder / INPUTS_FILE).unlink(), "cannot read it"),
+    ],
+)
+def test_there_is_nothing_to_check_yet(
+    talk: Interview,
+    grade: Grade,  # noqa: F811
+    change: Callable[[Path], None],
+    problem: str,
+) -> None:
+    assert grade(Grader()) == 0
+    change(talk.folder)
+    with pytest.raises(InterviewError, match=problem):
+        run_gate(talk.folder)
+
+
+def test_an_interview_that_went_on_must_be_graded_again(
+    talk: Interview,
+    grade: Grade,  # noqa: F811
+) -> None:
+    assert grade(Grader()) == 0
+    ask(talk, "B-c1", "It caches it.")
+    with pytest.raises(InterviewError, match="had 9 turns when it was graded, and has 11 now"):
+        run_gate(talk.folder)
