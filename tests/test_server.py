@@ -22,7 +22,7 @@ from interviewer import __version__
 from interviewer.cli import main
 from interviewer.config import load_config
 from interviewer.logs import setup_logging
-from interviewer.protocol import Audio, Interrupt, Text, client_message
+from interviewer.protocol import Answer, Audio, Interrupt, client_message
 from interviewer.server import HOST, STATIC
 
 URL = f"http://{HOST}:8760"
@@ -173,8 +173,8 @@ def test_every_message_gets_an_answer_and_a_bad_one_does_not_end_the_connection(
 
 
 def test_messages_from_the_page() -> None:
-    text = client_message.validate_json('{"type": "text", "text": "A hash map"}')
-    assert text == Text(text="A hash map")
+    text = client_message.validate_json('{"type": "answer", "text": "A hash map", "question": 3}')
+    assert text == Answer(text="A hash map", question=3)
     audio = client_message.validate_json('{"type": "audio", "rate": 16000, "pcm": "AAH/fw=="}')
     assert isinstance(audio, Audio)
     assert audio.pcm == b"\x00\x01\xff\x7f"
@@ -186,6 +186,8 @@ def test_messages_from_the_page() -> None:
     "bad",
     [
         '{"type": "hello", "version": "1"}',  # only the server sends this
+        '{"type": "text", "text": "a"}',  # this too
+        '{"type": "answer", "text": "a"}',  # to which question?
         '{"type": "audio", "rate": 0, "pcm": ""}',
         '{"type": "audio", "rate": true, "pcm": ""}',
         '{"type": "audio", "rate": "16000", "pcm": ""}',
@@ -206,4 +208,4 @@ def test_both_sides_know_the_same_messages() -> None:
     page = (folder / "web" / "protocol.ts").read_text("utf-8")
     types = set(re.findall(r'type: Literal\["(\w+)"\]', python))
     assert types == set(re.findall(r'type: "(\w+)"', page))
-    assert len(types) == 12
+    assert len(types) == 13

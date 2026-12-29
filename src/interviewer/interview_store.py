@@ -12,6 +12,8 @@ import os
 import platform
 import secrets
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -161,30 +163,30 @@ class Interview:
         """The last claim, if the person had no chance to answer: it counts as not asked (GRADE-4).
 
         So nothing followed its question, or only the silence prompt. After a silence that was
-        waited out, the interviewer has said something else, and the claim is Not answered.
+        waited out, the interviewer has said something else, and the claim is Not answered. An
+        interrupted turn is no question yet: the next one that is complete is.
         """
         if not self._moves.saved:
             return None
         last = self._moves.saved[-1]
-        followed = self._turns.saved[last.turn :]
-        return last.claim_id if all(turn.kind == "Silence prompt" for turn in followed) else None
+        turns = iter(self._turns.saved[last.turn - 1 :])
+        for turn in turns:
+            if turn.interrupted_at is None:  # the question
+                break
+        return last.claim_id if all(turn.kind == "Silence prompt" for turn in turns) else None
 
     def finish(self, reason: EndReason) -> InterviewEnd:
         """Save that the interview is over. Nothing can be added after that."""
-        self._check_open()
-        end = InterviewEnd(time=datetime.now(UTC), reason=reason, left_open=self.left_open)
         file = self.folder / END_FILE
-        try:
-            save(end.model_dump_json(indent=2), file)
-        except OSError as error:
-            log_event(logging.ERROR, "interview.save_failed", file=file, error=error.strerror)
-            raise InterviewError(f"cannot write {file}: {error.strerror}") from error
+        with self._saving():
+            end = InterviewEnd(time=datetime.now(UTC), reason=reason, left_open=self.left_open)
+            try:
+                save(end.model_dump_json(indent=2), file)
+            except OSError as error:
+                log_event(logging.ERROR, "interview.save_failed", file=file, error=error.strerror)
+                raise InterviewError(f"cannot write {file}: {error.strerror}") from error
         self.end = end
         return end
-
-    def _check_open(self) -> None:
-        if self.end:
-            raise ValueError("the interview is over")
 
     def add_move(self, move: Move) -> SavedMove:
         """Save the policy's move, before the turn that asks its question."""
@@ -226,15 +228,28 @@ class Interview:
         return turn
 
     def _save[Line: (Turn, SavedMove)](self, lines: "_Lines[Line]", entry: Line) -> None:
-        self._check_open()
+        with self._saving():
+            lines.add(entry)
+
+    @contextmanager
+    def _saving(self) -> Iterator[None]:
+        """While nobody else saves, and with the files as this object knows them."""
+        if self.end:
+            raise ValueError("the interview is over")
         try:
             with one_at_a_time(self.folder.parent / SAVING_LOCK):
+                if (self.folder / END_FILE).exists():
+                    log_event(logging.ERROR, "interview.save_refused", file=END_FILE)
+                    raise InterviewError(
+                        f"The interview in {self.folder} was ended somewhere else, so nothing more "
+                        "is saved from here"
+                    )
                 # Both, because a move names a turn.
                 self._turns.check()
                 self._moves.check()
                 self._turns.clean()
                 self._moves.clean()
-                lines.add(entry)
+                yield
         except LockError as error:
             raise InterviewError(str(error)) from error
 

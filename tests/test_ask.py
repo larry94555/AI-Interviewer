@@ -333,7 +333,7 @@ REACTION = ["Met\nThanks for ", "your answer."]
 def test_a_missing_question_is_asked_for_and_follows_the_reaction(settings: Settings) -> None:
     claude = FakeModelClient({ROLE: [REACTION, ["\nWhy ", "so?"]]})
     pieces, asked = answer(claude, NEXT)
-    assert pieces == ["Thanks for ", "your answer.", " Why ", "so?"]  # what was shown stays
+    assert pieces == ["Thanks for ", "your answer.", " Why so?"]  # what was shown stays
     assert asked == Asked("Thanks for your answer. Why so?", "Met")
     assert "Write only the question that is missing" in claude.prompts[1][1]
     assert turns_logged(settings)[-1]["retries"] == 1
@@ -476,7 +476,18 @@ NOT_CLEAR_AGAIN = replace(REPHRASED, answer="Still not clear")
         ([f"{'Follow up'}\n"], 3),
     ],
 )
-@pytest.mark.parametrize("line", ["", "Rephrase\n", "**Follow-up:** "])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "",
+        "Rephrase\n",
+        "**Follow-up:** ",
+        "Grade: Met.\n",
+        "Grade: Not met ",
+        " (met)\n\n",
+        "Met. ",
+    ],
+)
 def test_a_question_that_is_not_clear_is_asked_again_whatever_claude_writes(
     settings: Settings,
     exchanges: list[Exchange],
@@ -502,6 +513,10 @@ def test_a_step_that_the_app_decided_on_can_still_miss_its_question() -> None:
     claude = FakeModelClient({ROLE: [["Not answered\nWhy?"], ["I am after a reason."], ["Why?"]]})
     pieces, asked = answer(claude, NEXT, [NOT_CLEAR], steps=True)
     assert pieces == ["I am after a reason.", " Why?"]
+    # Words that only look like a grade are not taken away, and a grade is never shown.
+    for last, shown in (("Follow up on that: why?",) * 2, ("Grade: Met.\nWhy?", "Why?")):
+        claude = FakeModelClient({ROLE: [["Met\nI see."], [last]]})
+        assert answer(claude, NEXT)[0] == ["I see.", f" {shown}"]
     assert asked.step == "Rephrase"
     claude = FakeModelClient({ROLE: [["Hm"], ["Hm"], [" "], ["Why?"]]})
     with pytest.raises(ModelError, match="did not ask a question in a usable way"):

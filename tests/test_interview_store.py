@@ -350,6 +350,56 @@ def test_the_end_says_whether_the_last_claim_was_left_open(interview: Interview)
         load_interview(interview.folder)
 
 
+def test_an_interrupted_question_was_not_asked(interview: Interview) -> None:
+    interview.add_move(MOVES[0])
+    interview.add_turn("interviewer", "Why", START, START, interrupted_at=3)
+    assert interview.left_open == "A-c1"
+    interview.add_turn("interviewer", "Why?", START, START)  # asked again
+    assert interview.left_open == "A-c1"
+    interview.add_turn("interviewer", "I", START, START, interrupted_at=1)  # after a silence
+    assert interview.left_open is None
+
+
+def test_an_interview_that_was_ended_elsewhere_stays_as_it_is(interview: Interview) -> None:
+    fill(interview)
+    other = load_interview(interview.folder)
+    end = interview.finish("user")
+    for change in (
+        lambda: other.add_turn("user", "More", START, START),
+        lambda: other.add_move(MOVES[0]),
+        lambda: other.finish("time"),
+    ):
+        with pytest.raises(InterviewError, match="was ended somewhere else"):
+            change()
+    again = load_interview(interview.folder)
+    assert (again.end, again.turns) == (end, interview.turns)
+
+
+def test_one_that_is_behind_cannot_end_an_interview(interview: Interview) -> None:
+    fill(interview)
+    other = load_interview(interview.folder)
+    interview.add_turn("user", "From the first", START, START)
+    with pytest.raises(InterviewError, match="changed somewhere else"):
+        other.finish("user")
+    assert load_interview(interview.folder).end is None
+
+
+def test_the_end_agrees_with_the_files_after_a_failed_save(
+    interview: Interview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex's example: the complete line of the answer stays in the file, but its save failed."""
+    interview.add_move(MOVES[0])
+    interview.add_turn("interviewer", "Why?", START, START)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", lambda _: (_ for _ in ()).throw(OSError(5, "I/O error")))
+        with pytest.raises(InterviewError, match="I/O error"):
+            interview.add_turn("user", "Lost", START, START)
+    end = interview.finish("user")
+    again = load_interview(interview.folder)
+    assert end.left_open == again.left_open == "A-c1"
+    assert len(again.turns) == 1
+
+
 def test_an_end_that_cannot_be_saved_is_explained(
     interview: Interview, monkeypatch: pytest.MonkeyPatch
 ) -> None:

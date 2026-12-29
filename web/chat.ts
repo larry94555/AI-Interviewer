@@ -20,6 +20,9 @@ const status = find("#chat-state");
 let socket: WebSocket | null = null; // while the app is connected
 let state: State["state"] = "idle";
 let speech: HTMLElement | null = null; // what Claude says, until it is complete
+let question = 0; // the number of the one to answer
+let timeUp = 0; // when, and how many seconds there are after that
+let grace = 0;
 let told = 0; // when the app was last told that the user is typing
 
 /** Change what the chat shows, and stay at its end unless the user has scrolled up. */
@@ -40,7 +43,7 @@ const tell = (message: ClientMessage) => socket?.send(JSON.stringify(message));
 function show(now: State["state"], what = ""): void {
   state = now;
   if (state === "idle" || state === "busy") {
-    speech?.parentElement!.remove(); // it does not count, and it is not saved
+    speech?.previousElementSibling!.append(" (interrupted)");
     speech = null;
   }
   begin.hidden = state !== "idle";
@@ -51,8 +54,11 @@ function show(now: State["state"], what = ""): void {
   status.textContent = what;
 }
 
-function timeLeft(seconds: number): string {
-  if (seconds === 0) return "The time is up: this is your last answer.";
+function timeLeft(): string {
+  const seconds = Math.ceil((timeUp - Date.now()) / 1000);
+  if (seconds <= 0) {
+    return `The time is up. Send your last answer within ${Math.max(0, seconds + grace)} seconds.`;
+  }
   const minutes = Math.ceil(seconds / 60);
   return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left.`;
 }
@@ -61,7 +67,12 @@ function timeLeft(seconds: number): string {
 function typing(): void {
   if (state !== "listening" || !input.value.trim() || Date.now() - told < TYPING_MS) return;
   told = Date.now();
-  tell({ type: "typing" });
+  tell({ type: "typing", question });
+}
+
+function tick(): void {
+  typing();
+  if (state === "listening" && status.textContent !== timeLeft()) status.textContent = timeLeft();
 }
 
 async function loadContents(): Promise<void> {
@@ -92,7 +103,10 @@ export function disconnected(): void {
 export function receive(message: ServerMessage): void {
   if (message.type === "state") {
     if (message.state === "listening") {
-      show("listening", timeLeft(message.seconds_left ?? 0));
+      question = message.question!;
+      timeUp = Date.now() + message.seconds_left! * 1000;
+      grace = message.grace_seconds!;
+      show("listening", timeLeft());
       told = 0;
       typing(); // it may have been typed before
     } else {
@@ -127,7 +141,7 @@ form.addEventListener("submit", (event) => {
   if (!text || state !== "listening") return;
   add("you", "You", text);
   turns.scrollTop = turns.scrollHeight;
-  tell({ type: "text", text });
+  tell({ type: "answer", text, question });
   show("busy", "Claude is thinking…");
   input.value = "";
   input.focus();
@@ -142,7 +156,7 @@ finish.addEventListener("click", () => {
 });
 
 input.addEventListener("input", typing);
-setInterval(typing, TYPING_MS);
+setInterval(tick, TYPING_MS);
 input.addEventListener("keydown", (event) => {
   // isComposing: Enter then only picks a character, such as in Japanese.
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;

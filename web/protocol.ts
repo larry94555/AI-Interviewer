@@ -8,13 +8,15 @@ type Interrupt = { type: "interrupt" };
 export type State = {
   type: "state";
   state: "idle" | "busy" | "listening" | "failed";
+  question: number | null;
   seconds_left: number | null;
+  grace_seconds: number | null;
 };
 
 export type ClientMessage =
   | { type: "start"; content: string }
-  | Text
-  | { type: "typing" }
+  | { type: "answer"; text: string; question: number }
+  | { type: "typing"; question: number }
   | { type: "retry" }
   | { type: "finish" }
   | Audio

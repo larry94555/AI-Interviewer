@@ -65,7 +65,7 @@ interviewer harness calibrate
 
 **Interview** on that page interviews you about your content by typing. Pick the content: it needs a topic tree (see `topics build` below) that you have looked over, with that box ticked on the page Topic tree. Please do not look at the content during the interview; the app does not check it. Press Enter to send an answer, or Shift+Enter for a new line. If an answer is too vague, Claude asks one follow up. If a question is not clear, say so, and Claude asks it in other words. If you stay silent for 20 seconds there is a gentle prompt, and after another 20 the question comes in other words; while there is text in the box, the app waits.
 
-The interview ends when its time is up, 30 minutes by default: you can still answer the last question. It ends earlier when every topic that it can still reach is covered, or when you press **End the interview**. Closing or reloading the page and stopping the app end it too, and you cannot go on with it later. There is no score yet.
+The interview ends when its time is up, 30 minutes by default: no new question comes, and you have 2 more minutes to send your last answer. It ends earlier when every topic that it can still reach is covered, or when you press **End the interview**. Closing or reloading the page and stopping the app end it too, and you cannot go on with it later. There is no score yet.
 
 **This uses your Claude plan:** one call to the `interviewer` role's model for each answer and one to start, and one or two more when an answer of Claude cannot be used. Each interview is a run of its own for the usage caps below. If Claude cannot answer, the page says why, the clock stops, and you can try again.
 

@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 017d2f62c436bfd727f8af89e83953c550a8e815197bd99f9dd497ae48c5257c
+// Built from web/*.ts by "npm run build": do not edit. Sources: 8be12aead9297021485dc667b97678321895dba8103cb151b56819d070d2f276
 
 // api.ts
 var Refused = class extends Error {
@@ -38,6 +38,9 @@ var status = find("#chat-state");
 var socket = null;
 var state = "idle";
 var speech = null;
+var question = 0;
+var timeUp = 0;
+var grace = 0;
 var told = 0;
 function change(work) {
   const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
@@ -53,7 +56,7 @@ var tell = (message3) => socket?.send(JSON.stringify(message3));
 function show(now, what = "") {
   state = now;
   if (state === "idle" || state === "busy") {
-    speech?.parentElement.remove();
+    speech?.previousElementSibling.append(" (interrupted)");
     speech = null;
   }
   begin.hidden = state !== "idle";
@@ -63,15 +66,22 @@ function show(now, what = "") {
   retry.hidden = state !== "failed";
   status.textContent = what;
 }
-function timeLeft(seconds) {
-  if (seconds === 0) return "The time is up: this is your last answer.";
+function timeLeft() {
+  const seconds = Math.ceil((timeUp - Date.now()) / 1e3);
+  if (seconds <= 0) {
+    return `The time is up. Send your last answer within ${Math.max(0, seconds + grace)} seconds.`;
+  }
   const minutes = Math.ceil(seconds / 60);
   return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left.`;
 }
 function typing() {
   if (state !== "listening" || !input.value.trim() || Date.now() - told < TYPING_MS) return;
   told = Date.now();
-  tell({ type: "typing" });
+  tell({ type: "typing", question });
+}
+function tick() {
+  typing();
+  if (state === "listening" && status.textContent !== timeLeft()) status.textContent = timeLeft();
 }
 async function loadContents() {
   try {
@@ -98,7 +108,10 @@ function disconnected() {
 function receive(message3) {
   if (message3.type === "state") {
     if (message3.state === "listening") {
-      show("listening", timeLeft(message3.seconds_left ?? 0));
+      question = message3.question;
+      timeUp = Date.now() + message3.seconds_left * 1e3;
+      grace = message3.grace_seconds;
+      show("listening", timeLeft());
       told = 0;
       typing();
     } else {
@@ -131,7 +144,7 @@ form.addEventListener("submit", (event) => {
   if (!text || state !== "listening") return;
   add("you", "You", text);
   turns.scrollTop = turns.scrollHeight;
-  tell({ type: "text", text });
+  tell({ type: "answer", text, question });
   show("busy", "Claude is thinking\u2026");
   input.value = "";
   input.focus();
@@ -144,7 +157,7 @@ finish.addEventListener("click", () => {
   if (confirm("End the interview now? You cannot go on with it later.")) tell({ type: "finish" });
 });
 input.addEventListener("input", typing);
-setInterval(typing, TYPING_MS);
+setInterval(tick, TYPING_MS);
 input.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
   event.preventDefault();
@@ -496,8 +509,8 @@ async function locked(work) {
   save2.disabled = discard2.disabled = !changed2;
 }
 async function regenerate(topic) {
-  const question = `Have Claude write topic ${topic.id} again? It gets new claims, and new topics below it. This uses your Claude plan. The tree as it is now is kept in the folder topic_versions.`;
-  if (!confirm(question)) return;
+  const question2 = `Have Claude write topic ${topic.id} again? It gets new claims, and new topics below it. This uses your Claude plan. The tree as it is now is kept in the folder topic_versions.`;
+  if (!confirm(question2)) return;
   let begun;
   await locked(async () => {
     const wanted = { version: view.version, topic: topic.id };

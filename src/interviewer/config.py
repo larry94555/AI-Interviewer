@@ -157,9 +157,9 @@ SETTINGS = {
         at_start=False,
     ),
     "interview_minutes": Setting(
-        "How long an interview takes, in minutes. When the time is up, you can still answer the "
-        "question that you were asked. It ends earlier only when every topic that it can still "
-        "reach is covered to target_accuracy.",
+        "How long an interview takes, in minutes. When the time is up, no new question comes, and "
+        "you have 2 minutes to send your last answer. It ends earlier only when every topic that "
+        "it can still reach is covered to target_accuracy.",
         Settings.interview_minutes,
         limits=(1, 240),
         at_start=False,

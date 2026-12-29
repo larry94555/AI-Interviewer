@@ -36,7 +36,7 @@ class Hello(_Message):
 
 
 class Text(_Message):
-    """From the page: a typed answer. From the server: the next piece of what it says."""
+    """From the server: the next piece of what the interviewer says."""
 
     type: Literal["text"] = "text"
     text: str
@@ -49,10 +49,19 @@ class Start(_Message):
     content: str
 
 
+class Answer(_Message):
+    """From the page: the user's answer."""
+
+    type: Literal["answer"] = "answer"
+    text: str
+    question: int  # of the ``State`` that it answers: a late one must not answer the next question
+
+
 class Typing(_Message):
     """From the page, every few seconds while there is an answer that is not sent yet."""
 
     type: Literal["typing"] = "typing"
+    question: int  # as in ``Answer``
 
 
 class Retry(_Message):
@@ -70,14 +79,17 @@ class Finish(_Message):
 class State(_Message):
     """From the server: whose turn it is.
 
-    ``idle``: there is no interview. ``busy``: Claude is thinking or speaking, and a text that is
-    not complete does not count any more. ``listening``: the user can answer. ``failed``: the
+    ``idle``: there is no interview. ``busy``: Claude is thinking or speaking. A text that is
+    not complete by then stays so. ``listening``: the user can answer. ``failed``: the
     interview waits for ``Retry`` or ``Finish``.
     """
 
     type: Literal["state"] = "state"
     state: Literal["idle", "busy", "listening", "failed"]
-    seconds_left: int | None = None  # of the interview, when ``listening``
+    # When ``listening``:
+    question: int | None = None  # the number of its turn
+    seconds_left: int | None = None  # of the interview, below 0 once the time is up
+    grace_seconds: int | None = None  # after that, to finish the last answer
 
 
 class End(_Message):
@@ -116,7 +128,7 @@ class Error(_Message):
 
 
 ClientMessage = Annotated[
-    Start | Text | Typing | Retry | Finish | Audio | Interrupt, Field(discriminator="type")
+    Start | Answer | Typing | Retry | Finish | Audio | Interrupt, Field(discriminator="type")
 ]
 ServerMessage = Hello | State | Text | End | Audio | Interrupt | Note | Error
 

@@ -92,8 +92,14 @@ Step = Literal["Follow up", "Rephrase"]
 _GRADES: dict[str, Grade] = {grade.casefold(): grade for grade in get_args(Grade)}
 _STEPS: dict[str, Step] = {step.casefold(): step for step in get_args(Step)}
 # "Grade: Met." is as clear as "Met", and "Follow-up" as "Follow up".
-_FIRST_LINE = re.compile(
-    rf"\W*(?:grade\W+)?({'|'.join([*_GRADES, *_STEPS]).replace(' ', '[ -]')})\W*", re.IGNORECASE
+_VERDICT = f"({'|'.join([*_GRADES, *_STEPS]).replace(' ', '[ -]')})"
+_FIRST_LINE = re.compile(rf"\W*(?:grade\W+)?{_VERDICT}\W*", re.IGNORECASE)
+# The same where none may come, also with text after it on its line: the person must not see it.
+# Without "Grade" it needs a sign after it, because a sentence can begin with these words too.
+_LEADING_VERDICT = re.compile(
+    rf"\A\W*(?:grade\W+{_VERDICT}\b|{_VERDICT}(?=\W*?(?:[-.:,;!)\]*\n\u2013\u2014]|\Z)))"
+    r"[-\s.:,;!)\]*_\u2013\u2014]*",
+    re.IGNORECASE,
 )
 _STEP_EVENTS: dict[Step, str] = {"Follow up": "ask.followup", "Rephrase": "ask.rephrase"}
 
@@ -269,7 +275,7 @@ class Interviewer:
         text = ""  # shown to the person, so it cannot be taken back
         done = interrupted = False
         possible_step = _possible_step(verdicts)
-        decided = False  # by the app: Claude writes no first line
+        no_first_line = False  # Claude was asked for none, but could still write one
         retries = -1
         error_kind: str | None = "stopped"  # unless it ends in another way
 
@@ -286,7 +292,7 @@ class Interviewer:
                 retries += 1
                 answer = _Answer(verdicts)
                 goodbye = ""  # kept back until it is complete: it could hold a question
-                unasked = ""  # kept back too: it could still begin with a first line
+                kept = ""  # back too, for the same reason: it could begin with a first line
                 async for item in self._session.send(prompt):
                     if isinstance(item, Reply):
                         interrupted = item.interrupted
@@ -294,19 +300,16 @@ class Interviewer:
                     piece = answer.spoken(item)
                     if not piece:
                         continue
-                    if decided:
-                        unasked += piece
+                    if no_first_line:
+                        kept += piece
                         continue
                     if answer.verdict in last:
                         goodbye += piece
                         continue
-                    if text and answer.first:  # the question that was missing
-                        piece = f" {piece}"
-                    answer.first = False
                     yield show(piece)
                 verdict = answer.verdict or verdict
-                if unasked := _LEADING_VERDICT.sub("", unasked):
-                    yield show(unasked)
+                if kept := _LEADING_VERDICT.sub("", kept):
+                    yield show(f" {kept}" if text else kept)
                 if interrupted:
                     break
                 if goodbye and not _QUESTION_END.search(goodbye):
@@ -324,11 +327,11 @@ class Interviewer:
                     problem="no question" if text else "first line",
                     refused=answer.refused,
                 )
-                decided = False
                 if text:
+                    no_first_line = True
                     prompt, verdicts = _ONLY_THE_QUESTION, ()
                 elif possible_step and (retries or answer.refused in _NOTHING_TO_GRADE):
-                    verdict, decided = possible_step, True
+                    verdict, no_first_line = possible_step, True
                     prompt, verdicts = _STEP_ONLY[possible_step], ()
                 else:
                     prompt, verdict = f"That could not be used. {_form(verdicts)}", None
@@ -429,10 +432,6 @@ _STEP_ONLY: dict[Step, str] = {
     "Follow up": f"{_NO_FIRST_LINE}Ask for what was vague or missing in their answer, without "
     "saying what it is.",
 }
-# In case Claude writes one anyway: the person must not see it.
-_LEADING_VERDICT = re.compile(
-    rf"\A\W*(?:{'|'.join([*_GRADES, *_STEPS]).replace(' ', '[ -]')})\W*?[:\n][\s*]*", re.IGNORECASE
-)
 
 
 class _Answer:
@@ -442,7 +441,6 @@ class _Answer:
         self.verdict: Grade | Step | None = None
         self.refused: Grade | Step | None = None  # a verdict that it cannot be this time
         self._verdicts = {verdict.casefold(): verdict for verdict in verdicts}
-        self.first = True  # nothing of this answer was shown yet
         self._begun = False  # past the empty lines before the first word
         self._waiting = ""  # not shown yet
 
