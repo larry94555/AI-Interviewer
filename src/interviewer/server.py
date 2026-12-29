@@ -161,14 +161,16 @@ async def _talk(new_client: Callable[[], ModelClient], websocket: WebSocket) -> 
     try:
         await asyncio.wait([answering, reading], return_when=asyncio.FIRST_COMPLETED)
     finally:
-        reading.cancel()
-        answering.cancel()
-        ends = await asyncio.gather(answering, reading, return_exceptions=True)
-        seconds = round(time.perf_counter() - start, 3)
-        log_event(logging.INFO, "ws.disconnect", seconds=seconds)
-    for end in ends:
-        if isinstance(end, Exception) and not isinstance(end, WebSocketDisconnect):
-            raise end
+        reading.cancel()  # which cancels ``answering``
+        try:
+            await asyncio.wait([answering, reading])
+        finally:  # also when the app stops meanwhile
+            seconds = round(time.perf_counter() - start, 3)
+            log_event(logging.INFO, "ws.disconnect", seconds=seconds)
+    for task in (answering, reading):
+        error = None if task.cancelled() else task.exception()
+        if error and not isinstance(error, WebSocketDisconnect):
+            raise error
 
 
 async def _read_all(
@@ -179,7 +181,10 @@ async def _read_all(
         while True:
             messages.put_nowait(await _receive(websocket))
     finally:
-        answering.cancel()  # here, so that it cannot begin with the next message
+        # Here, so that it cannot begin with the next message. And only once: a second cancel would
+        # break off the closing of its session.
+        if not answering.cancelling():
+            answering.cancel()
 
 
 async def _answer_all(

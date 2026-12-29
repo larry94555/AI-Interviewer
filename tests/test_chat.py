@@ -127,6 +127,7 @@ class Recording(FakeModelClient):
             async with super().open_session(*args, **kwargs) as session:
                 yield session
         finally:
+            await asyncio.sleep(0.1)  # as the SDK waits for Claude Code to exit
             self.events.append("closed")
 
 
