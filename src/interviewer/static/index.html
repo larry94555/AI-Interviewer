@@ -11,30 +11,52 @@
   <body>
     <h1>AI Interviewer</h1>
     <p id="status" role="status">Connecting…</p>
-    <h2>Topic tree</h2>
-    <p id="none" hidden>
-      There is no topic tree yet. Make one with <code>interviewer topics build</code>, then load
-      this page again.
-    </p>
-    <label id="pick" hidden>Content <select id="trees"></select></label>
-    <!-- autocomplete: else some browsers fill in old values when the page is loaded again. -->
-    <form id="tree" autocomplete="off" novalidate hidden>
-      <fieldset id="fields">
-        <h3>Points of each level</h3>
-        <div id="shares" class="row"></div>
-        <label><input id="reviewed" type="checkbox" /> I have looked this topic tree over</label>
-        <h3>Topics</h3>
-        <ul id="topics"></ul>
-      </fieldset>
-    </form>
-    <div id="bar">
-      <p id="message" role="alert"></p>
-      <div class="row">
-        <button id="save" form="tree" disabled>Save</button>
-        <button id="discard" type="button" disabled>Discard changes</button>
-        <button id="retry" type="button" hidden>Load again</button>
-        <span id="state" role="status"></span>
+    <nav class="row" aria-label="Pages">
+      <a href="#topics-page">Topic tree</a>
+      <a href="#chat-page">Chat</a>
+    </nav>
+    <main data-page="topics-page">
+      <h2>Topic tree</h2>
+      <p id="none" hidden>
+        There is no topic tree yet. Make one with <code>interviewer topics build</code>, then load
+        this page again.
+      </p>
+      <label id="pick" hidden>Content <select id="trees"></select></label>
+      <!-- autocomplete: else some browsers fill in old values when the page is loaded again. -->
+      <form id="tree" autocomplete="off" novalidate hidden>
+        <fieldset id="fields">
+          <h3>Points of each level</h3>
+          <div id="shares" class="row"></div>
+          <label><input id="reviewed" type="checkbox" /> I have looked this topic tree over</label>
+          <h3>Topics</h3>
+          <ul id="topics"></ul>
+        </fieldset>
+      </form>
+      <div id="bar">
+        <p id="message" role="alert"></p>
+        <div class="row">
+          <button id="save" form="tree" disabled>Save</button>
+          <button id="discard" type="button" disabled>Discard changes</button>
+          <button id="retry" type="button" hidden>Load again</button>
+          <span id="state" role="status"></span>
+        </div>
       </div>
-    </div>
+    </main>
+    <main data-page="chat-page" hidden>
+      <h2>Chat</h2>
+      <!-- tabindex: so that the keys can scroll it. -->
+      <div id="turns" role="log" aria-label="Conversation" tabindex="0"></div>
+      <form id="chat" autocomplete="off">
+        <textarea id="answer" rows="2" aria-label="Your message"></textarea>
+        <div class="row">
+          <button id="send" disabled>Send</button>
+          <span id="chat-state" role="status"></span>
+        </div>
+      </form>
+      <p>
+        Enter sends, and Shift+Enter starts a new line. This uses your Claude plan. The conversation
+        is not saved: it is gone when you close or reload the page.
+      </p>
+    </main>
   </body>
 </html>

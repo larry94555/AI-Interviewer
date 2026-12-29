@@ -31,6 +31,8 @@ interviewer = ["accuracy_priors/*.json", "accuracy_calibration/*.json", "static/
 testpaths = ["tests"]
 pythonpath = ["spikes/voice"]
 addopts = "--strict-markers"
+# Such as when the app's server, which tests run in a thread, fails while it stops.
+filterwarnings = ["error::pytest.PytestUnhandledThreadExceptionWarning"]
 markers = [
     "manual: needs Claude or a microphone; run by hand on Larry's laptop, never by check.bat",
 ]

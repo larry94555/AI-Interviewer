@@ -9,6 +9,7 @@ export type ClientMessage = Text | Audio | Interrupt;
 export type ServerMessage =
   | { type: "hello"; version: string }
   | Text
+  | { type: "end" }
   | Audio
   | Interrupt
   | { type: "error"; message: string };

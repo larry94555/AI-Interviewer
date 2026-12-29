@@ -4,9 +4,10 @@ It is for one user on one computer. It listens on 127.0.0.1 only, which other co
 reach, and it turns away other web sites that are open in the same browser, which could.
 
 The page reads and changes the topic trees over HTTP, under /api. Claude writes a part of one again
-in the background, and the page asks how far it is.
+in the background, and the page asks how far it is. The chat goes over the WebSocket.
 """
 
+import asyncio
 import logging
 import mimetypes
 import socket
@@ -25,14 +26,16 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.requests import HTTPConnection
+from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
 from interviewer import __version__
+from interviewer.chat import Chat
 from interviewer.config import Settings
 from interviewer.ingest import ContentError
 from interviewer.logs import log_event
 from interviewer.model import ModelClient
 from interviewer.model_config import ModelConfig
-from interviewer.protocol import Error, Hello, ServerMessage, client_message
+from interviewer.protocol import Error, Hello, ServerMessage, Text, client_message
 from interviewer.regenerate import Regeneration, RegenerationRequest, Regenerator
 from interviewer.tree import TreeError
 from interviewer.tree_edit import (
@@ -79,7 +82,7 @@ def create_app(
     for error, status in ((NoTree, 404), (EditRefused, 422), (TreeError, 409), (ContentError, 409)):
         app.add_exception_handler(error, partial(_explain, status))
     _add_tree_api(app, settings.content_dir, regenerator)
-    app.add_api_websocket_route("/ws", _talk)
+    app.add_api_websocket_route("/ws", partial(_talk, new_client))
     app.mount("/", StaticFiles(directory=STATIC, html=True))
     return app
 
@@ -145,7 +148,7 @@ async def _always_check_for_a_new_version(
     return response
 
 
-async def _talk(websocket: WebSocket) -> None:
+async def _talk(new_client: Callable[[], ModelClient], websocket: WebSocket) -> None:
     if not _from_the_page(websocket):
         log_event(logging.WARNING, "ws.refused", reason="not from the app's own page")
         await websocket.close()  # before it is accepted: the other side gets "403 Forbidden"
@@ -153,15 +156,47 @@ async def _talk(websocket: WebSocket) -> None:
     start = time.perf_counter()
     await websocket.accept()
     log_event(logging.INFO, "ws.connect")
+    messages: asyncio.Queue[str | bytes] = asyncio.Queue()
+    chat = Chat(new_client())
+    answering = asyncio.create_task(_answer_all(messages, chat, websocket))
+    reading = asyncio.create_task(_read_all(messages, websocket, partial(chat.end, answering)))
     try:
-        await _send(websocket, Hello(version=__version__))
-        while True:
-            await _send(websocket, _answer(await _receive(websocket)))
-    except WebSocketDisconnect:
-        pass
+        await asyncio.wait([answering, reading], return_when=asyncio.FIRST_COMPLETED)
     finally:
-        seconds = round(time.perf_counter() - start, 3)
-        log_event(logging.INFO, "ws.disconnect", seconds=seconds)
+        reading.cancel()  # which ends ``answering``
+        try:
+            await asyncio.wait([answering, reading])
+        finally:  # also when the app stops meanwhile
+            seconds = round(time.perf_counter() - start, 3)
+            log_event(logging.INFO, "ws.disconnect", seconds=seconds)
+    for task in (answering, reading):
+        error = None if task.cancelled() else task.exception()
+        if error and not isinstance(error, WebSocketDisconnect):
+            raise error
+
+
+async def _read_all(
+    messages: asyncio.Queue[str | bytes], websocket: WebSocket, end: Callable[[], None]
+) -> None:
+    """Read also during an answer: else a page that is closed is only noticed after it."""
+    try:
+        while True:
+            messages.put_nowait(await _receive(websocket))
+    finally:
+        end()  # here, so that no answer to the next message can begin
+
+
+async def _answer_all(
+    messages: asyncio.Queue[str | bytes], chat: Chat, websocket: WebSocket
+) -> None:
+    """In one task, because the Agent SDK wants a session closed in the task that opened it."""
+    send = partial(_send, websocket)
+    try:
+        await send(Hello(version=__version__))
+        while not chat.ended:
+            await _answer(await messages.get(), chat, send)
+    finally:
+        await chat.close()
 
 
 async def _receive(websocket: WebSocket) -> str | bytes:
@@ -176,15 +211,43 @@ async def _send(websocket: WebSocket, message: ServerMessage) -> None:
     await websocket.send_text(message.model_dump_json())
 
 
-def _answer(data: str | bytes) -> ServerMessage:
+async def _answer(
+    data: str | bytes, chat: Chat, send: Callable[[ServerMessage], Awaitable[None]]
+) -> None:
     try:
         message = client_message.validate_json(data)
     except ValidationError as error:
         # Without the message itself, which can hold what the user said.
         log_event(logging.WARNING, "ws.message.refused", problems=error.error_count())
-        return Error(message="The app did not understand a message from its page.")
-    # R36 answers text; audio and interrupt come with the voice interview.
-    return Error(message=f"The app cannot do anything with {message.type} yet.")
+        await send(Error(message="The app did not understand a message from its page."))
+        return
+    if isinstance(message, Text):
+        await chat.answer(message.text, send)
+    else:  # they come with the voice interview
+        await send(Error(message=f"The app cannot do anything with {message.type} yet."))
+
+
+class _PageConnection(WebSocketsSansIOProtocol):
+    def shutdown(self) -> None:
+        """The app stops. uvicorn 0.58 raises an error here if the page is being closed just then.
+
+        That would skip the rest of what the app does at its end.
+        """
+        if self.transport.is_closing():
+            self.stop_keepalive()
+        else:
+            super().shutdown()
+
+
+def new_server(app: FastAPI) -> uvicorn.Server:
+    config = uvicorn.Config(
+        app,
+        ws=_PageConnection,
+        log_config=None,
+        access_log=False,
+        timeout_graceful_shutdown=STOP_SECONDS,
+    )
+    return uvicorn.Server(config)
 
 
 def serve(settings: Settings, models: ModelConfig, new_client: Callable[[], ModelClient]) -> None:
@@ -205,10 +268,4 @@ def serve(settings: Settings, models: ModelConfig, new_client: Callable[[], Mode
         print("Press Ctrl+C to stop it.", flush=True)
         # The port is open, so the browser waits for the server if it is the faster one.
         webbrowser.open(url)
-        config = uvicorn.Config(
-            create_app(settings, models, new_client),
-            log_config=None,
-            access_log=False,
-            timeout_graceful_shutdown=STOP_SECONDS,
-        )
-        uvicorn.Server(config).run(sockets=[listener])
+        new_server(create_app(settings, models, new_client)).run(sockets=[listener])
