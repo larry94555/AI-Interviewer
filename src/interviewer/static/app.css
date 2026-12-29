@@ -188,7 +188,7 @@ nav a[aria-current] {
   background: #8883;
 }
 
-.turn.note {
+.turn.problem-note {
   color: light-dark(#b91c1c, #fca5a5);
 }
 
@@ -226,4 +226,8 @@ nav a[aria-current] {
 .origin {
   font-size: 0.9rem;
   opacity: 0.8;
+}
+
+#turns:empty {
+  display: none;
 }

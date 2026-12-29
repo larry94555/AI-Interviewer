@@ -89,10 +89,10 @@ def _fits(calibration: Calibration, snapshot: ScoringSnapshot) -> bool:
     )
 
 
-def latest_calibration(priors: str) -> str:
-    """The latest one for these priors, with the default of all else, or none if there is none."""
-    default = ScoringSnapshot(priors=priors)
-    fitting = [name for name, version in CALIBRATIONS.items() if _fits(version, default)]
+def latest_calibration(priors: str, delta: float = ScoringSnapshot.delta) -> str:
+    """The latest one for these, with the default of all else, or none if there is none."""
+    wanted = ScoringSnapshot(priors=priors, delta=delta)
+    fitting = [name for name, version in CALIBRATIONS.items() if _fits(version, wanted)]
     return fitting[-1] if fitting else NOT_CALIBRATED
 
 
@@ -142,7 +142,12 @@ def _reported(percent: float, certain: bool, decimals: int) -> float:
     return 10**-decimals if rounded == 0 and percent > 0 else rounded
 
 
-DEFAULT_SNAPSHOT = ScoringSnapshot(calibration=latest_calibration(LATEST_PRIORS))
+def snapshot_with(delta: float) -> ScoringSnapshot:
+    """The default for this delta. A calibration is only right for the delta it was fitted with."""
+    return ScoringSnapshot(calibration=latest_calibration(LATEST_PRIORS, delta), delta=delta)
+
+
+DEFAULT_SNAPSHOT = snapshot_with(ScoringSnapshot.delta)
 
 
 def accuracy(

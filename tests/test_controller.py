@@ -1,0 +1,691 @@
+"""Interviews over the WebSocket of the real server, with a stand-in for Claude."""
+
+import asyncio
+import json
+import os
+import re
+import socket
+import threading
+import time
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fake_model import FakeModelClient, FakeModelSession, ScriptedAnswer, fake_app
+from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketTestSession
+from test_interview_store import events, models, save_tree, settings, workspace  # noqa: F401
+from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
+from websockets.sync.client import ClientConnection, connect
+
+from interviewer import controller
+from interviewer.ask import PROMPTS_VERSION, SILENCE_PROMPT
+from interviewer.config import SETTINGS, Settings
+from interviewer.controller import Controller, _LiveInterview
+from interviewer.interview_store import Interview, InterviewError, load_interview
+from interviewer.model import ModelError
+from interviewer.policy import TARGET_ACCURACY
+from interviewer.regenerate import Regenerator
+from interviewer.server import HOST, new_server
+from interviewer.tree import load_tree
+
+URL = f"http://{HOST}:8760"
+WS = f"ws://{HOST}:8760/ws"
+Message = dict[str, Any]
+
+
+class Claude(FakeModelClient):
+    """Grades by the script and always asks a question, unless the interview is over.
+
+    An error in the script is raised after half of the answer. It knows which sessions are open:
+    ``start_up`` is how long it takes to open one, and ``clean_up`` to close one.
+    """
+
+    def __init__(
+        self, *script: str | Exception, delay: float = 0, start_up: float = 0, clean_up: float = 0
+    ) -> None:
+        super().__init__({}, delay)
+        self.script = iter(script)
+        self.start_up = start_up
+        self.clean_up = clean_up
+        self.events: list[str] = []
+        self.asked = 0
+
+    @asynccontextmanager
+    async def open_session(self, *args: Any, **kwargs: Any) -> AsyncIterator[FakeModelSession]:
+        self.events.append("starting")
+        try:
+            await asyncio.sleep(self.start_up)
+            async with super().open_session(*args, **kwargs) as session:
+                yield session
+        finally:
+            self.events.append("closing")
+            await asyncio.sleep(self.clean_up)
+            self.events.append("closed")
+
+    def next_answer(self, role: str, prompt: str) -> ScriptedAnswer:
+        self.prompts.append((role, prompt))
+        first = "there is no answer to grade" in prompt
+        entry = "" if first else next(self.script, "Met")
+        if isinstance(entry, Exception):
+            return _Broken(["Met\n", "Half of "], entry)
+        line = [f"{entry}\n"] if entry else []
+        over = re.search(r"If your grade is (.*), the interview is over", prompt)
+        if over and entry in over[1].split(" or "):
+            return [*line, "Thank you."]
+        self.asked += 1
+        return [*line, "Well. ", f"Question {self.asked}?"]
+
+
+class _Broken(list[str]):
+    def __init__(self, pieces: list[str], error: Exception) -> None:
+        super().__init__(pieces)
+        self.error = error
+
+    def __iter__(self) -> Iterator[str]:
+        yield from super().__iter__()
+        raise self.error
+
+
+@contextmanager
+def page(claude: FakeModelClient) -> Iterator[WebSocketTestSession]:
+    client = TestClient(fake_app(claude), base_url=URL, headers={"origin": URL})
+    with client.websocket_connect(WS) as websocket:
+        assert websocket.receive_json()["type"] == "hello"
+        assert until(websocket, "idle") == []
+        yield websocket
+
+
+asked: dict[int, int] = {}  # the question that each page has to answer
+
+
+def answer(websocket: WebSocketTestSession, text: str) -> None:
+    websocket.send_json({"type": "answer", "text": text, "question": asked[id(websocket)]})
+
+
+def typing(websocket: WebSocketTestSession) -> None:
+    websocket.send_json({"type": "typing", "question": asked[id(websocket)]})
+
+
+def until(websocket: WebSocketTestSession, state: str) -> list[Message]:
+    """All that the server sends before it says this state, without the other states."""
+    messages: list[Message] = []
+    while (message := websocket.receive_json()).get("state") != state:
+        # Nothing follows until the page says what to do, so the test would wait for ever.
+        assert message.get("state") != "failed", messages
+        messages.append(message)
+    if state == "listening":
+        asked[id(websocket)] = message["question"]
+    return [message for message in messages if message["type"] != "state"]
+
+
+def spoken(messages: list[Message]) -> str:
+    assert messages[-1] == {"type": "end"}
+    return "".join(message["text"] for message in messages[:-1])
+
+
+def begin(websocket: WebSocketTestSession, workspace: Path) -> str:  # noqa: F811
+    websocket.send_json({"type": "start", "content": workspace.name})
+    return spoken(until(websocket, "listening"))
+
+
+def say(websocket: WebSocketTestSession, text: str) -> str:
+    answer(websocket, text)
+    return spoken(until(websocket, "listening"))
+
+
+def the_interview(settings: Settings) -> Interview:  # noqa: F811
+    [folder] = [folder for folder in settings.interviews_dir.iterdir() if folder.is_dir()]
+    return load_interview(folder)
+
+
+def said(interview: Interview) -> list[tuple[str, str | None]]:
+    return [(turn.text, turn.kind) for turn in interview.turns]
+
+
+def test_an_interview_is_asked_answered_ended_and_saved(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    claude = Claude("Met", "Follow up", "Not met")
+    with page(claude) as websocket:
+        assert claude.events == []  # nothing is started before the interview
+        assert begin(websocket, workspace) == "Well. Question 1?"
+        typing(websocket)
+        time.sleep(0.1)  # the clock of Windows can take 16 ms to go on
+        assert say(websocket, " Secret one ") == "Well. Question 2?"
+        assert say(websocket, "Secret two") == "Well. Question 3?"
+        assert say(websocket, "Secret three") == "Well. Question 4?"
+        websocket.send_json({"type": "finish"})
+        [note] = until(websocket, "idle")
+        assert note["type"] == "note" and "You ended it." in note["message"]
+        assert str(the_interview(settings).folder) in note["message"]
+        answer(websocket, "Too late")  # nothing happens
+    assert claude.events == ["starting", "closing", "closed"]  # one session for all of it
+    assert "Speak English" in claude.system_prompts[0]
+
+    interview = the_interview(settings)
+    assert said(interview) == [
+        ("Well. Question 1?", None),
+        ("Secret one", None),
+        ("Well. Question 2?", None),
+        ("Secret two", None),
+        ("Well. Question 3?", "Follow up"),
+        ("Secret three", None),
+        ("Well. Question 4?", None),
+    ]
+    assert [move.turn for move in interview.moves] == [1, 3, 7]
+    assert interview.turns[1].started < interview.turns[1].ended  # since the typing began
+    assert interview.end and interview.end.reason == "user"
+    assert interview.end.left_open == interview.moves[-1].claim_id
+    info = interview.info
+    assert (info.language, info.minutes, info.target_accuracy) == ("ENGLISH", 30, 90)
+    assert (info.prompts, info.expected_questions) == (PROMPTS_VERSION, 25)
+
+    [start] = events(settings, "interview.start")
+    assert (start["minutes"], start["target"]) == (30, 90)
+    assert [turn["number"] for turn in events(settings, "interview.turn")] == [1, 2, 3, 4, 5, 6, 7]
+    [end] = events(settings, "interview.end")
+    assert (end["reason"], end["questions"]) == ("user", 3)
+    assert "Secret" not in settings.log_file.read_text("utf-8")
+
+
+def test_when_the_time_is_up_the_last_answer_still_counts(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(controller, "MINUTE", 0.01)
+    claude = Claude("Met")
+    with page(claude) as websocket:
+        begin(websocket, workspace)
+        time.sleep(0.4)
+        answer(websocket, "The last answer")
+        *goodbye, note = until(websocket, "idle")
+        assert spoken(goodbye) == "Thank you."
+        assert "The time is up." in note["message"]
+    assert "Follow up" not in claude.prompts[-1][1]  # no time for that
+    interview = the_interview(settings)
+    assert said(interview)[1:] == [("The last answer", None), ("Thank you.", None)]
+    assert len(interview.moves) == 1
+    assert interview.end and (interview.end.reason, interview.end.left_open) == ("time", None)
+
+
+def test_it_ends_early_once_all_that_it_can_reach_is_covered(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    Path("interviewer.toml").write_text("target_accuracy = 1\ninterview_minutes = 240", "utf-8")
+    topics = len(load_tree(workspace / "topics.json").topics)
+    with page(Claude(*["Not met"] * topics)) as websocket:
+        begin(websocket, workspace)
+        for _ in range(topics - 1):
+            say(websocket, "Hm")
+        answer(websocket, "Hm")
+        assert "Every topic" in until(websocket, "idle")[-1]["message"]
+    interview = the_interview(settings)
+    assert interview.end and interview.end.reason == "target"
+    assert len(interview.moves) == topics
+    assert interview.info.minutes == 240  # as in the file now, not when the app started
+
+
+def test_silence_gets_the_prompt_and_then_the_question_in_other_words(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(controller, "SILENCE_SECONDS", 0.5)
+    with page(Claude("Rephrase", "Met")) as websocket:
+        begin(websocket, workspace)
+        for _ in range(4):  # nobody who types is interrupted
+            time.sleep(0.3)
+            typing(websocket)
+        silent = until(websocket, "listening")
+        assert [m.get("text") for m in silent[:2]] == [SILENCE_PROMPT, None]
+        assert spoken(silent[2:]) == "Well. Question 2?"
+        say(websocket, "Now I know")
+        websocket.send_json({"type": "finish"})
+        until(websocket, "idle")
+    assert said(the_interview(settings))[:5] == [
+        ("Well. Question 1?", None),
+        (SILENCE_PROMPT, "Silence prompt"),
+        ("", "No answer"),
+        ("Well. Question 2?", "Rephrase"),
+        ("Now I know", None),
+    ]
+
+
+def test_a_question_that_is_not_clear_is_asked_in_other_words(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As in Larry's first interview, if Claude says Not answered, which it cannot be yet."""
+    monkeypatch.setattr(controller, "SILENCE_SECONDS", 0.5)
+    with page(Claude("Not answered", "Not answered")) as websocket:
+        begin(websocket, workspace)
+        assert websocket.receive_json()["text"] == SILENCE_PROMPT
+        assert websocket.receive_json() == {"type": "end"}
+        unclear = "It is not clear. What type of answer are you looking for?"
+        assert say(websocket, unclear) == "Well. Question 3?"
+        websocket.send_json({"type": "finish"})
+        until(websocket, "idle")
+    interview = the_interview(settings)
+    assert said(interview)[1:] == [
+        (SILENCE_PROMPT, "Silence prompt"),
+        (unclear, None),
+        ("Well. Question 3?", "Rephrase"),
+    ]
+    assert len(interview.moves) == 1
+
+
+def test_an_answer_with_typing_right_after_it_does_not_block_the_app(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hear = _LiveInterview.hear
+
+    def hear_and_type(self: _LiveInterview, text: str, question: int) -> bool:
+        taken = hear(self, text, question)
+        self._said.put_nowait(None)  # Codex's example: a message of the typing comes after it
+        return taken
+
+    monkeypatch.setattr(_LiveInterview, "hear", hear_and_type)
+    with page(Claude()) as websocket:
+        begin(websocket, workspace)
+        old = asked[id(websocket)]
+        assert say(websocket, "My answer") == "Well. Question 2?"
+        # An answer to the question before, which crossed with this one, is not taken for it.
+        websocket.send_json({"type": "typing", "question": old})
+        websocket.send_json({"type": "answer", "text": "Late", "question": old})
+        assert "too late" in websocket.receive_json()["message"]
+        say(websocket, "The right one")
+    texts = [text for text, _ in said(the_interview(settings))]
+    assert "Late" not in texts and "The right one" in texts
+
+
+@pytest.mark.parametrize("by", ["finish", "close"])
+def test_an_answer_that_was_sent_is_saved_although_the_interview_is_ended(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    by: str,
+) -> None:
+    hear = _LiveInterview.hear
+
+    def hear_and_stop(self: _LiveInterview, text: str, question: int) -> bool:
+        taken = hear(self, text, question)
+        self.stop("user" if by == "finish" else "closed")  # before the answer can be read
+        return taken
+
+    monkeypatch.setattr(_LiveInterview, "hear", hear_and_stop)
+    with page(Claude()) as websocket:
+        begin(websocket, workspace)
+        answer(websocket, "My answer")
+        until(websocket, "idle")
+    interview = the_interview(settings)
+    assert said(interview)[-1] == ("My answer", None)
+    assert interview.end and interview.end.left_open is None
+
+
+def test_what_was_shown_of_a_question_is_saved_when_the_interview_is_ended(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    with page(Claude(delay=0.3)) as websocket:
+        websocket.send_json({"type": "start", "content": workspace.name})
+        while websocket.receive_json()["type"] != "text":
+            pass
+        websocket.send_json({"type": "finish"})
+        until(websocket, "idle")
+    interview = the_interview(settings)
+    assert [(turn.text, turn.interrupted_at) for turn in interview.turns] == [("Well. ", 6)]
+    assert interview.end and interview.end.left_open == interview.moves[0].claim_id
+
+
+def test_a_draft_cannot_keep_the_interview_going_after_its_time(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(controller, "MINUTE", 0.01)
+    monkeypatch.setattr(controller, "GRACE_SECONDS", 1)
+    claude = Claude()
+    with page(claude) as websocket:
+        begin(websocket, workspace)
+        start = time.monotonic()
+        for _ in range(4):
+            typing(websocket)
+            time.sleep(0.2)
+        [note] = until(websocket, "idle")
+        assert 0.9 < time.monotonic() - start < 5
+        assert "The time is up." in note["message"]
+    assert len(claude.prompts) == 1
+    end = the_interview(settings).end
+    assert end and end.reason == "time" and end.left_open
+
+
+def test_no_question_comes_after_the_time_not_even_one_that_claude_was_writing(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(controller, "MINUTE", 0.02)  # 0.6 seconds in all
+    claude = Claude("Met", "Met")
+    with page(claude) as websocket:
+        begin(websocket, workspace)
+        claude.delay = 0.5  # the first word comes after 1 second
+        answer(websocket, "My answer")
+        *goodbye, _ = until(websocket, "idle")
+        assert spoken(goodbye) == "Thank you."
+    assert len(claude.prompts) == 3
+    interview = the_interview(settings)
+    assert [text for text, _ in said(interview)[1:]] == ["My answer", "Thank you."]
+    assert len(interview.moves) == 1
+
+
+@pytest.mark.parametrize("still_full", [False, True])
+def test_ending_after_a_failed_save_tries_it_once_more(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    still_full: bool,
+) -> None:
+    def full(_: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    with page(Claude()) as websocket:
+        begin(websocket, workspace)
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "fsync", full)
+            answer(websocket, "My answer")
+            until(websocket, "failed")
+            if still_full:
+                websocket.send_json({"type": "finish"})
+                messages = until(websocket, "idle")
+        if not still_full:
+            websocket.send_json({"type": "finish"})
+            messages = until(websocket, "idle")
+    interview = the_interview(settings)
+    assert interview.end
+    texts = [text for text, _ in said(interview)]
+    if still_full:
+        assert "The last thing said is not saved" in messages[0]["message"]
+        assert texts == ["Well. Question 1?"]  # and the end agrees with it
+        assert interview.end.left_open == interview.left_open is not None
+    else:
+        assert texts == ["Well. Question 1?", "My answer"]
+        assert interview.end.left_open is None
+
+
+def test_an_end_that_is_not_saved_is_not_reported_as_saved(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*_: object) -> None:
+        raise InterviewError("cannot write end.json")
+
+    monkeypatch.setattr(Interview, "finish", fail)
+    with page(Claude()) as websocket:
+        begin(websocket, workspace)
+        websocket.send_json({"type": "finish"})
+        [error] = until(websocket, "idle")
+    assert error["type"] == "error" and "its end is not saved" in error["message"]
+    assert the_interview(settings).end is None
+
+
+@pytest.mark.parametrize("by", ["failure", "stop"])
+def test_a_silence_that_was_waited_out_is_saved_before_claude_goes_on(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    by: str,
+) -> None:
+    monkeypatch.setattr(controller, "SILENCE_SECONDS", 0.2)
+    claude = Claude(ModelError("overloaded") if by == "failure" else "Rephrase")
+    with page(claude) as websocket:
+        begin(websocket, workspace)
+        if by == "failure":
+            until(websocket, "failed")
+        else:
+            claude.delay = 60
+            wait_for(lambda: len(claude.prompts) == 2)
+        websocket.send_json({"type": "finish"})
+        until(websocket, "idle")
+    interview = the_interview(settings)
+    assert (interview.turns[2].speaker, interview.turns[2].kind) == ("app", "No answer")
+    assert interview.end and interview.end.left_open is None
+
+
+def test_what_is_clicked_while_an_interview_is_prepared(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prepare = Controller._prepare
+    preparing, go_on = threading.Event(), threading.Event()
+
+    def slowly(self: Controller, content: str) -> tuple[Interview, dict[str, str]]:
+        preparing.set()
+        assert go_on.wait(timeout=10)
+        return prepare(self, content)
+
+    monkeypatch.setattr(Controller, "_prepare", slowly)
+    claude = Claude()
+    with page(claude) as websocket:
+        for _ in range(2):  # the second must not start another one later on
+            websocket.send_json({"type": "start", "content": workspace.name})
+        assert preparing.wait(timeout=10)
+        websocket.send_json({"type": "finish"})
+        websocket.send_json({"type": "shout"})  # its answer shows that all of them were read
+        assert websocket.receive_json()["state"] == "busy"
+        assert websocket.receive_json()["type"] == "error"
+        go_on.set()
+        assert "You ended it." in until(websocket, "idle")[-1]["message"]
+        time.sleep(0.3)
+    interview = the_interview(settings)  # only one
+    assert interview.end and interview.end.reason == "user"
+    assert claude.events == []
+
+
+def test_after_a_failure_the_interview_goes_on_when_the_user_says_so(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    claude = Claude(ModelError("Claude did not answer: overloaded"), "Met")
+    with page(claude) as websocket:
+        begin(websocket, workspace)
+        answer(websocket, "My answer")
+        messages = until(websocket, "failed")
+        assert messages[-1] == {"type": "error", "message": "Claude did not answer: overloaded"}
+        answer(websocket, "Hello?")  # nobody listens
+        assert "too late" in websocket.receive_json()["message"]
+        websocket.send_json({"type": "retry"})
+        assert spoken(until(websocket, "listening")) == "Well. Question 2?"
+    assert claude.events == ["starting", "closing", "closed"] * 2
+    assert all("My answer" in prompt for _, prompt in claude.prompts[1:])
+    # What was shown of the failed question is saved too, as interrupted.
+    interview = the_interview(settings)
+    assert [(turn.text, turn.interrupted_at) for turn in interview.turns] == [
+        ("Well. Question 1?", None),
+        ("My answer", None),
+        ("Half of ", 8),
+        ("Well. Question 2?", None),
+    ]
+
+
+def test_a_failed_save_is_tried_again_and_loses_nothing(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def full(_: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    with page(Claude()) as websocket:
+        begin(websocket, workspace)
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "fsync", full)
+            answer(websocket, "My answer")
+            assert "No space left" in until(websocket, "failed")[-1]["message"]
+        websocket.send_json({"type": "retry"})
+        until(websocket, "listening")
+    assert said(the_interview(settings))[1] == ("My answer", None)
+
+
+def test_each_interview_is_a_run_of_its_own_and_a_cap_can_end_it(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    Path("models.toml").write_text("[caps.run]\nall = 1\n", "utf-8")
+    with page(Claude()) as websocket:
+        for number in range(2):
+            begin(websocket, workspace)
+            websocket.send_json({"type": "start", "content": workspace.name})  # it goes on
+            answer(websocket, "a")
+            stopped = until(websocket, "failed")[-1]
+            assert "the cap of 1 per run for all models together" in stopped["message"]
+            websocket.send_json({"type": "finish"})
+            until(websocket, "idle")
+            [folder] = settings.interviews_dir.glob("2*")
+            folder.rename(folder.with_name(f"done-{number}"))  # same second
+
+
+def test_why_an_interview_cannot_start_is_said(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    tree = load_tree(workspace / "topics.json")
+    save_tree(workspace, tree.model_copy(update={"needs_review": True}))
+    with page(Claude()) as websocket:
+        for content, reason in ((workspace.name, "still to be looked over"), ("../x", "")):
+            websocket.send_json({"type": "start", "content": content})
+            [error] = until(websocket, "idle")
+            assert error["type"] == "error" and reason in error["message"]
+    assert len(events(settings, "interview.start_failed")) == 2
+
+
+def test_the_default_target_is_the_one_that_the_policy_was_tested_with() -> None:
+    assert SETTINGS["target_accuracy"].default == TARGET_ACCURACY == 90
+
+
+def wait_for(happened: Callable[[], object]) -> None:
+    give_up = time.monotonic() + 10
+    while not happened():
+        assert time.monotonic() < give_up
+        time.sleep(0.01)
+
+
+@contextmanager
+def running(claude: FakeModelClient) -> Iterator[tuple[ClientConnection, Callable[[], None]]]:
+    """A page that is connected to the running app, and what stops the app."""
+    with socket.create_server((HOST, 0)) as listener:
+        address = f"{HOST}:{listener.getsockname()[1]}"
+        server = new_server(fake_app(claude))
+        thread = threading.Thread(target=server.run, args=([listener],))
+        thread.start()
+
+        def stop() -> None:
+            server.should_exit = True
+            thread.join(timeout=20)
+            assert not thread.is_alive()
+
+        try:
+            origin = f"http://{address}"
+            with connect(f"ws://{address}/ws", origin=origin, close_timeout=1) as page:
+                page.recv(timeout=10)
+                yield page, stop
+        finally:
+            stop()
+
+
+@pytest.mark.parametrize("by", ["page", "app", "user"])
+@pytest.mark.parametrize(
+    ("claude", "prompts"),
+    [
+        (lambda: Claude(start_up=60, clean_up=0.3), 0),  # while Claude is starting
+        (lambda: Claude(delay=60, clean_up=0.3), 1),  # before the first word
+        (lambda: Claude(delay=0.2, clean_up=0.3), 1),  # while the question is arriving
+    ],
+)
+def test_claude_is_stopped_at_once_when_the_interview_is(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    claude: Callable[[], Claude],
+    prompts: int,
+    by: str,
+) -> None:
+    fake = claude()
+    with running(fake) as (websocket, stop):
+        websocket.send(json.dumps({"type": "start", "content": workspace.name}))
+        wait_for(lambda: fake.events and len(fake.prompts) == prompts)
+        if by == "page":
+            websocket.close()
+        elif by == "app":
+            stop()
+        else:
+            websocket.send(json.dumps({"type": "finish"}))
+            wait_for(lambda: "closing" in fake.events)
+            websocket.close()  # which must not break off the closing
+        wait_for(lambda: "closed" in fake.events)
+        time.sleep(0.1)
+        assert fake.events == ["starting", "closing", "closed"]
+        assert len(fake.prompts) == prompts
+        end = the_interview(settings).end
+    assert end and end.reason == ("user" if by == "user" else "closed")
+    assert end.left_open  # its question was never complete
+
+
+def test_a_page_closed_after_an_error_does_not_break_off_the_cleanup(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    claude = Claude(ModelError("Claude did not answer: overloaded"), clean_up=0.5)
+    with running(claude) as (websocket, _):
+        websocket.send(json.dumps({"type": "start", "content": workspace.name}))
+        while json.loads(websocket.recv(timeout=10)).get("state") != "listening":
+            pass
+        websocket.send(json.dumps({"type": "answer", "text": "Hm", "question": 1}))
+        wait_for(lambda: "closing" in claude.events)
+        websocket.close()
+        wait_for(lambda: events(settings, "interview.end"))
+        assert claude.events == ["starting", "closing", "closed"]
+        end = the_interview(settings).end
+    assert end and (end.reason, end.left_open) == ("closed", None)
+
+
+def test_an_error_in_the_app_ends_the_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fail(*_: object) -> None:
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(Controller, "take", fail)
+    with pytest.raises(RuntimeError, match="a bug"), page(Claude()) as websocket:
+        websocket.send_json({"type": "retry"})
+        websocket.receive_json()
+
+
+def test_the_app_stops_properly_while_a_page_is_closing(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The connection takes a moment to close, as it can on Windows, and the app stops meanwhile.
+    closing = threading.Event()
+    lost = WebSocketsSansIOProtocol.connection_lost
+
+    def lose_later(self: WebSocketsSansIOProtocol, error: Exception | None) -> None:
+        closing.set()
+        self.loop.call_later(0.5, lost, self, error)
+
+    ended: list[bool] = []
+
+    async def stop_writing(_: Regenerator) -> None:
+        ended.append(True)
+
+    monkeypatch.setattr(WebSocketsSansIOProtocol, "connection_lost", lose_later)
+    monkeypatch.setattr(Regenerator, "stop", stop_writing)
+    with running(FakeModelClient({})) as (websocket, stop):
+        websocket.close()
+        assert closing.wait(timeout=10)
+        stop()
+    assert ended == [True]  # the last step of the app, which an error before it would skip

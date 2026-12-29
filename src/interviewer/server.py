@@ -4,8 +4,8 @@ It is for one user on one computer. It listens on 127.0.0.1 only, which other co
 reach, and it turns away other web sites that are open in the same browser, which could.
 
 The page reads and changes the topic trees and the settings over HTTP, under /api. Claude writes a
-part of a tree again in the background, and the page asks how far it is. The chat goes over the
-WebSocket.
+part of a tree again in the background, and the page asks how far it is. The interview goes over
+the WebSocket.
 """
 
 import asyncio
@@ -30,13 +30,20 @@ from starlette.requests import HTTPConnection
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
 from interviewer import __version__
-from interviewer.chat import Chat
 from interviewer.config import ConfigError, Settings
+from interviewer.controller import Controller
 from interviewer.ingest import ContentError
 from interviewer.logs import log_event
 from interviewer.model import ModelClient
 from interviewer.model_config import ModelConfig
-from interviewer.protocol import Error, Hello, ServerMessage, Text, client_message
+from interviewer.protocol import (
+    Audio,
+    Error,
+    Hello,
+    Interrupt,
+    ServerMessage,
+    client_message,
+)
 from interviewer.regenerate import Regeneration, RegenerationRequest, Regenerator
 from interviewer.settings_edit import (
     SettingRefused,
@@ -98,7 +105,8 @@ def create_app(
         app.add_exception_handler(error, partial(_explain, status))
     _add_tree_api(app, settings.content_dir, regenerator)
     _add_settings_api(app, settings)
-    app.add_api_websocket_route("/ws", partial(_talk, new_client))
+    new_controller = partial(Controller, settings, models, new_client)
+    app.add_api_websocket_route("/ws", partial(_talk, new_controller))
     app.mount("/", StaticFiles(directory=STATIC, html=True))
     return app
 
@@ -179,7 +187,10 @@ async def _always_check_for_a_new_version(
     return response
 
 
-async def _talk(new_client: Callable[[], ModelClient], websocket: WebSocket) -> None:
+async def _talk(
+    new_controller: Callable[[Callable[[ServerMessage], Awaitable[None]]], Controller],
+    websocket: WebSocket,
+) -> None:
     if not _from_the_page(websocket):
         log_event(logging.WARNING, "ws.refused", reason="not from the app's own page")
         await websocket.close()  # before it is accepted: the other side gets "403 Forbidden"
@@ -187,47 +198,50 @@ async def _talk(new_client: Callable[[], ModelClient], websocket: WebSocket) -> 
     start = time.perf_counter()
     await websocket.accept()
     log_event(logging.INFO, "ws.connect")
-    messages: asyncio.Queue[str | bytes] = asyncio.Queue()
-    chat = Chat(new_client())
-    answering = asyncio.create_task(_answer_all(messages, chat, websocket))
-    reading = asyncio.create_task(_read_all(messages, websocket, partial(chat.end, answering)))
+    send = partial(_send, websocket)
+    controller = new_controller(send)
+
+    async def interview() -> None:
+        await send(Hello(version=__version__))
+        await controller.run()
+
+    interviewing = asyncio.create_task(interview())
+    reading = asyncio.create_task(_read_all(websocket, controller, send))
     try:
-        await asyncio.wait([answering, reading], return_when=asyncio.FIRST_COMPLETED)
+        await asyncio.wait([interviewing, reading], return_when=asyncio.FIRST_COMPLETED)
     finally:
-        reading.cancel()  # which ends ``answering``
+        reading.cancel()
+        controller.close()  # which ends ``interviewing``
         try:
-            await asyncio.wait([answering, reading])
+            await asyncio.wait([interviewing, reading])
         finally:  # also when the app stops meanwhile
             seconds = round(time.perf_counter() - start, 3)
             log_event(logging.INFO, "ws.disconnect", seconds=seconds)
-    for task in (answering, reading):
+    for task in (interviewing, reading):
         error = None if task.cancelled() else task.exception()
         if error and not isinstance(error, WebSocketDisconnect):
             raise error
 
 
 async def _read_all(
-    messages: asyncio.Queue[str | bytes], websocket: WebSocket, end: Callable[[], None]
+    websocket: WebSocket,
+    controller: Controller,
+    send: Callable[[ServerMessage], Awaitable[None]],
 ) -> None:
-    """Read also during an answer: else a page that is closed is only noticed after it."""
-    try:
-        while True:
-            messages.put_nowait(await _receive(websocket))
-    finally:
-        end()  # here, so that no answer to the next message can begin
-
-
-async def _answer_all(
-    messages: asyncio.Queue[str | bytes], chat: Chat, websocket: WebSocket
-) -> None:
-    """In one task, because the Agent SDK wants a session closed in the task that opened it."""
-    send = partial(_send, websocket)
-    try:
-        await send(Hello(version=__version__))
-        while not chat.ended:
-            await _answer(await messages.get(), chat, send)
-    finally:
-        await chat.close()
+    """Read all the time: else a page that is closed is only noticed when something is sent."""
+    while True:
+        data = await _receive(websocket)
+        try:
+            message = client_message.validate_json(data)
+        except ValidationError as error:
+            # Without the message itself, which can hold what the user said.
+            log_event(logging.WARNING, "ws.message.refused", problems=error.error_count())
+            await send(Error(message="The app did not understand a message from its page."))
+            continue
+        if isinstance(message, Audio | Interrupt):  # they come with the voice interview
+            await send(Error(message=f"The app cannot do anything with {message.type} yet."))
+        else:
+            await controller.take(message)
 
 
 async def _receive(websocket: WebSocket) -> str | bytes:
@@ -240,22 +254,6 @@ async def _receive(websocket: WebSocket) -> str | bytes:
 
 async def _send(websocket: WebSocket, message: ServerMessage) -> None:
     await websocket.send_text(message.model_dump_json())
-
-
-async def _answer(
-    data: str | bytes, chat: Chat, send: Callable[[ServerMessage], Awaitable[None]]
-) -> None:
-    try:
-        message = client_message.validate_json(data)
-    except ValidationError as error:
-        # Without the message itself, which can hold what the user said.
-        log_event(logging.WARNING, "ws.message.refused", problems=error.error_count())
-        await send(Error(message="The app did not understand a message from its page."))
-        return
-    if isinstance(message, Text):
-        await chat.answer(message.text, send)
-    else:  # they come with the voice interview
-        await send(Error(message=f"The app cannot do anything with {message.type} yet."))
 
 
 class _PageConnection(WebSocketsSansIOProtocol):

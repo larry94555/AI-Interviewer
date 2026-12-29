@@ -386,28 +386,33 @@ def test_the_shares_can_be_corrected_when_there_is_no_default(page: Page, file: 
     assert saved(file)["level_shares"] == [44, 25, 15, 10, 6]
 
 
-def open_chat(page: Page) -> Locator:
-    """The box to type in, once the app can take a message."""
-    page.get_by_role("link", name="Chat").click()
-    expect(page.locator("#status")).to_contain_text("Connected")
-    return page.get_by_label("Your message")
+def open_interview(page: Page) -> Locator:
+    """The button that starts one, once the app can."""
+    page.get_by_role("link", name="Interview").click()
+    start = page.get_by_role("button", name="Start the interview")
+    expect(start).to_be_enabled()
+    return start
 
 
 def test_the_pages_are_reached_by_links_and_keep_what_was_typed(page: Page) -> None:
     show(page, "B")
     title = page.get_by_label("Title of B", exact=True)
     title.fill("Changed")
-    open_chat(page).fill("A draft")
+    start = open_interview(page)
     expect(title).to_be_hidden()
-    expect(page.get_by_role("link", name="Chat")).to_have_attribute("aria-current", "page")
+    expect(page.get_by_role("link", name="Interview")).to_have_attribute("aria-current", "page")
     page.go_back()
     expect(title).to_have_value("Changed")
-    expect(page.get_by_label("Your message")).to_be_hidden()
+    expect(start).to_be_hidden()
     page.go_forward()
-    expect(page.get_by_label("Your message")).to_have_value("A draft")
+    expect(start).to_be_visible()
     page.on("dialog", lambda dialog: dialog.accept())  # the tree has a change that is not saved
     page.reload()
-    expect(page.get_by_label("Your message")).to_be_visible()
+    expect(start).to_be_visible()
+
+
+def set_reviewed(file: Path, reviewed: bool) -> None:
+    file.write_text(json.dumps({**saved(file), "needs_review": not reviewed}), "utf-8")
 
 
 @pytest.mark.parametrize(
@@ -416,16 +421,15 @@ def test_the_pages_are_reached_by_links_and_keep_what_was_typed(page: Page) -> N
         FakeModelClient(
             {
                 "interviewer": [
-                    ["A <b>hash", "</b> map"],
-                    ["Second"],
-                    [f"line {number}\n" for number in range(60)],
+                    ["Hello. ", "What is a <b>hash</b> map?"],
+                    ["Met\n", *[f"line {number}\n" for number in range(60)], "And why?"],
                 ]
             }
         )
     ],
 )
-def test_an_answer_of_claude_streams_into_the_chat(
-    page: Page, writer: FakeModelClient, monkeypatch: pytest.MonkeyPatch
+def test_an_interview_in_the_page(
+    page: Page, file: Path, writer: FakeModelClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     pieces = threading.Semaphore(0)  # that Claude may still send
 
@@ -434,51 +438,72 @@ def test_an_answer_of_claude_streams_into_the_chat(
             await asyncio.sleep(0.01)
 
     monkeypatch.setattr(FakeModelSession, "_wait", wait)
-    box = open_chat(page)
+    set_reviewed(file, False)
+    start = open_interview(page)
+    expect(page.locator("#begin")).to_contain_text("do not look at the content")
+    start.click()
+    expect(page.locator(".problem-note p")).to_contain_text("still to be looked over")
+    set_reviewed(file, True)
+    expect(start).to_be_enabled()
+    start.click()
+    expect(page.locator(".turn")).to_have_count(0)  # those of before are gone
+    expect(start).to_be_hidden()
+    question = page.locator(".claude p")
+    state = page.locator("#chat-state")
+    box = page.get_by_label("Your answer")
     send = page.get_by_role("button", name="Send")
-    box.press("Enter")  # nothing to send
-    expect(page.locator(".turn")).to_have_count(0)
-    box.fill("What is <i>this</i>?")
-    box.press("Shift+Enter")
-    box.press_sequentially("Tell me")
-    box.press("Enter")
-    expect(page.locator(".you p")).to_have_text("What is <i>this</i>?\nTell me")
-    expect(box).to_have_value("")
-    answer = page.locator(".claude p")
     pieces.release()
-    expect(answer).to_have_text("A <b>hash")
-    expect(page.locator("#chat-state")).to_have_text("Claude is answering…")
+    expect(question).to_have_text("Hello. ")
+    expect(state).to_have_text("Claude is thinking…")
+    box.fill("It is <i>quick</i>.")
+    box.press("Enter")  # not before the question is complete
+    pieces.release(2)
+    expect(question).to_have_text("Hello. What is a <b>hash</b> map?")
+    expect(state).to_have_text("About 30 minutes left.")
+    expect(send).to_be_enabled()
+    page.wait_for_timeout(100)  # the clock of Windows can take 16 ms to go on
+    box.press("Shift+Enter")
+    box.press_sequentially("Really")
+    box.press("Enter")
+    expect(page.locator(".you p")).to_have_text("It is <i>quick</i>.\nReally")
+    expect(box).to_have_value("")
     expect(send).to_be_disabled()
-    box.fill("Next")
-    box.press("Enter")  # not before the answer is complete
     pieces.release(1000)
-    expect(answer).to_have_text("A <b>hash</b> map")
-    expect(send).to_be_enabled()
-    expect(box).to_have_value("Next")
-    expect(page.locator(".you")).to_have_count(1)
-    send.click()
-    expect(answer).to_have_text(["A <b>hash</b> map", "Second"])
-    assert [prompt for _, prompt in writer.prompts] == ["What is <i>this</i>?\nTell me", "Next"]
-
-    expect(send).to_be_enabled()
-    box.fill("More")
-    send.click()
-    expect(answer.last).to_contain_text("line 59")
+    expect(question.last).to_contain_text("And why?")
     turns = page.locator("#turns")
     left = turns.evaluate("box => box.scrollHeight - box.scrollTop - box.clientHeight")
-    assert left < 2  # it follows the answer
+    assert left < 2  # it follows what is said
+
+    expect(send).to_be_enabled()
+    finish = page.get_by_role("button", name="End the interview")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    finish.click()
+    expect(send).to_be_enabled()  # it goes on
+    page.once("dialog", lambda dialog: dialog.accept())
+    finish.click()
+    expect(page.locator(".note p")).to_contain_text("The interview is over. You ended it.")
+    expect(start).to_be_enabled()
+    expect(box).to_be_hidden()
+    [transcript] = tmp_path.glob("ai-interviewer-data/interviews/*/transcript.jsonl")
+    lines = transcript.read_text("utf-8").splitlines()
+    answer = json.loads(lines[1])
+    assert answer["text"] == "It is <i>quick</i>.\nReally"
+    assert answer["started"] < answer["ended"]  # the app was told of the typing
 
 
 class Failing(FakeModelClient):
     def next_answer(self, role: str, prompt: str) -> ScriptedAnswer:
-        if prompt == "fail":
+        answer = super().next_answer(role, prompt)
+        if answer == ["fail"]:
             raise ModelError("Claude did not answer: <b>overloaded</b>")
-        return super().next_answer(role, prompt)
+        return answer
 
 
-@pytest.mark.parametrize("writer", [Failing({"interviewer": [["One"], ["Two"], ["cut off"] * 99]})])
-def test_the_chat_says_when_an_answer_fails_or_the_connection_is_lost(
-    page: Page, writer: Failing
+@pytest.mark.parametrize(
+    "writer", [Failing({"interviewer": [["Why?"], ["fail"], ["Met\nAnd how?"], ["no grade"] * 99]})]
+)
+def test_the_page_says_when_claude_fails_or_the_connection_is_lost(
+    page: Page, file: Path, writer: Failing
 ) -> None:
     connections: list[WebSocketRoute] = []
 
@@ -486,36 +511,32 @@ def test_the_chat_says_when_an_answer_fails_or_the_connection_is_lost(
         route.connect_to_server()
         connections.append(route)
 
+    set_reviewed(file, True)
     page.route_web_socket(re.compile("/ws$"), pass_on)
     page.reload()
-    box = open_chat(page)
-    send = page.get_by_role("button", name="Send")
+    start = open_interview(page)
     connections[0].close()
     expect(page.locator("#status")).to_contain_text("Not connected")
-    expect(send).to_be_disabled()
-    expect(page.locator("#status")).to_contain_text("Connected")
-    expect(page.locator(".turn")).to_have_count(0)  # nothing was said, so nothing is lost
+    expect(start).to_be_disabled()
+    expect(start).to_be_enabled()  # connected again
+    expect(page.locator(".turn")).to_have_count(0)  # there was no interview, so nothing is lost
 
-    box.fill("fail")
+    start.click()
+    question = page.locator(".claude p")
+    expect(question).to_have_text("Why?")
+    box = page.get_by_label("Your answer")
+    box.fill("Because")
     box.press("Enter")
-    note = page.locator(".note p")
+    note = page.locator(".problem-note p")
     expect(note).to_contain_text("Claude did not answer: <b>overloaded</b>")
-    expect(page.locator(".claude")).to_have_count(0)  # no empty answer is left
-    for words, answer in (("a", "One"), ("b", "Two")):
-        expect(send).to_be_enabled()
-        box.fill(words)
-        box.press("Enter")
-        expect(page.locator(".claude p").last).to_have_text(answer)
+    again = page.get_by_role("button", name="Try again")
+    again.click()
+    expect(question).to_have_text(["Why?", "And how?"])
+    expect(again).to_be_hidden()
 
-    writer.delay = 0.2
-    expect(send).to_be_enabled()
-    box.fill("c")
-    box.press("Enter")
-    expect(page.locator(".claude p").last).to_contain_text("cut off")
     connections[1].close()
-    expect(note.last).to_contain_text("The connection to the app was lost.")
-    expect(page.locator("#chat-state")).to_be_empty()
-    expect(send).to_be_enabled()  # connected again
+    expect(note.last).to_contain_text("the interview is over. What was said until then is saved.")
+    expect(start).to_be_enabled()
     expect(note).to_have_count(2)
 
 

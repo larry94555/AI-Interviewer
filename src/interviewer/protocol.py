@@ -36,14 +36,64 @@ class Hello(_Message):
 
 
 class Text(_Message):
-    """From the page: a typed answer. From the server: the next piece of what it says."""
+    """From the server: the next piece of what the interviewer says."""
 
     type: Literal["text"] = "text"
     text: str
 
 
+class Start(_Message):
+    """From the page: interview the user about this content, the name of a workspace."""
+
+    type: Literal["start"] = "start"
+    content: str
+
+
+class Answer(_Message):
+    """From the page: the user's answer."""
+
+    type: Literal["answer"] = "answer"
+    text: str
+    question: int  # of the ``State`` that it answers: a late one must not answer the next question
+
+
+class Typing(_Message):
+    """From the page, every few seconds while there is an answer that is not sent yet."""
+
+    type: Literal["typing"] = "typing"
+    question: int  # as in ``Answer``
+
+
+class Retry(_Message):
+    """From the page: try again what failed (``State`` "failed")."""
+
+    type: Literal["retry"] = "retry"
+
+
+class Finish(_Message):
+    """From the page: end the interview now."""
+
+    type: Literal["finish"] = "finish"
+
+
+class State(_Message):
+    """From the server: whose turn it is.
+
+    ``idle``: there is no interview. ``busy``: Claude is thinking or speaking. A text that is
+    not complete by then stays so. ``listening``: the user can answer. ``failed``: the
+    interview waits for ``Retry`` or ``Finish``.
+    """
+
+    type: Literal["state"] = "state"
+    state: Literal["idle", "busy", "listening", "failed"]
+    # When ``listening``:
+    question: int | None = None  # the number of its turn
+    seconds_left: int | None = None  # of the interview, below 0 once the time is up
+    grace_seconds: int | None = None  # after that, to finish the last answer
+
+
 class End(_Message):
-    """From the server: the answer is complete. An answer that fails ends with ``Error``."""
+    """From the server: what the interviewer says is complete, and saved."""
 
     type: Literal["end"] = "end"
 
@@ -63,6 +113,13 @@ class Interrupt(_Message):
     type: Literal["interrupt"] = "interrupt"
 
 
+class Note(_Message):
+    """From the server: something that the app itself tells the user."""
+
+    type: Literal["note"] = "note"
+    message: str
+
+
 class Error(_Message):
     """Something the server could not do. The message is written for the user."""
 
@@ -70,7 +127,9 @@ class Error(_Message):
     message: str
 
 
-ClientMessage = Annotated[Text | Audio | Interrupt, Field(discriminator="type")]
-ServerMessage = Hello | Text | End | Audio | Interrupt | Error
+ClientMessage = Annotated[
+    Start | Answer | Typing | Retry | Finish | Audio | Interrupt, Field(discriminator="type")
+]
+ServerMessage = Hello | State | Text | End | Audio | Interrupt | Note | Error
 
 client_message: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)

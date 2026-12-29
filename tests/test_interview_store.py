@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -73,31 +74,32 @@ def events(settings: Settings, name: str) -> list[dict[str, Any]]:
 
 
 def fill(interview: Interview) -> None:
-    """Two questions: one answered, and one that the user interrupted."""
+    """Two questions: one answered, and one that is not answered yet."""
     interview.add_move(MOVES[0])
     interview.add_turn("interviewer", "What is it for?", START, START + timedelta(seconds=2))
     interview.add_turn("user", ANSWER, START + timedelta(seconds=3), START + timedelta(seconds=9))
     interview.add_move(MOVES[1])
-    interview.add_turn("interviewer", "And why?", START, START, interrupted_at=3)
+    interview.add_turn("interviewer", "And why?", START, START)
 
 
 def test_turns_and_moves_are_read_back_exactly(interview: Interview, settings: Settings) -> None:
     fill(interview)
+    interview.add_turn("interviewer", "In other words?", START, START, interrupted_at=3)
     again = load_interview(interview.folder)
     assert again.turns == interview.turns
     assert again.moves == interview.moves
     assert (again.info, again.tree) == (interview.info, interview.tree)
 
-    assert [turn.number for turn in again.turns] == [1, 2, 3]
-    assert [turn.speaker for turn in again.turns] == ["interviewer", "user", "interviewer"]
+    assert [turn.number for turn in again.turns] == [1, 2, 3, 4]
+    assert [turn.speaker for turn in again.turns[:3]] == ["interviewer", "user", "interviewer"]
     assert again.turns[1].text == ANSWER
     assert again.turns[1].started == START + timedelta(seconds=3)
-    assert [turn.interrupted_at for turn in again.turns] == [None, None, 3]
+    assert [turn.interrupted_at for turn in again.turns] == [None, None, None, 3]
     # Each move names the turn that asks its question.
     assert [(move.number, move.turn) for move in again.moves] == [(1, 1), (2, 3)]
     assert [Move(move.topic_id, move.claim_id, move.reason) for move in again.moves] == MOVES
 
-    assert len(events(settings, "interview.saved")) == 5
+    assert len(events(settings, "interview.saved")) == 6
     log = settings.log_file.read_text("utf-8")
     assert "caches" not in log and "What is it for?" not in log
 
@@ -314,6 +316,122 @@ def test_after_a_crash_before_the_question_the_move_is_still_to_be_asked(
         ("C-c1", asked.number),
         ("A-c2", 6),
     ]
+
+
+def test_the_end_says_whether_the_last_claim_was_left_open(interview: Interview) -> None:
+    def ask(claim: str) -> None:
+        interview.add_move(Move("A", claim, "new round"))
+        interview.add_turn("interviewer", "Why?", START, START)
+
+    assert interview.left_open is None  # nothing was asked
+    interview.add_move(MOVES[0])
+    assert interview.left_open == "A-c1"  # its question is not saved
+    interview.add_turn("interviewer", "Why?", START, START)
+    assert interview.left_open == "A-c1"
+    interview.add_turn("interviewer", "Take your time.", START, START, kind="Silence prompt")
+    assert interview.left_open == "A-c1"
+    interview.add_turn("app", "", START, START, kind="No answer")
+    assert interview.left_open is None  # the silence was waited out
+    interview.add_turn("interviewer", "In other words?", START, START, kind="Rephrase")
+    assert interview.left_open is None
+    ask("A-c2")
+    interview.add_turn("user", "Because", START, START)
+    assert interview.left_open is None
+    ask("A-c3")
+
+    assert load_interview(interview.folder).end is None
+    end = interview.finish("user")
+    assert (end.reason, end.left_open) == ("user", "A-c3")
+    again = load_interview(interview.folder)
+    assert again.end == end
+    assert [turn.kind for turn in again.turns[1:4]] == ["Silence prompt", "No answer", "Rephrase"]
+    for add in (lambda: again.finish("time"), lambda: ask("A-c4")):
+        with pytest.raises(ValueError, match="the interview is over"):
+            add()
+    (interview.folder / "end.json").write_text("{}", "utf-8")
+    with pytest.raises(InterviewError, match="does not say how the interview ended"):
+        load_interview(interview.folder)
+
+
+def test_an_interrupted_question_was_not_asked(interview: Interview) -> None:
+    interview.add_move(MOVES[0])
+    interview.add_turn("interviewer", "Why", START, START, interrupted_at=3)
+    for same in (interview, load_interview(interview.folder)):
+        assert (same.pending_move, same.left_open) == (same.moves[0], "A-c1")
+        with pytest.raises(ValueError, match="question of the last move"):
+            same.add_move(MOVES[1])
+        with pytest.raises(ValueError, match="before the answer"):
+            same.add_turn("user", "Because", START, START)
+        with pytest.raises(ValueError, match="before the answer"):
+            same.add_turn("app", "", START, START, kind="No answer")
+
+    again = load_interview(interview.folder)
+    again.add_turn("interviewer", "Why?", START, START)  # asked again
+    for same in (again, load_interview(interview.folder)):
+        assert (same.pending_move, same.left_open) == (None, "A-c1")
+    again.add_turn("user", "Because", START, START)
+    assert again.left_open is None
+    assert again.add_move(MOVES[1]).turn == 4
+
+
+def test_an_interview_that_was_ended_elsewhere_stays_as_it_is(interview: Interview) -> None:
+    fill(interview)
+    other = load_interview(interview.folder)
+    end = interview.finish("user")
+    for change in (
+        lambda: other.add_turn("user", "More", START, START),
+        lambda: other.add_move(MOVES[0]),
+        lambda: other.finish("time"),
+    ):
+        with pytest.raises(InterviewError, match="was ended somewhere else"):
+            change()
+    again = load_interview(interview.folder)
+    assert (again.end, again.turns) == (end, interview.turns)
+
+
+def test_one_that_is_behind_cannot_end_an_interview(interview: Interview) -> None:
+    fill(interview)
+    other = load_interview(interview.folder)
+    interview.add_turn("user", "From the first", START, START)
+    with pytest.raises(InterviewError, match="changed somewhere else"):
+        other.finish("user")
+    assert load_interview(interview.folder).end is None
+
+
+def test_the_end_agrees_with_the_files_after_a_failed_save(
+    interview: Interview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex's example: the complete line of the answer stays in the file, but its save failed."""
+    interview.add_move(MOVES[0])
+    interview.add_turn("interviewer", "Why?", START, START)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", lambda _: (_ for _ in ()).throw(OSError(5, "I/O error")))
+        with pytest.raises(InterviewError, match="I/O error"):
+            interview.add_turn("user", "Lost", START, START)
+    end = interview.finish("user")
+    again = load_interview(interview.folder)
+    assert end.left_open == again.left_open == "A-c1"
+    assert len(again.turns) == 1
+
+
+def test_an_end_that_cannot_be_saved_is_explained(
+    interview: Interview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "replace", full)
+    with pytest.raises(InterviewError, match="cannot write .*end.json: No space left"):
+        interview.finish("user")
+    assert interview.end is None
+
+
+def test_another_margin_is_saved_and_has_no_calibration(
+    settings: Settings, models: ModelConfig, workspace: Path
+) -> None:
+    changed = replace(settings, accuracy_margin=5)
+    snapshot = create_interview(changed, models, workspace.name, "p", 30).info.snapshot
+    assert (snapshot.delta, snapshot.calibration) == (5, "none")
 
 
 def test_a_lock_that_cannot_be_taken_is_explained(interview: Interview) -> None:

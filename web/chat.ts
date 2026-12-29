@@ -1,17 +1,29 @@
-// The chat: what is typed goes to Claude, and the answer appears as it arrives.
-// src/interviewer/chat.py is the other side.
+// The interview: Claude's questions appear as they arrive, and what is typed is the answer.
+// src/interviewer/controller.py is the other side.
+import { ask, explain } from "./api";
 import { element, find } from "./dom";
-import type { ClientMessage, ServerMessage } from "./protocol";
+import type { ClientMessage, ServerMessage, State } from "./protocol";
 
+const TYPING_MS = 5000; // well below the silence after which the interview goes on
+
+const begin = find<HTMLFormElement>("#begin");
+const contents = find<HTMLSelectElement>("#contents");
+const start = find<HTMLButtonElement>("#start");
 const turns = find("#turns");
 const form = find<HTMLFormElement>("#chat");
 const input = find<HTMLTextAreaElement>("#answer");
 const send = find<HTMLButtonElement>("#send");
-const state = find("#chat-state");
+const retry = find<HTMLButtonElement>("#retry-turn");
+const finish = find<HTMLButtonElement>("#finish");
+const status = find("#chat-state");
 
 let socket: WebSocket | null = null; // while the app is connected
-let answer: HTMLElement | null = null; // the one that is arriving
-let begun = false; // something was said since the app was connected
+let state: State["state"] = "idle";
+let speech: HTMLElement | null = null; // what Claude says, until it is complete
+let question = 0; // the number of the one to answer
+let timeUp = 0; // when, and how many seconds there are after that
+let grace = 0;
+let told = 0; // when the app was last told that the user is typing
 
 /** Change what the chat shows, and stay at its end unless the user has scrolled up. */
 function change(work: () => void): void {
@@ -26,57 +38,131 @@ function add(who: string, name: string, text: string): HTMLElement {
   return said;
 }
 
-const note = (text: string) => add("note", "App", text);
+const tell = (message: ClientMessage) => socket?.send(JSON.stringify(message));
 
-/** Without an answer that is arriving when it has ended. */
-function setAnswer(now: HTMLElement | null): void {
-  if (answer?.textContent === "") answer.parentElement!.remove();
-  answer = now;
-  state.textContent = answer ? "Claude is answering…" : "";
-  send.disabled = !socket || !!answer;
+function show(now: State["state"], what = ""): void {
+  state = now;
+  if (state === "idle" || state === "busy") {
+    speech?.previousElementSibling!.append(" (interrupted)");
+    speech = null;
+  }
+  begin.hidden = state !== "idle";
+  form.hidden = state === "idle";
+  start.disabled = !socket || !contents.value;
+  send.disabled = state !== "listening";
+  retry.hidden = state !== "failed";
+  status.textContent = what;
+}
+
+function timeLeft(): string {
+  const seconds = Math.ceil((timeUp - Date.now()) / 1000);
+  if (seconds <= 0) {
+    return `The time is up. Send your last answer within ${Math.max(0, seconds + grace)} seconds.`;
+  }
+  const minutes = Math.ceil(seconds / 60);
+  return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left.`;
+}
+
+/** Else the app takes a slow answer for silence. */
+function typing(): void {
+  if (state !== "listening" || !input.value.trim() || Date.now() - told < TYPING_MS) return;
+  told = Date.now();
+  tell({ type: "typing", question });
+}
+
+function tick(): void {
+  typing();
+  if (state === "listening" && status.textContent !== timeLeft()) status.textContent = timeLeft();
+}
+
+async function loadContents(): Promise<void> {
+  try {
+    const names = await ask<string[]>("/trees");
+    const before = contents.value;
+    contents.replaceChildren(...names.map((name) => element("option", {}, name)));
+    if (names.includes(before)) contents.value = before;
+    find("#no-contents").hidden = names.length > 0;
+  } catch (error) {
+    add("problem-note", "App", explain(error));
+  }
+  start.disabled = !socket || !contents.value;
 }
 
 export function connected(now: WebSocket): void {
   socket = now;
-  setAnswer(null);
 }
 
 export function disconnected(): void {
   socket = null;
-  setAnswer(null);
-  if (begun) {
-    note("The connection to the app was lost. The conversation starts over: Claude does not know what was said above.");
+  if (state !== "idle") {
+    add("problem-note", "App", "The connection to the app was lost, so the interview is over. What was said until then is saved.");
   }
-  begun = false;
+  show("idle");
 }
 
 export function receive(message: ServerMessage): void {
-  if (message.type === "text") {
-    change(() => answer?.append(message.text));
+  if (message.type === "state") {
+    if (message.state === "listening") {
+      question = message.question!;
+      timeUp = Date.now() + message.seconds_left! * 1000;
+      grace = message.grace_seconds!;
+      show("listening", timeLeft());
+      told = 0;
+      typing(); // it may have been typed before
+    } else {
+      show(message.state, message.state === "busy" ? "Claude is thinking…" : "");
+    }
+    if (message.state === "idle") void loadContents();
+  } else if (message.type === "text") {
+    speech ??= add("claude", "Interviewer", "");
+    change(() => speech!.append(message.text));
   } else if (message.type === "end") {
-    setAnswer(null);
+    speech = null;
+  } else if (message.type === "note") {
+    add("note", "App", message.message);
   } else if (message.type === "error") {
-    setAnswer(null);
-    note(message.message);
+    add("problem-note", "App", message.message);
   }
 }
 
-form.addEventListener("submit", (event) => {
+begin.addEventListener("submit", (event) => {
   event.preventDefault();
-  const text = input.value.trim();
-  if (!text || !socket || answer) return;
-  add("you", "You", text);
-  turns.scrollTop = turns.scrollHeight;
-  setAnswer(add("claude", "Claude", ""));
-  socket.send(JSON.stringify({ type: "text", text } satisfies ClientMessage));
-  begun = true;
+  if (!socket || state !== "idle" || !contents.value) return;
+  turns.replaceChildren();
+  tell({ type: "start", content: contents.value });
+  show("busy", "The interview starts…");
   input.value = "";
   input.focus();
 });
 
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = input.value.trim();
+  if (!text || state !== "listening") return;
+  add("you", "You", text);
+  turns.scrollTop = turns.scrollHeight;
+  tell({ type: "answer", text, question });
+  show("busy", "Claude is thinking…");
+  input.value = "";
+  input.focus();
+});
+
+retry.addEventListener("click", () => {
+  tell({ type: "retry" });
+  show("busy", "Trying again…");
+});
+finish.addEventListener("click", () => {
+  if (confirm("End the interview now? You cannot go on with it later.")) tell({ type: "finish" });
+});
+
+input.addEventListener("input", typing);
+setInterval(tick, TYPING_MS);
 input.addEventListener("keydown", (event) => {
   // isComposing: Enter then only picks a character, such as in Japanese.
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
   event.preventDefault();
   form.requestSubmit();
+});
+addEventListener("beforeunload", (event) => {
+  if (state !== "idle") event.preventDefault(); // it would end the interview
 });
