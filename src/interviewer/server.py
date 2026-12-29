@@ -299,4 +299,8 @@ def serve(settings: Settings, models: ModelConfig, new_client: Callable[[], Mode
         print("Press Ctrl+C to stop it.", flush=True)
         # The port is open, so the browser waits for the server if it is the faster one.
         webbrowser.open(url)
-        new_server(create_app(settings, models, new_client)).run(sockets=[listener])
+        try:
+            new_server(create_app(settings, models, new_client)).run(sockets=[listener])
+        except KeyboardInterrupt:  # Ctrl+C, after the server has ended properly
+            print("The app has stopped.")
+            raise
