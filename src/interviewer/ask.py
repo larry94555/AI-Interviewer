@@ -24,13 +24,15 @@ from interviewer.tree import LineSource, TopicTree, check_fits
 from interviewer.tree_edit import TREE_FILE
 
 ROLE = "interviewer"
-ATTEMPTS = 2  # the first one included. The person is waiting, so no more
+# The first one included. The person is waiting, so no more, but one is added if a step is possible:
+# then the app itself can decide on it, which asks less of Claude.
+ATTEMPTS = 2
 # The most of one claim's lines that Claude gets. A turn can hold those of five claims: the one that
 # was asked and one for each grade. Gate 2 measured 4,000 for a whole turn, so R65a measures again.
 MAX_SOURCE_CHARS = 4_000
 
 # For ``create_interview``. Change it with any change to what Claude is told below.
-PROMPTS_VERSION = "interviewer-3"
+PROMPTS_VERSION = "interviewer-4"
 
 SYSTEM_PROMPT = """\
 You interview a person to find out how well they understand some content, such as a code \
@@ -45,11 +47,12 @@ question did not ask for may be missing.
 - Partially met: an important part is right, and another is missing or wrong.
 - Not met: it is wrong, the person says that they do not know or want to skip the question, or it \
 only sounds as if they knew.
-- Not answered: there is no answer, it is about something else, or it is too unclear to grade.
+- Not answered: there is no answer, it is about something else, or it is too unclear to grade. \
+Only for when Rephrase and Follow up are not possible any more.
 - Follow up: no grade yet, because the answer is too vague to tell whether they know it, and one \
 more question can show that. Not for an answer that is clear but wrong or incomplete.
 - Rephrase: no grade yet, because there is no answer, it is about something else, or the person \
-did not understand the question.
+did not understand the question, such as when they say that it is not clear or ask what you mean.
 All but the last two are grades. Grade what the person knows, not how well they say it, by all \
 their answers about the statement together. They never see this line.
 
@@ -60,7 +63,8 @@ still have to answer. Say nothing else about the content that they did not say t
 because other questions may be about it.
 - Then ask one question that tests the statement that belongs to your grade. After Follow up, ask \
 instead for what was vague in their answer, without saying what is missing. After Rephrase, ask \
-your question again in other, simpler words. Only one question: do not \
+your question again in other, simpler words. If they asked what kind of answer you want, tell \
+them, such as a reason or an example, but not what it is. Only one question: do not \
 join two, and do not add a second one. Ask why, how or what happens when, rather than for a name \
 or a number. The question comes last and ends with a question mark.
 - Never give away what a statement says, neither in the reaction nor in the question, also not as \
@@ -226,6 +230,9 @@ class Interviewer:
                 parts.append("The person did not answer.")
         parts.append(f"All of that was about this statement:\n{self._statement(claim_id)}")
         parts.append(f"The first line can only be: {' or '.join(verdicts)}.")
+        step = _possible_step(verdicts)
+        if step and len(verdicts) > 1:
+            parts.append(f"If there is nothing in the last answer to grade, it is {step}.")
         grades: dict[str | None, list[Grade]] = {}  # by the claim they lead to
         for grade, move in moves.items():
             if grade in verdicts:
@@ -261,6 +268,8 @@ class Interviewer:
         verdict: Grade | Step | None = None
         text = ""  # shown to the person, so it cannot be taken back
         done = interrupted = False
+        possible_step = _possible_step(verdicts)
+        decided = False  # by the app: Claude writes no first line
         retries = -1
         error_kind: str | None = "stopped"  # unless it ends in another way
 
@@ -273,16 +282,20 @@ class Interviewer:
             return piece
 
         try:
-            for _ in range(ATTEMPTS):
+            for _ in range(ATTEMPTS + bool(possible_step)):
                 retries += 1
                 answer = _Answer(verdicts)
                 goodbye = ""  # kept back until it is complete: it could hold a question
+                unasked = ""  # kept back too: it could still begin with a first line
                 async for item in self._session.send(prompt):
                     if isinstance(item, Reply):
                         interrupted = item.interrupted
                         continue
                     piece = answer.spoken(item)
                     if not piece:
+                        continue
+                    if decided:
+                        unasked += piece
                         continue
                     if answer.verdict in last:
                         goodbye += piece
@@ -292,6 +305,8 @@ class Interviewer:
                     answer.first = False
                     yield show(piece)
                 verdict = answer.verdict or verdict
+                if unasked := _LEADING_VERDICT.sub("", unasked):
+                    yield show(unasked)
                 if interrupted:
                     break
                 if goodbye and not _QUESTION_END.search(goodbye):
@@ -301,8 +316,20 @@ class Interviewer:
                     done = bool(_QUESTION_END.search(text))
                 if done:
                     break
+                # Never what Claude wrote: it can hold what the person said.
+                log_event(
+                    logging.WARNING,
+                    "ask.turn.unusable",
+                    claim=claim_id,
+                    problem="no question" if text else "first line",
+                    refused=answer.refused,
+                )
+                decided = False
                 if text:
                     prompt, verdicts = _ONLY_THE_QUESTION, ()
+                elif possible_step and (retries or answer.refused in _NOTHING_TO_GRADE):
+                    verdict, decided = possible_step, True
+                    prompt, verdicts = _STEP_ONLY[possible_step], ()
                 else:
                     prompt, verdict = f"That could not be used. {_form(verdicts)}", None
             if not done and not interrupted:
@@ -357,6 +384,15 @@ def _verdicts(exchanges: Sequence[Exchange], steps: bool) -> tuple[Grade | Step,
     return get_args(Grade)
 
 
+def _possible_step(verdicts: Sequence[Grade | Step]) -> Step | None:
+    """What to do when there is nothing to grade in the answer."""
+    return next((step for step in ("Rephrase", "Follow up") if step in verdicts), None)
+
+
+# First lines that say so, also when they are not possible this time.
+_NOTHING_TO_GRADE = ("Not answered", "Rephrase", "Follow up")
+
+
 def _split(verdict: Grade | Step | None) -> tuple[Grade | None, Step | None]:
     word = (verdict or "").casefold()
     return _GRADES.get(word), _STEPS.get(word)
@@ -381,11 +417,30 @@ _ONLY_THE_QUESTION = (
 )
 
 
+_NO_FIRST_LINE = (
+    "That could not be used. This time write no first line, only what you say to the person: a "
+    "short reaction without a grade, and then one question, which comes last and ends with a "
+    "question mark. It is about the same statement as your last question to them, and does not "
+    "give away what the statement says. "
+)
+_STEP_ONLY: dict[Step, str] = {
+    "Rephrase": f"{_NO_FIRST_LINE}Ask your last question again in other, simpler words. If they "
+    "asked what kind of answer you want, tell them, but not what it is.",
+    "Follow up": f"{_NO_FIRST_LINE}Ask for what was vague or missing in their answer, without "
+    "saying what it is.",
+}
+# In case Claude writes one anyway: the person must not see it.
+_LEADING_VERDICT = re.compile(
+    rf"\A\W*(?:{'|'.join([*_GRADES, *_STEPS]).replace(' ', '[ -]')})\W*?[:\n][\s*]*", re.IGNORECASE
+)
+
+
 class _Answer:
     """Splits what Claude writes, as it arrives, into the first line and what the person sees."""
 
     def __init__(self, verdicts: Sequence[Grade | Step]) -> None:
         self.verdict: Grade | Step | None = None
+        self.refused: Grade | Step | None = None  # a verdict that it cannot be this time
         self._verdicts = {verdict.casefold(): verdict for verdict in verdicts}
         self.first = True  # nothing of this answer was shown yet
         self._begun = False  # past the empty lines before the first word
@@ -399,8 +454,10 @@ class _Answer:
             match = _FIRST_LINE.fullmatch(line)
             if not ended or not match:  # the first line only: a later one could be spoken text
                 return ""
-            verdict = self._verdicts.get(match[1].casefold().replace("-", " "))
-            if verdict is None:  # not one that it can be this time
+            word = match[1].casefold().replace("-", " ")
+            verdict = self._verdicts.get(word)
+            if verdict is None:
+                self.refused = _GRADES.get(word) or _STEPS.get(word)
                 return ""
             self.verdict = verdict
             self._waiting = rest

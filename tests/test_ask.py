@@ -459,6 +459,56 @@ def test_a_step_that_was_taken_is_not_taken_again(line: str) -> None:
     assert f"only {CLEAR} or Not answered, then" in claude.prompts[1][1]
 
 
+NOT_CLEAR = Exchange("A-c1", "Why a cache?", "Secret: not clear. What type of answer?")
+NOT_CLEAR_AGAIN = replace(REPHRASED, answer="Still not clear")
+
+
+@pytest.mark.parametrize(
+    ("exchanges", "step"),
+    [([NOT_CLEAR], "Rephrase"), ([NOT_CLEAR, NOT_CLEAR_AGAIN], "Follow up")],
+)
+@pytest.mark.parametrize(
+    ("unusable", "calls"),
+    [
+        (["Not answered\nSomething else?"], 2),  # Claude has said that there is nothing to grade
+        (["I am after a reason. ", "Why is it there?"], 3),  # no first line, twice
+        (["Rephrase: I am after a reason. Why is it there?"], 3),
+        ([f"{'Follow up'}\n"], 3),
+    ],
+)
+@pytest.mark.parametrize("line", ["", "Rephrase\n", "**Follow-up:** "])
+def test_a_question_that_is_not_clear_is_asked_again_whatever_claude_writes(
+    settings: Settings,
+    exchanges: list[Exchange],
+    step: str,
+    unusable: list[str],
+    calls: int,
+    line: str,
+) -> None:
+    good = [*f"{line}I am after a reason. Why is it there?"]
+    claude = FakeModelClient({ROLE: [*[unusable] * (calls - 1), good]})
+    pieces, asked = answer(claude, NEXT, exchanges, steps=True)
+    assert asked == Asked("I am after a reason. Why is it there?", None, step=step)  # type: ignore[arg-type]
+    assert f"nothing in the last answer to grade, it is {step}." in claude.prompts[0][1]
+    assert "write no first line" in claude.prompts[-1][1]
+    entry = turns_logged(settings)[-1]
+    assert (entry["step"], entry["retries"], entry["error"]) == (step, calls - 1, None)
+    log = settings.log_file.read_text("utf-8")
+    assert log.count("ask.turn.unusable") == calls - 1
+    assert "Secret" not in log and "reason" not in log
+
+
+def test_a_step_that_the_app_decided_on_can_still_miss_its_question() -> None:
+    claude = FakeModelClient({ROLE: [["Not answered\nWhy?"], ["I am after a reason."], ["Why?"]]})
+    pieces, asked = answer(claude, NEXT, [NOT_CLEAR], steps=True)
+    assert pieces == ["I am after a reason.", " Why?"]
+    assert asked.step == "Rephrase"
+    claude = FakeModelClient({ROLE: [["Hm"], ["Hm"], [" "], ["Why?"]]})
+    with pytest.raises(ModelError, match="did not ask a question in a usable way"):
+        answer(claude, NEXT, [NOT_CLEAR], steps=True)
+    assert len(claude.prompts) == 3
+
+
 def test_claude_gets_all_that_was_said_about_the_claim() -> None:
     claude = FakeModelClient({ROLE: [["Met\nWhy?"]]})
     exchanges = [SILENT, REPHRASED, FOLLOWED]

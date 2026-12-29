@@ -102,6 +102,8 @@ def until(websocket: WebSocketTestSession, state: str) -> list[Message]:
     """All that the server sends before it says this state, without the other states."""
     messages: list[Message] = []
     while (message := websocket.receive_json()).get("state") != state:
+        # Nothing follows until the page says what to do, so the test would wait for ever.
+        assert message.get("state") != "failed", messages
         messages.append(message)
     return [message for message in messages if message["type"] != "state"]
 
@@ -239,6 +241,30 @@ def test_silence_gets_the_prompt_and_then_the_question_in_other_words(
         ("Well. Question 2?", "Rephrase"),
         ("Now I know", None),
     ]
+
+
+def test_a_question_that_is_not_clear_is_asked_in_other_words(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As in Larry's first interview, if Claude says Not answered, which it cannot be yet."""
+    monkeypatch.setattr(controller, "SILENCE_SECONDS", 0.5)
+    with page(Claude("Not answered", "Not answered")) as websocket:
+        begin(websocket, workspace)
+        assert websocket.receive_json()["text"] == SILENCE_PROMPT
+        assert websocket.receive_json() == {"type": "end"}
+        unclear = "It is not clear. What type of answer are you looking for?"
+        assert say(websocket, unclear) == "Well. Question 3?"
+        websocket.send_json({"type": "finish"})
+        until(websocket, "idle")
+    interview = the_interview(settings)
+    assert said(interview)[1:] == [
+        (SILENCE_PROMPT, "Silence prompt"),
+        (unclear, None),
+        ("Well. Question 3?", "Rephrase"),
+    ]
+    assert len(interview.moves) == 1
 
 
 def test_after_a_failure_the_interview_goes_on_when_the_user_says_so(
