@@ -101,12 +101,12 @@ def asked_claims(interview: Interview) -> list[AskedClaim]:
 
 
 def _question(move: SavedMove, turns: tuple[Turn, ...]) -> Turn:
-    """The first complete turn of the interviewer: an interrupted one is no question.
+    """The first question about its claim, never a later one, such as a rephrase.
 
     ``turns``: only those of the move, so that it never gets the question of the next one.
     """
     for turn in turns:
-        if turn.speaker == "interviewer" and turn.interrupted_at is None:
+        if turn.asks_first:
             return turn
     raise InterviewError(f"The transcript has no question for move {move.number} of the policy log")
 

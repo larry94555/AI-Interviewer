@@ -6,6 +6,7 @@ the reason.
 """
 
 import logging
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import partial
@@ -91,10 +92,10 @@ def check_structure(interview: Interview, lines: list[bytes]) -> GateResult:
                 failures.append(Failure("schema", f"it is damaged:{explain(error)}", number))
     checks = [Check("schema", len(records), len(failures))]
 
-    end_problem = _end_problem(interview)
-    if end_problem:
-        failures.append(Failure("end", end_problem))
-    checks.append(Check("end", int(not end_problem), int(bool(end_problem))))
+    for name, wrong in (("end", _end_problem(interview)), ("policy", _policy_problem(interview))):
+        if wrong:
+            failures.append(Failure(name, wrong))
+        checks.append(Check(name, int(not wrong), int(bool(wrong))))
 
     asked = {claim.move.number: claim for claim in asked_claims(interview)}
     topics = {claim.id: topic.id for _, topic in interview.tree.walk() for claim in topic.claims}
@@ -117,14 +118,12 @@ def check_structure(interview: Interview, lines: list[bytes]) -> GateResult:
 
 
 def _end_problem(interview: Interview) -> str | None:
-    """A claim is only left open if the saved end and the transcript both say so (GRADE-4)."""
+    """It must be over (GATE-S1), and the saved end and the transcript must agree on what was left
+    open (GRADE-4)."""
     shown = interview.left_open
     if interview.end is None:
-        if shown is None:
-            return None
         return (
-            f"the transcript has no answer to the last claim, {shown}, but how the interview ended "
-            "is not saved, such as after a crash, so nothing confirms that it was left open"
+            "how it ended is not saved, such as after a crash, so nothing confirms that it is over"
         )
     saved = interview.end.left_open
     if saved == shown:
@@ -133,6 +132,14 @@ def _end_problem(interview: Interview) -> str | None:
         f"the claim left open is {saved or 'none'} by the saved end of the interview, but "
         f"{shown or 'none'} by the transcript"
     )
+
+
+def _policy_problem(interview: Interview) -> str | None:
+    """The policy never asks about a claim again, so each has one grade in each run (GRADE-4)."""
+    counts = Counter(move.claim_id for move in interview.moves)
+    if again := [claim_id for claim_id, count in counts.items() if count > 1]:
+        return f"the policy log has more than one move for: {', '.join(again)}"
+    return None
 
 
 def _id_problem(interview: str, topics: dict[str, str], record: ScoringInput) -> str | None:

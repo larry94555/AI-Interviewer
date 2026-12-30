@@ -18,7 +18,7 @@ from test_interview_store import (  # noqa: F401
 from interviewer.cli import main
 from interviewer.config import Settings
 from interviewer.gate import GateResult, check_structure, run_gate
-from interviewer.interview_store import END_FILE, Interview, InterviewError
+from interviewer.interview_store import END_FILE, Interview, InterviewError, load_interview
 from interviewer.policy import Move
 from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE, asked_claims
 
@@ -70,6 +70,7 @@ def test_right_records_pass(talk: Interview) -> None:
     assert counts(result) == {
         "schema": (3, 0),
         "end": (1, 0),
+        "policy": (1, 0),
         "ids": (3, 0),
         "left open": (3, 0),
         "question": (3, 0),
@@ -108,6 +109,7 @@ def test_a_wrong_record_is_rejected_with_its_reason(
     talk: Interview, move: int, changes: dict[str, Any], name: str, reason: str
 ) -> None:
     good = record(talk, 3)
+    talk.finish("user")
     result = check(talk, record(talk, move, **changes), good)
     (failure,) = result.failures
     assert (failure.check, failure.line) == (name, 1)
@@ -120,6 +122,7 @@ def test_a_wrong_record_is_rejected_with_its_reason(
 
 
 def test_a_damaged_line_is_named_and_the_others_are_kept(talk: Interview) -> None:
+    talk.finish("user")
     good = json.dumps(record(talk)).encode()
     result = check_structure(talk, [good, b'{"interview"', b"\xff", b"", good, b""])
     assert [(failure.check, failure.line) for failure in result.failures] == [
@@ -143,11 +146,15 @@ def test_a_record_for_a_claim_left_open_is_rejected(talk: Interview, saved_quest
     assert counts(result)["end"] == (1, 0)
 
 
-def test_only_the_last_move_can_be_left_open(talk: Interview) -> None:
-    ask(talk, "A-c1")  # the policy never asks the same again, but a damaged log could say so
+@pytest.mark.parametrize("answers", [(), ("It caches it.",)])
+def test_a_claim_that_was_asked_twice_is_a_problem(
+    talk: Interview, answers: tuple[str, ...]
+) -> None:
+    ask(talk, "A-c1", *answers)  # the policy never does that, but a damaged log could say so
     talk.finish("user")
-    assert talk.left_open == "A-c1"
-    assert check(talk, record(talk)).failures == ()
+    (failure,) = check(talk, record(talk)).failures
+    assert (failure.check, failure.line, failure.record) == ("policy", None, None)
+    assert failure.reason == "the policy log has more than one move for: A-c1"
 
 
 @pytest.mark.parametrize(
@@ -173,11 +180,26 @@ def test_the_saved_end_and_the_transcript_must_agree(
     assert len(result.records) == 1
 
 
-def test_without_a_saved_end_nothing_confirms_that_a_claim_was_left_open(talk: Interview) -> None:
-    assert check(talk).failures == ()  # the last claim has an answer
-    ask(talk, "B-c1")
+@pytest.mark.parametrize("last_answered", [True, False])
+def test_without_a_saved_end_nothing_confirms_that_it_is_over(
+    talk: Interview, last_answered: bool
+) -> None:
+    if not last_answered:
+        ask(talk, "B-c1")
     (failure,) = check(talk).failures
-    assert failure.check == "end" and "how the interview ended is not saved" in failure.reason
+    assert failure.check == "end" and "how it ended is not saved" in failure.reason
+
+
+@pytest.mark.parametrize("kind", ["Silence prompt", "Follow up", "Rephrase"])
+def test_only_a_first_question_counts_as_the_question(talk: Interview, kind: str) -> None:
+    file = talk.folder / "transcript.jsonl"
+    first, second, third, *rest = map(json.loads, file.read_text("utf-8").splitlines())
+    first["interrupted_at"] = 4
+    third["kind"] = kind
+    lines = [json.dumps(turn) for turn in (first, second, third, *rest)]
+    file.write_text("\n".join(lines) + "\n", "utf-8")
+    with pytest.raises(InterviewError, match="no question for move 1"):
+        check_structure(load_interview(talk.folder), [])
 
 
 def test_the_command_checks_what_the_grader_wrote(
@@ -209,7 +231,7 @@ def test_the_command_checks_what_the_grader_wrote(
         "but the record has 2\n"
     ) in output
     assert f"{INPUTS_FILE}, line 2: it is damaged:" in output
-    assert "The interview: the transcript has no answer to the last claim, B-c1" in output
+    assert "The interview: how it ended is not saved" in output
     assert "has problems in its grades: 3" in error
     logged = [
         (event["name"], event["passed"], event["failed"])
@@ -218,6 +240,7 @@ def test_the_command_checks_what_the_grader_wrote(
     assert logged == [
         ("schema", 8, 1),
         ("end", 0, 1),
+        ("policy", 1, 0),
         ("ids", 8, 0),
         ("left open", 8, 0),
         ("question", 8, 0),

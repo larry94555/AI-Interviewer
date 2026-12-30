@@ -103,6 +103,11 @@ class Turn(_Model):
             raise ValueError("interrupted_at is after the end of the text")
         return self
 
+    @property
+    def asks_first(self) -> bool:
+        """Whether it can be the first question about a claim: complete, and of no other kind."""
+        return self.speaker == "interviewer" and self.interrupted_at is None and self.kind is None
+
 
 class LiveScores(_Model):
     """The provisional grade of an answer, and the scores with it. They only steer (ASK-2)."""
@@ -118,7 +123,7 @@ class SavedMove(_Model):
 
     number: PositiveInt  # from 1
     time: AwareDatetime
-    turn: PositiveInt  # the first complete turn of the interviewer from this one on asks it
+    turn: PositiveInt  # the first question from this one on, see ``Turn.asks_first``
     topic_id: str
     claim_id: str
     reason: str
@@ -177,8 +182,7 @@ class Interview:
             return None
         last = self._moves.saved[-1]
         turns = self._turns.saved[last.turn - 1 :]
-        asked = any(t.speaker == "interviewer" and t.interrupted_at is None for t in turns)
-        return None if asked else last
+        return None if any(turn.asks_first for turn in turns) else last
 
     @property
     def left_open(self) -> str | None:
