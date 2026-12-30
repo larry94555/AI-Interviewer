@@ -168,7 +168,8 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
     asked = asked_claims(interview)
     leaks = grading.leaks if asked else ()  # then there is nothing to check
     # No failure: it says nothing about the grades, so the scores can be final without the leaks.
-    if wrong := stored_leaks_problem(interview, asked, leaks or ()):
+    wrong = grading.leaks_damage or stored_leaks_problem(interview, asked, leaks or ())
+    if asked and wrong:
         leaks = None
         result = replace(result, leaks_problem=wrong)
         log_event(logging.WARNING, "gate.leaks_unusable")

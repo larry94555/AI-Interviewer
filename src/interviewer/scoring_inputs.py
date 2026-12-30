@@ -4,6 +4,7 @@
 ``grading.json`` what they were made with. Both are in the folder of the interview.
 """
 
+import json
 import logging
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -16,6 +17,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     PositiveInt,
+    PrivateAttr,
     ValidationError,
     field_validator,
 )
@@ -98,6 +100,12 @@ class Grading(_Model):
     stated: StatedScores | None = None  # None also if no claim was asked
     regraded: AwareDatetime | None = None  # when records that the gate rejected were taken out
     leaks: tuple[Leak, ...] | None = None  # None: not checked, such as after an error of that call
+    # Not in the file: why the leaks there could not be read, so that they are None here.
+    _leaks_damage: str | None = PrivateAttr(default=None)
+
+    @property
+    def leaks_damage(self) -> str | None:
+        return self._leaks_damage
 
     def goes_on(self, other: "Grading") -> bool:
         """Whether the grades of the other one can be used together with those of this one."""
@@ -189,11 +197,19 @@ def load_grading(folder: Path) -> Grading | None:
     if not file.exists():
         return None
     try:
-        return Grading.model_validate_json(file.read_bytes())
+        data = file.read_bytes()
     except OSError as error:
         raise _load_error(file, f"cannot read it: {error.strerror}") from error
+    try:
+        return Grading.model_validate_json(data)
     except ValidationError as error:
-        raise _load_error(file, f"it is damaged:{explain(error)}") from error
+        if any(problem["loc"][:1] != ("leaks",) for problem in error.errors()):
+            raise _load_error(file, f"it is damaged:{explain(error)}") from error
+        # The grades do not need the leaks, so only those are not used.
+        rest = {name: value for name, value in json.loads(data).items() if name != "leaks"}
+        grading = Grading.model_validate_json(json.dumps(rest))
+        grading._leaks_damage = f"it is damaged:{explain(error)}"
+        return grading
 
 
 def load_inputs(folder: Path) -> list[ScoringInput]:

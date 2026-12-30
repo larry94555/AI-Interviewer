@@ -243,6 +243,58 @@ def test_the_gate_does_not_flag_a_stored_leak_that_is_not_there(
     assert len(client.about_leaks) == 1 and client.asked == []
 
 
+def _with_leaks(folder: Path, stored: Any, **changes: Any) -> None:
+    file = folder / GRADING_FILE
+    grading = json.loads(file.read_text("utf-8")) | {"leaks": stored} | changes
+    file.write_text(json.dumps(grading), "utf-8")
+
+
+@pytest.mark.parametrize(
+    ("stored", "problem"),
+    [
+        ([{"claim_id": "A-c1", "turn": 1}], "quote: Field required"),
+        ([{"claim_id": "A-c1", "turn": "1", "quote": "it"}], "turn: Input should be"),
+        ("none", "leaks: Input should be"),
+    ],
+)
+def test_leaks_that_cannot_be_read_take_nothing_from_the_scores(
+    leaking: Interview,
+    run: Run,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    stored: Any,
+    problem: str,
+) -> None:
+    assert run("grade", LeakFinder(leaks())) == 0
+    assert run("gate", Grader()) == 0
+    before = saved_scores(leaking.folder)
+    _with_leaks(leaking.folder, stored)
+    capsys.readouterr()
+    assert run("gate", Grader()) == 0
+    scores = saved_scores(leaking.folder)
+    assert not scores.provisional and scores == before.model_copy(update={"leaks": None})
+    output = capsys.readouterr().out
+    assert "cannot be used: it is damaged:" in output and problem in output
+    # Only the check is made again.
+    client = LeakFinder(leaks())
+    assert run("grade", client) == 0
+    assert len(client.about_leaks) == 1 and client.asked == []
+    assert run("gate", Grader()) == 0
+    assert saved_scores(leaking.folder) == before
+
+
+def test_other_damage_is_still_refused_beside_damaged_leaks(
+    leaking: Interview,
+    run: Run,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert run("grade", LeakFinder(leaks())) == 0
+    _with_leaks(leaking.folder, "none", runs=0)
+    for command in ("gate", "grade"):
+        assert run(command, Grader()) == 1
+        assert "runs: Input should be greater than 0" in capsys.readouterr().err
+    assert not (leaking.folder / SCORES_FILE).exists()
+
+
 def test_a_leaking_question_that_got_no_answer_is_flagged(
     interview: Interview,  # noqa: F811
     run: Run,  # noqa: F811
