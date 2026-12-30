@@ -154,7 +154,7 @@ All features start as **Planned** unless marked Conditional.
 | GATE-S5 | **Combine runs:** majority grade per claim with agreement rate; no majority is flagged for human review and counted at the median grade. | M1 | 5.9 | Planned |
 | GATE-S6 | **Calculate** topic scores, Mastery and Accuracy (with each P_t). | M1 | 5.9 | Changed (Larry's scoring rule, 2026-12-14) |
 | GATE-S7 | **Cross check** against the scores Claude stated; differences go in the audit; the gate's numbers are always the ones reported. | M1 | 5.9 | Planned |
-| GATE-S8 | **No silent drops:** failed records are listed with the reason, and the report marks scores **provisional** until they are fixed (regrade or override) and the gate is run again. After a crash the interview has no saved end; the person can confirm that it is over, which saves one *(default)*. | M1 | 5.9 | Planned |
+| GATE-S8 | **No silent drops:** failed records are listed with the reason, and the report marks scores **provisional** until they are fixed (regrade or override) and the gate is run again. After a crash the interview has no saved end; the person can confirm that it is over, which saves one (Larry, 2026-12-30). | M1 | 5.9 | Planned |
 | GATE-S9 | Records every step of the calculation for the audit. | M1 | 5.9 | Planned |
 
 ## 11. Storage, transcript and audit
@@ -278,6 +278,7 @@ Listed so that the scope is explicit. Moving one of these into the list above is
 
 | Date | Change |
 |---|---|
+| 2026-12-30 | Decision (Larry): after a crash of the app, the person can confirm that the interview is over, so that its scores can become final (GATE-S8, built in R46). Rejected: leaving them provisional for good. |
 | 2026-12-30 | R44: GATE-S3 and GATE-S4 Done. `interviewer gate` also checks that each quote is in the answer that it names, word for word at its place, that every asked claim has one record of each run, and that the points of the topics add up to the share of each level. |
 | 2026-12-29 | R43: GATE-S2 Done, GATE-S1 In progress. `interviewer gate` checks each of the grader's records against the topic tree, the policy log and the transcript, without Claude, and names every one that it rejects with the reason. From Codex's review: a policy log with two moves for a claim is a problem, only a first question counts as the question of a claim, and an interview without a saved end, such as after a crash, is a problem until the person confirms that it is over (GATE-S8, R46) *(default)*. |
 | 2026-12-29 | R42: GRADE-1 to GRADE-5, MODEL-6, MODEL-7 and MODEL-9 Done, MODEL-4 and STORE-1 updated. `interviewer grade` has the grader's model grade every asked claim three times, with quotes that the app looks up in the person's turns. A claim that was left open gets no grade, and one without an answer is Not answered without a call to Claude. STORE-1 gets a file `grading.json`, for the model, the version of the prompts and the scores that the grader states *(default)*. From Codex's review: grades made with and without the lines of the content are never mixed, and the grader gets the interview's own priors, calibration and δ for the scores it states. |

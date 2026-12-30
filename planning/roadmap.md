@@ -82,6 +82,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R31 | **Decided** 2026-12-28 (Larry): the limits on a topic tree (topics, levels, amount of content) are the user's choice, because the app is meant for users who prepare for AI interviews. They are in `interviewer.toml` (R31), and a settings page in the app changes them (R36a). Rejected: limits fixed in the code. |
 | R40 | **Decided** 2026-12-14 (Larry): target Accuracy 90 by default, set in `interviewer.toml`, to be lowered if interviews run too long. |
 | R40 | **Decided** 2026-12-14 (Larry): an interview stops at the time budget, or earlier only when every topic it can still reach is covered to the target Accuracy. Accuracy alone never stops it. Rejected: stopping as soon as Accuracy reaches the target, which would leave unreached topics at 0. |
+| R46 | **Decided** 2026-12-30 (Larry): after a crash of the app, the person can confirm that the interview is over, so that its scores can become final (GATE-S8). Rejected: leaving the scores of such an interview provisional for good, although every answer before the crash is saved. |
 
 ## Milestone 1: Claude access and the gates
 
@@ -513,7 +514,7 @@ After the interview: the configured grader model grades every answer with verbat
 ### R46. No silent drops and automatic regrade (Medium) · items GATE-S8, GRADE-7
 - Failed records are listed with the reason; scores are marked **provisional** until they are fixed.
 - Records that fail are regraded automatically once, then the gate runs again.
-- Added from Codex's review, 2026-12-30: after a crash an interview has no saved end, and the gate cannot tell it from one that still goes on. A command lets the person confirm that it is over, and saves its end with `Interview.finish`, which works out `left_open` from the transcript and refuses an interview that has an end already. Then the scores need not stay provisional *(default)*.
+- Added from Codex's review, 2026-12-30: after a crash an interview has no saved end, and the gate cannot tell it from one that still goes on. A command lets the person confirm that it is over, and saves its end with `Interview.finish`, which works out `left_open` from the transcript and refuses an interview that has an end already. Then the scores need not stay provisional (decision row R46).
 - Log lines: `gate.failed_record`, `grade.regrade`.
 - **Can show:** a test with a bad quote triggers a regrade; if it still fails, `scores.json` is marked provisional and lists the record; an interview without `end.json` passes the gate once the person has confirmed that it is over.
 
