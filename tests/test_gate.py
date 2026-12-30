@@ -422,6 +422,7 @@ def test_the_command_checks_what_the_grader_wrote(
         ("answers", 7, 1),
         ("quotes", 7, 0),
         ("runs", 2, 1),
+        ("grading", 1, 0),
     ]
 
 

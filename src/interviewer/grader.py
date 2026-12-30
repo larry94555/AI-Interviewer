@@ -9,8 +9,7 @@ import logging
 import re
 import time
 from collections import defaultdict
-from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import suppress
 from dataclasses import astuple, dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -24,11 +23,10 @@ from interviewer.ask import claim_sources
 from interviewer.calibration import NOT_CALIBRATED
 from interviewer.config import Settings
 from interviewer.estimate import UNIFORM_PRIOR
-from interviewer.gate import GateResult
+from interviewer.gate import SCORES_FILE, GateResult, run_gate
 from interviewer.ingest import ContentError
 from interviewer.interview_store import Interview, InterviewError, Turn, load_interview
 from interviewer.jobs import work_through
-from interviewer.locks import LockError, one_at_a_time
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelSession
 from interviewer.model_config import ModelConfig
@@ -43,6 +41,8 @@ from interviewer.scoring_inputs import (
     keep_inputs,
     load_grading,
     load_inputs,
+    one_grading,
+    read_inputs,
     save_grading,
     save_inputs,
     scoring_snapshot,
@@ -53,7 +53,6 @@ from interviewer.tree import TreeError, topic_weights
 
 ROLE = "grader"
 RUNS = 3  # each in a session of its own, side by side
-GRADING_LOCK = "grading.lock"  # in the folder of all interviews
 
 # Change it with any change to what Claude is told below.
 PROMPTS_VERSION = "grader-2"
@@ -144,7 +143,7 @@ async def grade_interview(
     """Grade the interview in this folder. Each grade is saved at once, and never made again."""
     folder = folder.resolve()  # its name is the id of the interview
     interview = load_interview(folder)  # first: else a lock file could be made beside any folder
-    with _one_grading(folder):
+    with one_grading(folder):
         return await _Grader(client, models, settings, interview).run()
 
 
@@ -155,6 +154,9 @@ async def regrade(
 
     ``result``: what the gate said about the grades as they are now. False: nothing was graded, and
     if the user should know why, that was printed.
+
+    If it stops halfway, ``scores.json`` has the provisional scores of the grades that there are by
+    then, and says that the grading is not finished (GATE-S8).
     """
     if not result.only_grades_failed:
         return False
@@ -165,19 +167,14 @@ async def regrade(
         print("Grades of another interview are not graded again. Was this folder renamed?")
         return False
     interview = load_interview(folder)
-    with _one_grading(folder):
-        return await _Grader(client, models, settings, interview).regrade(result)
-
-
-@contextmanager
-def _one_grading(folder: Path) -> Iterator[None]:
     try:
-        with one_at_a_time(folder.parent / GRADING_LOCK):
-            yield
-    except LockError as error:
-        raise InterviewError(f"Another interview is being graded. Try again later ({error})") from (
-            error
-        )
+        with one_grading(folder):
+            return await _Grader(client, models, settings, interview).regrade(result)
+    except BaseException:  # also Ctrl+C
+        with suppress(InterviewError, TreeError):  # what stopped it matters more
+            if run_gate(folder).scores:
+                print(f"{SCORES_FILE} has the provisional scores of the grades so far.")
+        raise
 
 
 class _Grader:
@@ -224,9 +221,11 @@ class _Grader:
 
     async def regrade(self, result: GateResult) -> bool:
         before = load_grading(self._folder)
-        if before is None or before.ended is None or before.ended != result.graded:
+        inputs = read_inputs(self._folder)
+        if before is None or before.ended != result.graded or inputs != result.inputs:
             raise InterviewError(
-                f"{self._folder} was graded meanwhile: run `interviewer gate` again"
+                f"The grades of {self._folder} were changed meanwhile, so none are made again: run "
+                "`interviewer gate` again"
             )
         if before.regraded:
             print("The rejected grades were made again once already, so that is not done again.")
@@ -239,7 +238,7 @@ class _Grader:
             )
             return False
         now = datetime.now(UTC)
-        copy = keep_inputs(self._folder, now)
+        copy = keep_inputs(self._folder, inputs, now)
         kept = [
             entry
             for claim in result.claims

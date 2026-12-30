@@ -30,10 +30,12 @@ from interviewer.interview_store import (
     InterviewError,
     load_interview,
 )
+from interviewer.locks import one_at_a_time
 from interviewer.model import ModelError
 from interviewer.model_config import ModelConfig
 from interviewer.scoring_inputs import (
     GRADING_FILE,
+    GRADING_LOCK,
     INPUTS_FILE,
     Evidence,
     load_grading,
@@ -102,6 +104,7 @@ def test_a_bad_quote_is_graded_again(
     scores = saved_scores(folder)
     assert (scores.provisional, scores.problems) == (False, ())
     assert scores.claims[0].runs == ("Met", "Not met", "Met")
+    assert scores.graded
     grading = load_grading(folder)
     assert grading and grading.regraded and grading.ended == scores.graded
     assert grading.regraded < scores.graded
@@ -190,10 +193,52 @@ def test_a_regrade_that_stops_can_be_finished(
     client = Grader()
     assert run("grade", client) == 0
     assert len(client.asked) == 2
+    assert "graded already" not in capsys.readouterr().out
     client = Grader()
     assert run("gate", client) == 0
     assert client.asked == []
     assert not saved_scores(folder).provisional
+
+
+def _two_bad_quotes(records: list[dict[str, Any]]) -> None:
+    bad_quote(records)  # of A-c1
+    records[7]["evidence"][0]["end"] -= 1  # of A-c3, in the same run
+
+
+@pytest.mark.parametrize(
+    ("script", "ungraded"),
+    [
+        # The first is made again, then the second fails.
+        ((graded("Met", (4, "caches it")), ModelError("no answer")), ["A-c3"]),
+        # Both are made again, then the stated scores fail.
+        ((graded("Met", (4, "caches it")), graded("Met", (9, "caches it")), ModelError("no")), []),
+    ],
+)
+def test_the_scores_fit_the_grades_when_a_regrade_stops(
+    folder: Path, run: Run, script: tuple[dict[str, Any] | Exception, ...], ungraded: list[str]
+) -> None:
+    change(folder, _two_bad_quotes)
+    assert run("gate", Grader(*script)) == 1
+    scores = saved_scores(folder)
+    assert scores.provisional and scores.graded is None
+    usable = [claim for claim in ("A-c1", "B-c2", "A-c3") if claim not in ungraded]
+    assert [claim.claim_id for claim in scores.claims] == usable
+    # No line of the file as it was before.
+    checks = ["runs"] * len(ungraded) + ["grading"]
+    assert [(entry.check, entry.line) for entry in scores.problems] == [(c, None) for c in checks]
+    assert "run `interviewer grade` for the rest" in scores.problems[-1].reason
+
+    # The gate again, before the rest is graded: the same, and nothing is retried.
+    client = Grader()
+    assert run("gate", client) == 1
+    assert client.asked == [] and saved_scores(folder) == scores
+
+    client = Grader()
+    assert run("grade", client) == 0
+    assert len(client.asked) == len(ungraded) + 1
+    assert run("gate", Grader()) == 0
+    scores = saved_scores(folder)
+    assert not scores.provisional and scores.graded and len(scores.claims) == 3
 
 
 def _other_interview(folder: Path) -> None:
@@ -235,19 +280,51 @@ def test_nothing_is_graded_again_if_that_would_not_help(
     assert saved_scores(folder).provisional
 
 
-def test_grades_that_changed_since_the_check_are_not_touched(
-    folder: Path,
-    settings: Settings,  # noqa: F811
-    models: ModelConfig,  # noqa: F811
-) -> None:
-    before = change(folder, bad_quote)
-    result = run_gate(folder)
+def _graded_later(folder: Path) -> None:
     file = folder / GRADING_FILE
     changed = json.loads(file.read_text("utf-8")) | {"ended": "2026-12-30T12:00:00Z"}
     file.write_text(json.dumps(changed), "utf-8")
-    with pytest.raises(InterviewError, match="was graded meanwhile"):
-        asyncio.run(grader.regrade(Grader(), models, settings, folder, result))
+
+
+def _corrected_by_hand(folder: Path) -> None:
+    def correct(records: list[dict[str, Any]]) -> None:
+        records[1]["evidence"][0]["end"] += 1
+
+    change(folder, correct)
+
+
+@pytest.mark.parametrize("edit", [_graded_later, _corrected_by_hand])
+def test_grades_that_changed_since_the_check_are_not_touched(
+    folder: Path,
+    edit: Callable[[Path], None],
+    settings: Settings,  # noqa: F811
+    models: ModelConfig,  # noqa: F811
+) -> None:
+    change(folder, bad_quote)
+    result = run_gate(folder)
+    edit(folder)
+    before = (folder / INPUTS_FILE).read_bytes()
+    client = Grader()
+    with pytest.raises(InterviewError, match="were changed meanwhile"):
+        asyncio.run(grader.regrade(client, models, settings, folder, result))
+    assert client.asked == []
     assert (folder / INPUTS_FILE).read_bytes() == before
+    assert list(folder.glob("scoring_inputs-*")) == []
+
+
+def test_the_gate_waits_for_a_grading(
+    folder: Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert run("gate", Grader()) == 0
+    scores = saved_scores(folder)
+    monkeypatch.setattr("interviewer.locks.LOCK_SECONDS", 0.05)
+    with one_at_a_time(folder.parent / GRADING_LOCK):
+        assert run("gate", Grader()) == 1
+    assert "Another interview is being graded" in capsys.readouterr().err
+    assert saved_scores(folder) == scores
 
 
 def test_a_copy_that_cannot_be_made_stops_the_regrade(
@@ -261,7 +338,7 @@ def test_a_copy_that_cannot_be_made_stops_the_regrade(
     def full(*_: object) -> None:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr("interviewer.scoring_inputs.shutil.copyfile", full)
+    monkeypatch.setattr(Path, "write_bytes", full)
     assert run("gate", Grader()) == 1
     assert "No space left on device" in capsys.readouterr().err
     assert (folder / INPUTS_FILE).read_bytes() == before

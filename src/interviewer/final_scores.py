@@ -96,7 +96,7 @@ class FinalScores(_Model):
     provisional: bool  # there are problems, so the scores can still change (GATE-S8)
     problems: tuple[Problem, ...]
     version: str  # of the app that worked them out
-    graded: AwareDatetime  # when the grading that they are from was finished
+    graded: AwareDatetime | None  # when the grading that they are from was finished. None: not yet
     snapshot: SavedSnapshot
     # As they are shown.
     mastery: float
@@ -133,7 +133,7 @@ def combine_runs(records: Iterable[ScoringInput]) -> ClaimGrade:
 def final_scores(
     interview: Interview,
     claims: Sequence[ClaimGrade],
-    graded: AwareDatetime,
+    graded: AwareDatetime | None,
     stated: StatedScores | None,
     problems: Sequence[Problem] = (),
 ) -> FinalScores:

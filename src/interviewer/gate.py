@@ -26,7 +26,8 @@ from interviewer.scoring_inputs import (
     ScoringInput,
     asked_claims,
     load_grading,
-    read_lines,
+    one_grading,
+    read_inputs,
     scoring_snapshot,
 )
 from interviewer.summaries import save
@@ -38,6 +39,8 @@ SCORES_FILE = "scores.json"
 _NEEDED = {"policy", "weights"}
 # These are about the interview, not its grades, so no new grades mend them.
 _ABOUT_THE_INTERVIEW = {"end", *_NEEDED}
+# A regrade stopped, so only `interviewer grade` goes on with it: nothing is retried by itself.
+_UNFINISHED = "grading"
 
 
 @dataclass(frozen=True)
@@ -78,13 +81,14 @@ class GateResult:
     failures: tuple[Failure, ...]
     claims: tuple[ClaimRecords, ...] = ()  # every one that was asked, from ``check_runs``
     graded: datetime | None = None  # when the grading that was checked was finished
+    inputs: bytes = b""  # scoring_inputs.jsonl as it was checked
     scores: FinalScores | None = None  # provisional if something failed; None: cannot be made
 
     @property
     def only_grades_failed(self) -> bool:
         """Whether something failed that new grades can mend."""
         failed = {failure.check for failure in self.failures}
-        return bool(failed) and not failed & _ABOUT_THE_INTERVIEW
+        return bool(failed) and not failed & {*_ABOUT_THE_INTERVIEW, _UNFINISHED}
 
 
 def run_gate(folder: Path) -> GateResult:
@@ -100,19 +104,20 @@ def run_gate(folder: Path) -> GateResult:
     folder = folder.resolve()  # its name is the id of the interview
     scoring_snapshot(folder, load_info(folder))
     file = folder / SCORES_FILE
-    try:
-        result = _run_gate(folder, file)
-    except (InterviewError, TreeError) as error:
+    with one_grading(folder):  # so that the files and the scores are all of the same grading
         try:
+            result = _run_gate(folder, file)
+        except (InterviewError, TreeError) as error:
+            try:
+                _remove(file)
+            except InterviewError as left:
+                raise InterviewError(
+                    f"{error}\nThe scores from before are still there: {left}"
+                ) from error
+            raise
+        if result.scores is None:
             _remove(file)
-        except InterviewError as left:
-            raise InterviewError(
-                f"{error}\nThe scores from before are still there: {left}"
-            ) from error
-        raise
-    if result.scores is None:
-        _remove(file)
-    return result
+        return result
 
 
 def _run_gate(folder: Path, file: Path) -> GateResult:
@@ -122,7 +127,7 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
     grading = load_grading(folder)
     if grading is None:
         raise InterviewError(f"{folder} is not graded yet: run `interviewer grade` first")
-    if grading.ended is None:
+    if grading.ended is None and not grading.regraded:
         raise InterviewError(
             f"The grading of {folder} is not finished: run `interviewer grade` again for the rest"
         )
@@ -131,8 +136,11 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
             f"The transcript in {folder} had {grading.turns} turns when it was graded, and has "
             f"{len(interview.turns)} now: run `interviewer grade` again"
         )
-    result = check_records(interview, read_lines(folder))
-    result = replace(check_runs(interview, result, grading.runs), graded=grading.ended)
+    inputs = read_inputs(folder)
+    result = check_records(interview, inputs.split(b"\n"))
+    result = check_runs(interview, result, grading.runs)
+    result = _check_finished(result, grading.ended is not None)
+    result = replace(result, graded=grading.ended, inputs=inputs)
     for check in result.checks:
         log_event(
             logging.WARNING if check.failed else logging.INFO,
@@ -288,6 +296,15 @@ def check_runs(interview: Interview, result: GateResult, runs: int) -> GateResul
         failures=(*result.failures, *failures),
         claims=tuple(claims),
     )
+
+
+def _check_finished(result: GateResult, finished: bool) -> GateResult:
+    failures = result.failures
+    if not finished:
+        reason = "a regrade stopped before its end: run `interviewer grade` for the rest"
+        failures = (*failures, Failure(_UNFINISHED, reason))
+    check = Check(_UNFINISHED, int(finished), int(not finished))
+    return replace(result, checks=(*result.checks, check), failures=failures)
 
 
 def _end_problem(interview: Interview) -> str | None:
