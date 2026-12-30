@@ -12,6 +12,7 @@ from contextlib import AsyncExitStack, aclosing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
+from pathlib import Path
 
 from interviewer.accuracy import ScoringSnapshot, accuracy
 from interviewer.ask import (
@@ -85,11 +86,14 @@ class Controller:
         settings: Settings,
         models: ModelConfig,
         new_client: Callable[[], ModelClient],
+        grade: Callable[[Path], None],
         send: Send,
     ) -> None:
+        """``grade`` starts the grading of an interview that is over, in this folder."""
         self._settings = settings
         self._models = models
         self._new_client = new_client
+        self._grade = grade
         self._send_now = send
         self._starts: asyncio.Queue[str] = asyncio.Queue()  # the content of each interview
         self._live: _LiveInterview | None = None
@@ -116,7 +120,9 @@ class Controller:
                 log_event(logging.ERROR, "interview.start_failed", error=type(error).__name__)
                 await self._send(Error(message=str(error)))
                 continue
-            self._live = _LiveInterview(interview, sources, self._new_client(), self._send)
+            self._live = _LiveInterview(
+                interview, sources, self._new_client(), self._grade, self._send
+            )
             if self._gone:
                 self._live.stop("closed")
             elif self._finish_wanted:
@@ -185,11 +191,17 @@ class _Spoken:
 
 class _LiveInterview:
     def __init__(
-        self, interview: Interview, sources: dict[str, str], client: ModelClient, send: Send
+        self,
+        interview: Interview,
+        sources: dict[str, str],
+        client: ModelClient,
+        grade: Callable[[Path], None],
+        send: Send,
     ) -> None:
         self._interview = interview
         self._sources = sources
         self._client = client
+        self._grade = grade
         self._send = send
         self._open: tuple[ModelSession, Interviewer] | None = None
         self._session = AsyncExitStack()
@@ -544,9 +556,11 @@ class _LiveInterview:
             questions=len(self._interview.moves),
             seconds=round(time.perf_counter() - start, 3),
         )
+        folder = self._interview.folder
+        if not problem:
+            self._grade(folder)  # before the page is told, which then asks how far that is
         if reason == "closed":
             return
-        folder = self._interview.folder
         if self._unsaved:
             await self._send(Error(message=f"The last thing said is not saved: {self._unsaved}"))
         if problem:

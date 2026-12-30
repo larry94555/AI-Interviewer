@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: e06e5336e472fdb45eae343d617a202bff203ecdfb3a5d2dcd1244e8a9e1288f
+// Built from web/*.ts by "npm run build": do not edit. Sources: a4c5746b71a8d23b02d2797c3d719ab05a5911f177f5a1c17d0d9196871f3f91
 
 // api.ts
 var Refused = class extends Error {
@@ -24,15 +24,34 @@ function element(tag, properties = {}, ...children) {
 }
 
 // results.ts
+var MINUTES = "This takes a few minutes. You can leave this page, but the app must go on running.";
+var WORKING = {
+  waiting: "It will be graded once another interview is done.",
+  grading: `Claude is giving the final grades. ${MINUTES}`,
+  scoring: "The app is checking the grades and working out the scores.",
+  regrading: `Claude is giving those grades again that did not pass the checks. ${MINUTES}`
+};
+var OPEN = {
+  "not graded": ["This interview is not graded yet.", "Grade it now"],
+  "grading failed": ["Grading failed: it is not finished. The grades so far are saved.", "Go on with the grading"],
+  "scoring failed": ["Scoring failed: the grades are saved, but there are no scores of them yet.", "Try again"],
+  "no scores": ["There are no scores. The report says why. Once that is mended, try again.", "Try again"],
+  provisional: ["The scores are provisional. The report says why, under Checks.", "Try to complete them"],
+  "leaks unchecked": [
+    "The scores are final, but the check whether the interviewer gave answers away is missing.",
+    "Make that check"
+  ]
+};
 var REFRESH_MS = 3e3;
 var page = find("[data-page=results-page]");
 var chat = find("[data-page=chat-page]");
 var interviews = find("#interviews");
+var progress = find("#grading");
 var place = find("#report");
 var message = find("#results-message");
 var awaited = "";
 var owner = "";
-var shown = "";
+var shown = [];
 var visit = 0;
 function inline(text, name) {
   const nodes = [];
@@ -77,25 +96,48 @@ function block(text, name) {
   }
   return element("p", {}, ...inline(text, name));
 }
-function waiting(folder) {
+async function goOn(name, button2) {
+  button2.disabled = true;
+  try {
+    await ask(`/interviews/${encodeURIComponent(name)}/grading`, "POST");
+    await refresh();
+  } catch (error) {
+    if (name === interviews.value) message.textContent = explain(error);
+  }
+  button2.disabled = false;
+}
+function howFar(name, { folder, state: state4, error }) {
+  if (state4 in WORKING) return [element("p", {}, WORKING[state4])];
+  if (state4 === "not over") {
+    return [
+      element("p", {}, "This interview is not over. If the app stopped during it, confirm with this command that it is over. Then it can be graded here:"),
+      element("pre", {}, element("code", {}, `interviewer end "${folder}"`))
+    ];
+  }
+  if (!(state4 in OPEN)) return [];
+  const [text, action] = OPEN[state4];
+  const button2 = element("button", { type: "button" }, action);
+  button2.addEventListener("click", () => void goOn(name, button2));
   return [
-    element("p", {}, "There is no report yet. Run these two commands, and it appears here:"),
-    element("pre", {}, element("code", {}, `interviewer grade "${folder}"
-interviewer gate "${folder}"`)),
-    element("p", {}, "The first one uses your Claude plan. If the second one names a problem, it says what to do.")
+    element("p", {}, text),
+    ...error ? [element("p", { className: "problem" }, error)] : [],
+    element("p", {}, button2, " If grades are missing, Claude gives them, which uses your Claude plan.")
   ];
 }
-function show(name, { folder, report }) {
-  const now = JSON.stringify([name, folder, report]);
-  if (now === shown) return;
+function show(name, view2) {
+  const now = [JSON.stringify([name, view2.folder, view2.state, view2.error]), JSON.stringify([name, view2.report])];
+  if (now[0] !== shown[0]) progress.replaceChildren(...howFar(name, view2));
+  if (now[1] !== shown[1]) {
+    const blocks = view2.report?.trim().split("\n\n").map((text) => block(text, name));
+    place.replaceChildren(...blocks ?? []);
+  }
   shown = now;
-  const blocks = report?.trim().split("\n\n").map((text) => block(text, name));
-  place.replaceChildren(...blocks ?? waiting(folder));
 }
 function clearOther() {
   if (owner === interviews.value) return;
   owner = interviews.value;
-  shown = "";
+  shown = [];
+  progress.replaceChildren();
   place.replaceChildren();
 }
 async function refresh() {
@@ -118,7 +160,7 @@ async function refresh() {
       const view2 = await ask(`/interviews/${encodeURIComponent(name)}/report`);
       if (mine !== visit) return;
       show(name, view2);
-      if (name === awaited && view2.report !== null) {
+      if (name === awaited && !(view2.state in WORKING)) {
         awaited = "";
         if (!chat.hidden) location.hash = "results-page";
       }
@@ -248,7 +290,7 @@ function receive(message4) {
     const said = add("note", "App", message4.message);
     if (message4.interview) {
       const link = element("a", { href: "#results-page" }, "Results");
-      change(() => said.append(". Its report opens here once it is graded: see the page ", link, "."));
+      change(() => said.append(". Claude grades it now, and its report opens here in a few minutes: see the page ", link, "."));
       follow(message4.interview);
     }
   } else if (message4.type === "error") {
@@ -297,7 +339,7 @@ addEventListener("beforeunload", (event) => {
 // settings.ts
 var form2 = find("#settings");
 var fields = find("#settings-fields");
-var waiting2 = find("#waiting");
+var waiting = find("#waiting");
 var message2 = find("#settings-message");
 var state2 = find("#settings-state");
 var save = find("#settings-save");
@@ -347,8 +389,8 @@ function show3(view2) {
     )
   );
   find("#settings-file").textContent = view2.file;
-  waiting2.hidden = view2.waiting.length === 0;
-  waiting2.textContent = `The running app still uses the old value of ${view2.waiting.join(", ")}. To use the new one, press Ctrl+C in the console and start interviewer serve again. Other commands use it at once, when run in the same folder.`;
+  waiting.hidden = view2.waiting.length === 0;
+  waiting.textContent = `The running app still uses the old value of ${view2.waiting.join(", ")}. To use the new one, press Ctrl+C in the console and start interviewer serve again. Other commands use it at once, when run in the same folder.`;
   touch();
 }
 async function request(work, done) {

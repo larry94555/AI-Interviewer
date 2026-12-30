@@ -4,9 +4,8 @@ It is for one user on one computer. It listens on 127.0.0.1 only, which other co
 reach, and it turns away other web sites that are open in the same browser, which could.
 
 The page reads and changes the topic trees and the settings over HTTP, under /api, and reads the
-results of the interviews there. Claude writes a
-part of a tree again in the background, and the page asks how far it is. The interview goes over
-the WebSocket.
+results of the interviews there. Claude writes a part of a tree again and grades an interview in the
+background, and the page asks how far it is. The interview goes over the WebSocket.
 """
 
 import asyncio
@@ -34,9 +33,11 @@ from interviewer import __version__
 from interviewer.config import ConfigError, Settings
 from interviewer.controller import Controller
 from interviewer.ingest import ContentError
+from interviewer.interview_store import InterviewError
 from interviewer.logs import log_event
 from interviewer.model import ModelClient
 from interviewer.model_config import ModelConfig
+from interviewer.pipeline import Pipeline
 from interviewer.protocol import (
     Audio,
     Error,
@@ -49,9 +50,11 @@ from interviewer.regenerate import Regeneration, RegenerationRequest, Regenerato
 from interviewer.results import (
     NoResult,
     ReportView,
+    interview_folder,
     interview_names,
     read_report,
     read_transcript,
+    saved_state,
 )
 from interviewer.settings_edit import (
     SettingRefused,
@@ -91,11 +94,12 @@ def create_app(
     mimetypes.add_type("text/javascript", ".js")
     mimetypes.add_type("text/css", ".css")
     regenerator = Regenerator(settings, models, new_client)
+    pipeline = Pipeline(settings, models, new_client)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
-        await regenerator.stop()
+        await asyncio.gather(regenerator.stop(), pipeline.stop())
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     # A web site can point its own name at 127.0.0.1, but the browser still sends that name.
@@ -110,12 +114,13 @@ def create_app(
         (TreeError, 409),
         (ContentError, 409),
         (ConfigError, 409),
+        (InterviewError, 409),
     ):
         app.add_exception_handler(error, partial(_explain, status))
     _add_tree_api(app, settings.content_dir, regenerator)
     _add_settings_api(app, settings)
-    _add_results_api(app, settings.interviews_dir)
-    new_controller = partial(Controller, settings, models, new_client)
+    _add_results_api(app, settings.interviews_dir, pipeline)
+    new_controller = partial(Controller, settings, models, new_client, pipeline.start)
     app.add_api_websocket_route("/ws", partial(_talk, new_controller))
     app.mount("/", StaticFiles(directory=STATIC, html=True))
     return app
@@ -158,7 +163,7 @@ def _add_settings_api(app: FastAPI, in_use: Settings) -> None:
         return save_settings(in_use, edit)
 
 
-def _add_results_api(app: FastAPI, interviews_dir: Path) -> None:
+def _add_results_api(app: FastAPI, interviews_dir: Path, pipeline: Pipeline) -> None:
     # Not async: they read files.
     @app.get("/api/interviews")
     def names() -> list[str]:
@@ -166,7 +171,15 @@ def _add_results_api(app: FastAPI, interviews_dir: Path) -> None:
 
     @app.get("/api/interviews/{name}/report")
     def read(name: str) -> ReportView:
-        return read_report(interviews_dir, name)
+        return read_report(interviews_dir, name, pipeline.step(name), pipeline.error(name))
+
+    # Async: what it starts runs in the server's event loop.
+    @app.post("/api/interviews/{name}/grading", status_code=202)
+    async def grade(name: str) -> None:
+        folder = await asyncio.to_thread(interview_folder, interviews_dir, name)
+        if await asyncio.to_thread(saved_state, folder) == "not over":
+            raise InterviewError(f"The interview {name} is not over, so it cannot be graded yet")
+        pipeline.start(folder)
 
     @app.get("/api/interviews/{name}/transcript")
     def transcript(name: str) -> Response:

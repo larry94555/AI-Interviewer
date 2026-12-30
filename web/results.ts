@@ -1,20 +1,56 @@
-// The results page. It shows report.md of an interview, which src/interviewer/report.py writes.
+// The results page. It shows how far an interview is, and its report.md, which
+// src/interviewer/report.py writes.
 import { ask, explain } from "./api";
 import { element, find } from "./dom";
 
-type View = { folder: string; report: string | null }; // null: not written yet
+// The states of src/interviewer/results.py. The first four: the app works on it.
+type State =
+  | "waiting"
+  | "grading"
+  | "scoring"
+  | "regrading"
+  | "not over"
+  | "not graded"
+  | "grading failed"
+  | "scoring failed"
+  | "no scores"
+  | "provisional"
+  | "leaks unchecked"
+  | "done";
+type View = { folder: string; state: State; error: string | null; report: string | null }; // null: not written yet
+
+const MINUTES = "This takes a few minutes. You can leave this page, but the app must go on running.";
+const WORKING: Partial<Record<State, string>> = {
+  waiting: "It will be graded once another interview is done.",
+  grading: `Claude is giving the final grades. ${MINUTES}`,
+  scoring: "The app is checking the grades and working out the scores.",
+  regrading: `Claude is giving those grades again that did not pass the checks. ${MINUTES}`,
+};
+/** What is not done, and the name of the button that goes on with it. */
+const OPEN: Partial<Record<State, [string, string]>> = {
+  "not graded": ["This interview is not graded yet.", "Grade it now"],
+  "grading failed": ["Grading failed: it is not finished. The grades so far are saved.", "Go on with the grading"],
+  "scoring failed": ["Scoring failed: the grades are saved, but there are no scores of them yet.", "Try again"],
+  "no scores": ["There are no scores. The report says why. Once that is mended, try again.", "Try again"],
+  provisional: ["The scores are provisional. The report says why, under Checks.", "Try to complete them"],
+  "leaks unchecked": [
+    "The scores are final, but the check whether the interviewer gave answers away is missing.",
+    "Make that check",
+  ],
+};
 
 const REFRESH_MS = 3000;
 
 const page = find("[data-page=results-page]");
 const chat = find("[data-page=chat-page]");
 const interviews = find<HTMLSelectElement>("#interviews");
+const progress = find("#grading");
 const place = find("#report");
 const message = find("#results-message");
 
-let awaited = ""; // the interview that has just ended, until its report is there
+let awaited = ""; // the interview that has just ended, until the app is done with it
 let owner = ""; // the interview that the report shown is of
-let shown = ""; // what is shown, to change the page only for something new
+let shown: string[] = []; // what is shown, to change the page only for something new
 let visit = 0; // goes up with each question to the app, so that only the last answer is shown
 
 /** The marks of the report inside a line: \*, `code`, [text](place) and **bold**. */
@@ -67,27 +103,53 @@ function block(text: string, name: string): HTMLElement {
   return element("p", {}, ...inline(text, name));
 }
 
-function waiting(folder: string): HTMLElement[] {
+async function goOn(name: string, button: HTMLButtonElement): Promise<void> {
+  button.disabled = true; // until the state changes
+  try {
+    await ask(`/interviews/${encodeURIComponent(name)}/grading`, "POST");
+    await refresh();
+  } catch (error) {
+    if (name === interviews.value) message.textContent = explain(error);
+  }
+  button.disabled = false;
+}
+
+function howFar(name: string, { folder, state, error }: View): HTMLElement[] {
+  if (state in WORKING) return [element("p", {}, WORKING[state]!)];
+  if (state === "not over") {
+    return [
+      element("p", {}, "This interview is not over. If the app stopped during it, confirm with this command that it is over. Then it can be graded here:"),
+      element("pre", {}, element("code", {}, `interviewer end "${folder}"`)),
+    ];
+  }
+  if (!(state in OPEN)) return [];
+  const [text, action] = OPEN[state]!;
+  const button = element("button", { type: "button" }, action);
+  button.addEventListener("click", () => void goOn(name, button));
   return [
-    element("p", {}, "There is no report yet. Run these two commands, and it appears here:"),
-    element("pre", {}, element("code", {}, `interviewer grade "${folder}"\ninterviewer gate "${folder}"`)),
-    element("p", {}, "The first one uses your Claude plan. If the second one names a problem, it says what to do."),
+    element("p", {}, text),
+    ...(error ? [element("p", { className: "problem" }, error)] : []),
+    element("p", {}, button, " If grades are missing, Claude gives them, which uses your Claude plan."),
   ];
 }
 
-function show(name: string, { folder, report }: View): void {
-  const now = JSON.stringify([name, folder, report]);
-  if (now === shown) return;
+function show(name: string, view: View): void {
+  // Each part by itself: a report that is read stays as it is while the state changes.
+  const now = [JSON.stringify([name, view.folder, view.state, view.error]), JSON.stringify([name, view.report])];
+  if (now[0] !== shown[0]) progress.replaceChildren(...howFar(name, view));
+  if (now[1] !== shown[1]) {
+    const blocks = view.report?.trim().split("\n\n").map((text) => block(text, name));
+    place.replaceChildren(...(blocks ?? []));
+  }
   shown = now;
-  const blocks = report?.trim().split("\n\n").map((text) => block(text, name));
-  place.replaceChildren(...(blocks ?? waiting(folder)));
 }
 
 /** Never leave the scores of another interview under the name that is picked now. */
 function clearOther(): void {
   if (owner === interviews.value) return;
   owner = interviews.value;
-  shown = "";
+  shown = [];
+  progress.replaceChildren();
   place.replaceChildren();
 }
 
@@ -111,7 +173,7 @@ async function refresh(): Promise<void> {
       const view = await ask<View>(`/interviews/${encodeURIComponent(name)}/report`);
       if (mine !== visit) return;
       show(name, view);
-      if (name === awaited && view.report !== null) {
+      if (name === awaited && !(view.state in WORKING)) {
         awaited = "";
         if (!chat.hidden) location.hash = "results-page"; // else the user does something else now
       }
@@ -122,7 +184,7 @@ async function refresh(): Promise<void> {
   }
 }
 
-/** Open the report of this interview once it is there. "": of none, as a new one has begun. */
+/** Open the results of this interview once the app is done with it. "": of none, as a new one has begun. */
 export function follow(name: string): void {
   awaited = name;
   if (name) void refresh();

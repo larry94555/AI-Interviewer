@@ -24,10 +24,13 @@ from playwright.sync_api import (
     expect,
     sync_playwright,
 )
+from test_grader import Grader
+from test_pipeline import reject_once
 from test_regenerate import Writer, below, content_dir, workspace  # noqa: F401 (fixtures)
 from test_tree_edit import Json
 
 from interviewer.model import ModelError
+from interviewer.pipeline import Pipeline
 from interviewer.server import HOST, new_server
 
 
@@ -560,9 +563,16 @@ All that was said: [transcript.html](transcript.html)
 @pytest.mark.parametrize(
     "writer", [FakeModelClient({"interviewer": [["Why?"], ["Met\nAnd how?"], ["no grade"] * 99]})]
 )
-def test_the_report_opens_once_the_interview_is_graded(
-    page: Page, file: Path, writer: FakeModelClient, tmp_path: Path
+def test_a_new_report_is_shown_and_never_under_another_name(
+    page: Page,
+    file: Path,
+    writer: FakeModelClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(Pipeline, "start", lambda *_: None)
+    monkeypatch.setattr(Pipeline, "step", lambda _, name: steps.get(name))
+    steps: dict[str, str] = {}
     results = page.locator("nav").get_by_role("link", name="Results")
     results.click()
     expect(page.locator("#no-interviews")).to_be_visible()
@@ -570,18 +580,24 @@ def test_the_report_opens_once_the_interview_is_graded(
     open_interview(page).click()
     expect(page.locator(".claude p")).to_have_text("Why?")
     page.once("dialog", lambda dialog: dialog.accept())
+    [folder] = [found.parent for found in tmp_path.glob("*/interviews/*/interview.json")]
+    steps[folder.name] = "grading"
     page.get_by_role("button", name="End the interview").click()
     note = page.locator(".note p")
-    expect(note).to_contain_text("Its report opens here once it is graded")
+    expect(note).to_contain_text("Claude grades it now, and its report opens here")
     note.get_by_role("link", name="Results").click()
-    [folder] = [found.parent for found in tmp_path.glob("*/interviews/*/interview.json")]
     report = page.locator("#report")
-    expect(report).to_contain_text(f'interviewer grade "{folder}"')
+    progress = page.locator("#grading")
+    expect(progress).to_contain_text("Claude is giving the final grades")
 
     page.get_by_role("link", name="Interview").click()
     expect(report).to_be_hidden()
     (folder / "transcript.html").write_text("<p id='turn-5'>All of it</p>", "utf-8")
     (folder / "report.md").write_text(REPORT, "utf-8")
+    steps[folder.name] = "regrading"  # so this report is not the last one
+    page.wait_for_timeout(3500)  # longer than the page takes to look again
+    expect(report).to_be_hidden()
+    del steps[folder.name]
     expect(report).to_be_visible()  # it opens by itself
     expect(report.locator("h3")).to_have_text("Results: <b>docs</b>")
     expect(report.locator("th")).to_have_text(["", "Score"])
@@ -608,7 +624,8 @@ def test_the_report_opens_once_the_interview_is_graded(
     page.reload()
     expect(report).to_have_text("Graded again")  # the newest one
     page.locator("#interviews").select_option(second.name)
-    expect(report).to_contain_text("There is no report yet")
+    expect(progress).to_contain_text(f'interviewer end "{second}"')
+    expect(report).to_be_empty()
 
     (second / "report.md").write_bytes(b"\xff\xfe")
     page.locator("#interviews").select_option(folder.name)
@@ -622,6 +639,67 @@ def test_the_report_opens_once_the_interview_is_graded(
         (gone / "interview.json").unlink()
     expect(page.locator("#no-interviews")).to_be_visible()
     expect(report).to_be_empty()
+
+
+class Interviewing(Grader):
+    """Asks two questions and grades the answer, but one call of the grader fails."""
+
+    def __init__(self, fails_at: int) -> None:
+        super().__init__()
+        self.fails_at = fails_at
+
+    def next_answer(self, role: str, prompt: str) -> ScriptedAnswer:
+        if role == "interviewer":
+            return ["Met\nAnd how?"] if self.prompts else self._note(role, prompt, ["Why?"])
+        if sum(asked == "grader" for asked, _ in self.prompts) == self.fails_at - 1:
+            self._note(role, prompt, [])
+            raise ModelError("Claude is <b>overloaded</b>")
+        return super().next_answer(role, prompt)
+
+    def _note(self, role: str, prompt: str, answer: list[str]) -> list[str]:
+        self.prompts.append((role, prompt))
+        return answer
+
+
+@pytest.mark.parametrize(
+    ("writer", "state", "action"),
+    [
+        (Interviewing(2), "Grading failed", "Go on with the grading"),
+        # After three grades, the stated scores and the leak check it is the regrade that fails.
+        (Interviewing(6), "The scores are provisional", "Try to complete them"),
+    ],
+)
+def test_the_results_appear_by_themselves_and_a_failed_grading_can_be_resumed(
+    page: Page,
+    file: Path,
+    writer: Interviewing,
+    state: str,
+    action: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provisional = "provisional" in state
+    if provisional:
+        reject_once(monkeypatch)
+    set_reviewed(file, True)
+    open_interview(page).click()
+    expect(page.locator(".claude p")).to_have_text("Why?")
+    box = page.get_by_label("Your answer")
+    box.fill("It caches it.")
+    box.press("Enter")
+    expect(page.locator(".claude p").last).to_have_text("And how?")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="End the interview").click()
+
+    progress = page.locator("#grading")
+    expect(progress).to_contain_text(state)  # the page opens by itself
+    expect(progress.locator(".problem")).to_have_text("Claude is <b>overloaded</b>")
+    report = page.locator("#report")
+    warning = report.get_by_text("These scores are PROVISIONAL")
+    expect(warning).to_have_count(int(provisional))
+    progress.get_by_role("button", name=action).click()
+    expect(progress).to_be_empty()
+    expect(report.locator("h4").first).to_have_text("Scores")
+    expect(warning).to_have_count(0)
 
 
 def open_settings(page: Page) -> Locator:

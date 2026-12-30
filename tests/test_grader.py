@@ -42,10 +42,11 @@ SCORES = {"working": "0.5 of 10 points", "mastery": 5.0, "accuracy": 40}
 class Grader(FakeModelClient):
     """Grades every claim Met, with the quote "caches it", states SCORES and finds no leaks.
 
-    ``script``: what it answers instead, one after the other. An error is raised.
+    ``script``: what it answers instead, one after the other. An error is raised, and None is as
+    without a script.
     """
 
-    def __init__(self, *script: dict[str, Any] | Exception) -> None:
+    def __init__(self, *script: dict[str, Any] | Exception | None) -> None:
         super().__init__({})
         self.script = iter(script)
 

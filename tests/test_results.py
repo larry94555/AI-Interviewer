@@ -30,7 +30,12 @@ def test_a_report_is_there_once_it_is_written(app: TestClient, interview: Interv
     folder = interview.folder
     assert app.get("/api/interviews").json() == [folder.name]
     address = f"/api/interviews/{folder.name}"
-    assert app.get(f"{address}/report").json() == {"folder": str(folder), "report": None}
+    assert app.get(f"{address}/report").json() == {
+        "folder": str(folder),
+        "state": "not over",
+        "error": None,
+        "report": None,
+    }
     (folder / REPORT_FILE).write_text("# Résults", "utf-8")
     assert app.get(f"{address}/report").json()["report"] == "# Résults"
 

@@ -1,14 +1,33 @@
-"""The results of the interviews, for the app's page. ``interviewer gate`` writes them."""
+"""The results of the interviews, for the app's page, and how far each one is."""
 
+import json
 import logging
 from pathlib import Path
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from interviewer.interview_store import INFO_FILE
+from interviewer.gate import SCORES_FILE
+from interviewer.interview_store import END_FILE, INFO_FILE
 from interviewer.logs import log_event
 from interviewer.report import REPORT_FILE
+from interviewer.scoring_inputs import GRADING_FILE
 from interviewer.transcript_page import PAGE_FILE
+
+# What the app does for an interview at the moment, see ``pipeline``.
+Step = Literal["waiting", "grading", "scoring", "regrading"]
+# How far the files of an interview are, if the app does nothing for it. ``web/results.ts`` says
+# what each one means: change both together.
+SavedState = Literal[
+    "not over",
+    "not graded",
+    "grading failed",  # or stopped
+    "scoring failed",  # or not done since the last grading
+    "no scores",
+    "provisional",
+    "leaks unchecked",
+    "done",
+]
 
 
 class NoResult(Exception):
@@ -19,6 +38,8 @@ class ReportView(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     folder: str
+    state: Step | SavedState
+    error: str | None  # why the last try failed, if the app knows
     report: str | None  # Markdown. None: not written yet, so the results are not complete
 
 
@@ -31,19 +52,62 @@ def interview_names(interviews_dir: Path) -> list[str]:
     return sorted((file.parent.name for file in files if file.resolve() == file), reverse=True)
 
 
-def read_report(interviews_dir: Path, name: str) -> ReportView:
-    folder = _folder(interviews_dir, name)
-    return ReportView(folder=str(folder), report=_read(folder / REPORT_FILE))
+def read_report(
+    interviews_dir: Path, name: str, step: Step | None = None, error: str | None = None
+) -> ReportView:
+    """``step`` and ``error``: what the app does for this interview now, and why it failed."""
+    folder = interview_folder(interviews_dir, name)
+    # Before the report, so that nobody is told that all is done without getting the report.
+    state = step or saved_state(folder)
+    if state == "done":
+        error = None  # it was mended somewhere else
+    elif state == "not graded" and error:
+        state = "grading failed"
+    return ReportView(
+        folder=str(folder), state=state, error=error, report=_read(folder / REPORT_FILE)
+    )
+
+
+def saved_state(folder: Path) -> SavedState:
+    if not (folder / END_FILE).exists():
+        return "not over"
+    grading = _fields(folder / GRADING_FILE)
+    if grading is None:
+        return "not graded"
+    ended = grading.get("ended")
+    if ended is None and not grading.get("regraded"):
+        return "grading failed"
+    if not (folder / REPORT_FILE).exists():
+        return "scoring failed"
+    scores = _fields(folder / SCORES_FILE)
+    if scores is None:
+        return "no scores"  # and the report says why
+    if scores.get("graded") != ended:
+        return "scoring failed"
+    if scores.get("provisional"):
+        return "provisional"
+    return "done" if scores.get("leaks") is not None else "leaks unchecked"
+
+
+def _fields(file: Path) -> dict[str, Any] | None:
+    """None if there is no such file, and nothing in it if it is damaged: a new try says why."""
+    try:
+        data = json.loads(file.read_bytes())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def read_transcript(interviews_dir: Path, name: str) -> str:
-    page = _read(_folder(interviews_dir, name) / PAGE_FILE)
+    page = _read(interview_folder(interviews_dir, name) / PAGE_FILE)
     if page is None:
         raise NoResult(f"The interview {name} has no {PAGE_FILE} yet: run `interviewer gate`")
     return page
 
 
-def _folder(interviews_dir: Path, name: str) -> Path:
+def interview_folder(interviews_dir: Path, name: str) -> Path:
     if name not in interview_names(interviews_dir):  # so never a path to somewhere else
         raise NoResult(f"There is no interview {name}")
     return interviews_dir / name

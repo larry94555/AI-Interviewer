@@ -123,7 +123,7 @@ export function receive(message: ServerMessage): void {
     const said = add("note", "App", message.message);
     if (message.interview) {
       const link = element("a", { href: "#results-page" }, "Results");
-      change(() => said.append(". Its report opens here once it is graded: see the page ", link, "."));
+      change(() => said.append(". Claude grades it now, and its report opens here in a few minutes: see the page ", link, "."));
       follow(message.interview);
     }
   } else if (message.type === "error") {
