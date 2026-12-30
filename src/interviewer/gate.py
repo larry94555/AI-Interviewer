@@ -34,6 +34,7 @@ from interviewer.scoring_inputs import (
     stored_leaks_problem,
 )
 from interviewer.summaries import save
+from interviewer.transcript_page import PAGE_FILE, transcript_page
 from interviewer.tree import Topic, TopicTree, TreeError, explain, level_shares, topic_weights
 
 SCORES_FILE = "scores.json"
@@ -97,8 +98,9 @@ def run_gate(folder: Path) -> GateResult:
     """Check the grades of an interview and save its scores, provisional ones if a check failed.
 
     The scores mark the audit files as complete: they are removed before an audit file changes, and
-    saved after all of them. If there can be no scores, only the audit file of the checks is saved,
-    with what is wrong.
+    saved after all of them. ``transcript.html`` is saved with them. If there can be no scores, only
+    the audit file of the checks is saved, with what is wrong, and ``transcript.html`` if the checks
+    could be made.
 
     ``InterviewError``: there is nothing to check yet, a file that the records are checked against
     is damaged, or this version of the app cannot score the interview.
@@ -126,6 +128,7 @@ def run_gate(folder: Path) -> GateResult:
         if result.scores is None:
             _remove_results(folder)
             _save_only_checks(folder, result.checks, result.failures)
+            _save_page(load_interview(folder))
         return result
 
 
@@ -200,8 +203,10 @@ def _run_gate(folder: Path) -> GateResult:
         return result
     _remove(folder / SCORES_FILE)  # so that an interruption leaves none beside newer audit files
     texts = audit_files(interview, scores, result.records, result.checks)
-    for name, text in (texts | {SCORES_FILE: scores.model_dump_json(indent=2)}).items():
+    for name, text in texts.items():
         _save_result(text, folder / name)
+    _save_page(interview)
+    _save_result(scores.model_dump_json(indent=2), folder / SCORES_FILE)
     log_event(logging.INFO, "audit.written", files=list(texts), topics=len(scores.topics))
     log_event(
         logging.INFO,
@@ -251,6 +256,11 @@ def _save_only_checks(folder: Path, checks: Iterable[Check], failures: Iterable[
     log_event(logging.INFO, "audit.written", files=[CHECKS_FILE], topics=0)
 
 
+def _save_page(interview: Interview) -> None:
+    _save_result(transcript_page(interview), interview.folder / PAGE_FILE)
+    log_event(logging.INFO, "transcript.written", file=PAGE_FILE, turns=len(interview.turns))
+
+
 def _save_result(text: str, file: Path) -> None:
     try:
         save(text, file)
@@ -262,7 +272,7 @@ def _remove_results(folder: Path) -> None:
     """If the scores cannot be removed, their audit files stay with them."""
     _remove(folder / SCORES_FILE)
     failed = None
-    for name in AUDIT_FILES:
+    for name in (*AUDIT_FILES, PAGE_FILE):
         try:
             _remove(folder / name)
         except InterviewError as error:

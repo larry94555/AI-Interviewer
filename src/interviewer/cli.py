@@ -59,6 +59,7 @@ from interviewer.spike import questions_spike, session_spike
 from interviewer.summaries import summarize
 from interviewer.topic_build import build_topics
 from interviewer.topic_plan import Plan, plan_topics
+from interviewer.transcript_page import PAGE_FILE
 from interviewer.tree import (
     DEFAULT_SHARES,
     TopicTree,
@@ -540,6 +541,7 @@ def _show_final_scores(folder: Path, result: GateResult) -> None:
         print("There are no scores of Claude to compare with: grading.json has none.")
     print(f"Saved in: {folder / SCORES_FILE}")
     print(f"To check it in a spreadsheet: {', '.join(AUDIT_FILES)}, in the same folder")
+    print(f"To read all that was said: {PAGE_FILE}, in the same folder")
     if result.only_grades_failed:
         print(f"To have all of it graded again, move {INPUTS_FILE} and {GRADING_FILE} away.")
     if scores.provisional:
