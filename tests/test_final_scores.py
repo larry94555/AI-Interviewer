@@ -2,6 +2,7 @@
 
 import json
 import math
+from collections.abc import Callable
 from itertools import permutations
 from pathlib import Path
 from typing import Any
@@ -25,9 +26,17 @@ from interviewer.cli import main
 from interviewer.config import Settings
 from interviewer.final_scores import ClaimGrade, FinalScores, combine_runs, final_scores
 from interviewer.gate import SCORES_FILE, run_gate
-from interviewer.interview_store import INFO_FILE, Interview, InterviewError
+from interviewer.interview_store import (
+    INFO_FILE,
+    POLICY_FILE,
+    TRANSCRIPT_FILE,
+    Interview,
+    InterviewError,
+)
 from interviewer.score import Grade
-from interviewer.scoring_inputs import ScoringInput, StatedScores
+from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE, ScoringInput, StatedScores
+from interviewer.tree import TreeError
+from interviewer.tree_edit import TREE_FILE
 
 
 def combined(claim_id: str, *grades: Grade) -> ClaimGrade:
@@ -144,6 +153,7 @@ def test_with_no_claim_asked_both_scores_are_0(
     assert (scores.mastery, scores.accuracy, scores.weight_reached) == (0, 0, 0)
     assert (scores.claims, scores.left_open, scores.cross_check) == ((), "A-c1", None)
     assert events(settings, "gate.cross_check_diff") == []
+    assert events(settings, "gate.no_cross_check") == []
     assert main(["gate", str(interview.folder)]) == 0
     assert "only to compare" not in capsys.readouterr().out
 
@@ -264,3 +274,92 @@ def test_a_file_that_is_in_use_is_explained(
         run_gate(folder)
     (event,) = events(settings, "gate.file_failed")
     assert event["action"] == action
+
+
+def _damage(folder: Path, name: str) -> None:
+    (folder / name).write_text("{\n", "utf-8")
+
+
+def _change_grading(folder: Path, **changes: Any) -> None:
+    file = folder / GRADING_FILE
+    file.write_text(json.dumps(json.loads(file.read_text("utf-8")) | changes), "utf-8")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda folder: (folder / INPUTS_FILE).unlink(),
+        lambda folder: (folder / GRADING_FILE).unlink(),
+        lambda folder: _damage(folder, GRADING_FILE),
+        lambda folder: _change_grading(folder, ended=None),
+        lambda folder: _change_grading(folder, turns=1),
+        lambda folder: _damage(folder, TRANSCRIPT_FILE),
+        lambda folder: _damage(folder, POLICY_FILE),
+        lambda folder: _damage(folder, TREE_FILE),
+    ],
+)
+def test_scores_from_before_do_not_stay_if_the_files_cannot_be_checked(
+    interview: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    change: Callable[[Path], None],
+) -> None:
+    folder = _graded(interview, grade)
+    run_gate(folder)
+    change(folder)
+    with monkeypatch.context() as patch:
+        patch.setattr(gate, "_remove", _cannot_remove)
+        with pytest.raises(
+            InterviewError, match="\nThe scores from before are still there: in use"
+        ):
+            run_gate(folder)
+    assert (folder / SCORES_FILE).exists()
+    with pytest.raises((InterviewError, TreeError)):
+        run_gate(folder)
+    assert not (folder / SCORES_FILE).exists()
+
+
+def _cannot_remove(file: Path) -> None:
+    raise InterviewError("in use")
+
+
+def test_scores_stay_if_it_is_not_known_what_they_were_made_with(
+    interview: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+) -> None:
+    folder = _graded(interview, grade)
+    run_gate(folder)
+    _damage(folder, INFO_FILE)
+    with pytest.raises(InterviewError, match="does not describe an interview"):
+        run_gate(folder)
+    assert (folder / SCORES_FILE).exists()
+
+
+@pytest.mark.parametrize("name", ["mastery", "accuracy"])
+@pytest.mark.parametrize("value", [-0.01, 100.01, math.nan, math.inf, -math.inf])
+def test_stated_scores_that_are_none_are_refused_by_the_gate(
+    interview: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    name: str,
+    value: float,
+) -> None:
+    folder = _graded(interview, grade)
+    _change_grading(folder, stated=SCORES | {name: value})
+    with pytest.raises(InterviewError, match=f"stated.{name}: .*must be from 0 to 100"):
+        run_gate(folder)
+    assert not (folder / SCORES_FILE).exists()
+
+
+def test_the_gate_says_if_there_is_nothing_to_compare_with(
+    interview: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    settings: Settings,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = _graded(interview, grade)
+    _change_grading(folder, stated=None)
+    assert main(["gate", str(folder)]) == 0
+    output = capsys.readouterr().out
+    assert "Mastery Score: 20.00\n" in output
+    assert "no scores of Claude to compare with" in output
+    assert len(events(settings, "gate.no_cross_check")) == 1

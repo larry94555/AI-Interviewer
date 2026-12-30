@@ -18,7 +18,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from interviewer.final_scores import FinalScores, combine_runs, final_scores
-from interviewer.interview_store import Interview, InterviewError, load_interview
+from interviewer.interview_store import Interview, InterviewError, load_info, load_interview
 from interviewer.logs import log_event
 from interviewer.scoring_inputs import (
     AskedClaim,
@@ -26,6 +26,7 @@ from interviewer.scoring_inputs import (
     asked_claims,
     load_grading,
     read_lines,
+    scoring_snapshot,
 )
 from interviewer.summaries import save
 from interviewer.tree import Topic, TopicTree, TreeError, explain, level_shares, topic_weights
@@ -78,9 +79,32 @@ def run_gate(folder: Path) -> GateResult:
 
     ``InterviewError``: there is nothing to check yet, a file that the records are checked against
     is damaged, or this version of the app cannot score the interview.
+
+    Scores from before stay only in the last case, or if ``interview.json`` does not say with what
+    they were made: this version could not make them again. In any other they would seem to be
+    those of the files as they are now.
     """
-    start = time.perf_counter()
     folder = folder.resolve()  # its name is the id of the interview
+    scoring_snapshot(folder, load_info(folder))
+    file = folder / SCORES_FILE
+    try:
+        result = _run_gate(folder, file)
+    except (InterviewError, TreeError) as error:
+        try:
+            _remove(file)
+        except InterviewError as left:
+            raise InterviewError(
+                f"{error}\nThe scores from before are still there: {left}"
+            ) from error
+        raise
+    if result.failures:
+        _remove(file)
+    return result
+
+
+def _run_gate(folder: Path, file: Path) -> GateResult:
+    """``file``: for the scores."""
+    start = time.perf_counter()
     interview = load_interview(folder)
     grading = load_grading(folder)
     if grading is None:
@@ -104,9 +128,7 @@ def run_gate(folder: Path) -> GateResult:
             passed=check.passed,
             failed=check.failed,
         )
-    file = folder / SCORES_FILE
     if result.failures:
-        _remove(file)  # scores from before would not be those of these grades
         return result
     grades = [combine_runs(claim.records) for claim in result.claims]
     scores = final_scores(interview, grades, grading.ended, grading.stated)
@@ -132,6 +154,8 @@ def run_gate(folder: Path) -> GateResult:
             mastery=cross_check.mastery_difference,
             accuracy=cross_check.accuracy_difference,
         )
+    elif scores.claims:
+        log_event(logging.WARNING, "gate.no_cross_check")
     return replace(result, scores=scores)
 
 

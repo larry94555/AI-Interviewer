@@ -9,10 +9,17 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, PositiveInt, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    PositiveInt,
+    ValidationError,
+    field_validator,
+)
 
 from interviewer.accuracy import ScoringSnapshot
-from interviewer.interview_store import Interview, InterviewError, SavedMove, Turn
+from interviewer.interview_store import Interview, InterviewError, InterviewInfo, SavedMove, Turn
 from interviewer.logs import log_event
 from interviewer.score import Grade
 from interviewer.summaries import save
@@ -55,6 +62,14 @@ class StatedScores(_Model):
     working: str
     mastery: float
     accuracy: float
+
+    # Not as limits of the fields, because Claude gets those as the form of its answer.
+    @field_validator("mastery", "accuracy")
+    @classmethod
+    def _is_a_score(cls, value: float) -> float:
+        if not 0 <= value <= 100:  # also refuses nan
+            raise ValueError("must be from 0 to 100")
+        return value
 
 
 class Grading(_Model):
@@ -112,14 +127,12 @@ def _question(move: SavedMove, turns: tuple[Turn, ...]) -> Turn:
     raise InterviewError(f"The transcript has no question for move {move.number} of the policy log")
 
 
-def scoring_snapshot(interview: Interview) -> ScoringSnapshot:
+def scoring_snapshot(folder: Path, info: InterviewInfo) -> ScoringSnapshot:
     """What the interview is scored with, which stays as it was at its start."""
     try:
-        return ScoringSnapshot(**interview.info.snapshot.model_dump())
+        return ScoringSnapshot(**info.snapshot.model_dump())
     except ValueError as error:
-        raise InterviewError(
-            f"This version of the app cannot score {interview.folder}: {error}"
-        ) from error
+        raise InterviewError(f"This version of the app cannot score {folder}: {error}") from error
 
 
 def load_grading(folder: Path) -> Grading | None:

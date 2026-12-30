@@ -462,6 +462,8 @@ def _gate(folder: Path) -> None:
             ("Accuracy", stated.accuracy, stated.accuracy_difference),
         ):
             print(f"  {name:<9}{score:6.2f}, difference {difference:+.2f}")
+    elif scores.claims:
+        print("There are no scores of Claude to compare with: grading.json has none.")
     print(f"Saved in: {folder / SCORES_FILE}")
 
 

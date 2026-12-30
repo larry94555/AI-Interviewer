@@ -96,7 +96,7 @@ class FinalScores(_Model):
     left_open: str | None  # the claim that was left open, so counts as not asked
     claims: tuple[ClaimGrade, ...]  # in the order asked
     topics: tuple[TopicResult, ...]  # in the order of the tree
-    cross_check: CrossCheck | None  # None: the grader stated no scores, as with no claim asked
+    cross_check: CrossCheck | None  # None: the grader stated no scores
 
 
 def combine_runs(records: Iterable[ScoringInput]) -> ClaimGrade:
@@ -125,7 +125,7 @@ def final_scores(
     stated: StatedScores | None,
 ) -> FinalScores:
     """``claims``: every one that was asked. Always the same for the same input."""
-    snapshot = scoring_snapshot(interview)
+    snapshot = scoring_snapshot(interview.folder, interview.info)
     scores = topic_scores(interview.tree, {claim.claim_id: claim.grade for claim in claims})
     sure = accuracy(scores, snapshot)
     reached = {topic.score.weight.topic.id: topic for topic in sure.topics}

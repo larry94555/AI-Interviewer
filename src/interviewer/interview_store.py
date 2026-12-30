@@ -435,9 +435,13 @@ def create_interview(
     return load_interview(folder)
 
 
+def load_info(folder: Path) -> InterviewInfo:
+    return _read(folder / INFO_FILE, InterviewInfo, "it does not describe an interview")
+
+
 def load_interview(folder: Path) -> Interview:
     """Read an interview, to look at it or to go on with it."""
-    info = _read(folder / INFO_FILE, InterviewInfo, "it does not describe an interview")
+    info = load_info(folder)
     tree = load_tree(folder / TREE_FILE)
     turns = _Lines(folder / TRANSCRIPT_FILE, Turn)
     moves = _Lines(folder / POLICY_FILE, SavedMove)
