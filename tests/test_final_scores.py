@@ -337,7 +337,7 @@ def test_a_file_that_is_in_use_is_explained(
         (folder / INPUTS_FILE).unlink()  # so that there can be no scores
         monkeypatch.setattr(Path, "unlink", in_use)
     # The audit files are written before the scores.
-    name = "audit_claims.csv" if action == "write" else SCORES_FILE
+    name = "audit_checks.csv" if action == "write" else SCORES_FILE
     with pytest.raises(InterviewError, match=f"cannot {action} .*{name}: Permission"):
         run_gate(folder)
     (event,) = events(settings, "gate.file_failed")

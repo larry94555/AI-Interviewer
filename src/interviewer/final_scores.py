@@ -10,7 +10,7 @@ because the Accuracy Score takes the grades as right (ACC-4).
 
 import math
 from collections.abc import Iterable, Sequence
-from dataclasses import astuple
+from dataclasses import astuple, dataclass
 from statistics import median_low
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
@@ -115,6 +115,15 @@ class GradingConfidence(_Model):
     claims: int
     agreement: float | None  # the average of theirs, from 0 to 1. None: there are no such claims
     no_majority: float | None  # the share of them that has no majority, from 0 to 1
+
+
+@dataclass(frozen=True)
+class Check:
+    """How many passed a check of the scoring gate, and how many did not."""
+
+    name: str
+    passed: int
+    failed: int
 
 
 class Problem(_Model):
