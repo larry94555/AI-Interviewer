@@ -56,6 +56,7 @@ interviewer tree weights topics.json
 interviewer score topics.json grades.json
 interviewer grade C:\path\to\the\interview
 interviewer gate C:\path\to\the\interview
+interviewer audit verify C:\path\to\the\interview
 interviewer end C:\path\to\the\interview
 interviewer harness simulate --profile core_only --runs 1000
 interviewer harness replay --policy adaptive --profile one_branch_deep
@@ -222,6 +223,8 @@ In `audit_accuracy.csv`, this formula in an empty cell to the right of the table
 ```
 
 Close the files before you run `gate` again: Excel locks a file that it has open. `gate` then says that it cannot write it, and there is no `scores.json` until you run it again. Audit files without a `scores.json` beside them are not complete, such as after `gate` was interrupted: run it again. Only `audit_checks.csv` can be there alone, if there can be no scores. The files have your own words, so share them with care. The log has `audit.written`.
+
+`audit verify` works out the scores of an interview again, to show that they still follow from its grades, such as after an update of the app. Give it the same folder, after `gate`. It starts from `scoring_inputs.jsonl` and the settings that the interview started with, so newer `priors` or a newer `calibration` change nothing. It compares every score, count and chance with `scores.json`, to the last digit, and prints `identical`. If something is different, it prints each place with the saved value and the one worked out now, and ends with an error. That can happen if a file of the interview was changed after `gate`, or if a new version of the app calculates in another way. It does not look at the audit files (the formulas above check those), changes nothing, and does not call Claude. The log has `audit.verify`.
 
 `end` is for an interview during which the app crashed, or the computer went off. Its answers are saved, but not that it is over, so its scores stay provisional. Give it the folder of the interview: it shows when the last turn was saved, and asks you to type `yes`. After that the interview cannot go on, so close its page first if it is still open. Then run `grade`, if you have not yet, and `gate`. It does not call Claude.
 
