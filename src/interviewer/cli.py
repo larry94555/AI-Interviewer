@@ -28,6 +28,7 @@ from interviewer.calibration import NOT_CALIBRATED
 from interviewer.calibration_fit import fit_calibration
 from interviewer.capacity import capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, Settings, load_config
+from interviewer.gate import run_gate
 from interviewer.grader import grade_interview
 from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
 from interviewer.harness_report import write_report
@@ -151,6 +152,10 @@ def build_parser() -> argparse.ArgumentParser:
         "answer, and 1 for the scores)",
     )
     grade.add_argument("interview", type=Path, help="the folder of the interview")
+    gate = commands.add_parser(
+        "gate", help="check the grades of an interview against what was asked and said"
+    )
+    gate.add_argument("interview", type=Path, help="the folder of the interview")
     harness = commands.add_parser("harness", help="test the scores on made up candidates")
     harness_commands = harness.add_subparsers(dest="harness_command", required=True)
     simulation = harness_commands.add_parser(
@@ -282,6 +287,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _check_tree(args.file)
         elif args.command == "score":
             _show_score(args.tree, args.grades)
+        elif args.command == "gate":
+            _gate(args.interview)
         elif args.command == "harness":
             if args.harness_command == "replay":
                 snapshot = _snapshot(args.priors, args.calibration)
@@ -417,6 +424,23 @@ def _grade(client: ModelClient, models: ModelConfig, settings: Settings, folder:
     for claim_id, given in grades.items():
         print(f"{claim_id:<12}{', '.join(given)}")
     print(f"Saved in: {result.interview.folder / INPUTS_FILE}")
+
+
+def _gate(folder: Path) -> None:
+    result = run_gate(folder)
+    print("Check         Passed    Failed")
+    for check in result.checks:
+        print(f"{check.name:<10}{check.passed:>10}{check.failed:>10}")
+    for failure in result.failures:
+        where = "The interview"
+        if failure.line:
+            where = f"{INPUTS_FILE}, line {failure.line}"
+        if failure.record:
+            where += f", claim {failure.record.claim_id}, run {failure.record.run}"
+        print(f"{where}: {failure.reason}")
+    if result.failures:
+        raise InterviewError(f"{folder} has problems in its grades: {len(result.failures)}")
+    print(f"OK: {len(result.records)} records. The scores are not worked out yet.")
 
 
 def _check_tree(file: Path) -> None:

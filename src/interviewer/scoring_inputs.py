@@ -93,19 +93,20 @@ def asked_claims(interview: Interview) -> list[AskedClaim]:
     ends = [move.turn for move in moves[1:]] + [len(turns) + 1]
     asked = []
     for move, end in zip(moves, ends, strict=False):  # without a move there is an end too many
-        if move.claim_id != interview.left_open:
+        # By the move, not the claim: only the last one can be left open.
+        if move is not moves[-1] or interview.left_open is None:
             question = _question(move, turns[move.turn - 1 : end - 1])
             asked.append(AskedClaim(move, question, turns[question.number - 1 : end - 1]))
     return asked
 
 
 def _question(move: SavedMove, turns: tuple[Turn, ...]) -> Turn:
-    """The first complete turn of the interviewer: an interrupted one is no question.
+    """The first question about its claim, never a later one, such as a rephrase.
 
     ``turns``: only those of the move, so that it never gets the question of the next one.
     """
     for turn in turns:
-        if turn.speaker == "interviewer" and turn.interrupted_at is None:
+        if turn.asks_first:
             return turn
     raise InterviewError(f"The transcript has no question for move {move.number} of the policy log")
 
@@ -124,16 +125,21 @@ def load_grading(folder: Path) -> Grading | None:
 
 
 def load_inputs(folder: Path) -> list[ScoringInput]:
+    try:
+        return [
+            ScoringInput.model_validate_json(line) for line in read_lines(folder) if line.strip()
+        ]
+    except ValidationError as error:
+        raise _load_error(folder / INPUTS_FILE, f"it is damaged:{explain(error)}") from error
+
+
+def read_lines(folder: Path) -> list[bytes]:
+    """The records as they are in the file, for the gate, which names each damaged one."""
     file = folder / INPUTS_FILE
     try:
-        lines = file.read_text("utf-8").split("\n")
-        return [ScoringInput.model_validate_json(line) for line in lines if line]
+        return file.read_bytes().split(b"\n")
     except OSError as error:
         raise _load_error(file, f"cannot read it: {error.strerror}") from error
-    except UnicodeDecodeError as error:
-        raise _load_error(file, "it is not saved as UTF-8 text") from error
-    except ValidationError as error:
-        raise _load_error(file, f"it is damaged:{explain(error)}") from error
 
 
 def save_inputs(folder: Path, inputs: Iterable[ScoringInput]) -> None:

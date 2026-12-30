@@ -19,6 +19,7 @@ from interviewer.ingest import ContentError, content_hash, ingest, locked_files
 from interviewer.interview_store import (
     Interview,
     InterviewError,
+    Kind,
     LiveScores,
     create_interview,
     load_interview,
@@ -413,6 +414,15 @@ def test_an_interrupted_question_was_not_asked(interview: Interview) -> None:
     again.add_turn("user", "Because", START, START)
     assert again.left_open is None
     assert again.add_move(MOVES[1]).turn == 4
+
+
+@pytest.mark.parametrize("kind", ["Silence prompt", "Follow up", "Rephrase"])
+def test_only_a_first_question_asks_the_move(interview: Interview, kind: Kind) -> None:
+    interview.add_move(MOVES[0])
+    interview.add_turn("interviewer", "And?", START, START, kind=kind)
+    assert interview.pending_move == interview.moves[0]
+    interview.add_turn("interviewer", "Why?", START, START)
+    assert interview.pending_move is None
 
 
 def test_an_interview_that_was_ended_elsewhere_stays_as_it_is(interview: Interview) -> None:
