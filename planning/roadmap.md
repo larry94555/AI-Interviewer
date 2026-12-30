@@ -538,7 +538,7 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 
 **Milestone test:** Larry ends a typed interview and the results appear on their own: report, transcript and audit files, and the spreadsheet formulas reproduce both scores.
 
-### R49. Mastery audit file (Medium) · items AUDIT-1, AUDIT-4 (part 1), GATE-S9 (part 2)
+### R49. Mastery audit file (Medium) · items AUDIT-1, AUDIT-4 (part 1), GATE-S9 (part 2) · Done in [PR #63](https://github.com/larry94555/ai-interviewer/pull/63)
 - `audit_claims.csv`, one row per claim: asked, grade, question turn, answer turns (several, or none) and a concise reason (grader runs, turns and quotes). A claim left open is shown as not asked, with that reason.
 - `audit_mastery.csv`, one row per topic: weight and its reason, pool size, asked, sum of grades, score (or 0 and "not reached") and its reason.
 - A test recomputes each topic's asked and sum with COUNTIFS and SUMIFS over the claims file, and 100 × SUMPRODUCT(weight, score), and matches `scores.json` exactly.
