@@ -18,6 +18,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from interviewer.audit import AUDIT_FILES, audit_files
 from interviewer.final_scores import FinalScores, Problem, combine_runs, final_scores
 from interviewer.interview_store import Interview, InterviewError, load_info, load_interview
 from interviewer.logs import log_event
@@ -35,6 +36,8 @@ from interviewer.summaries import save
 from interviewer.tree import Topic, TopicTree, TreeError, explain, level_shares, topic_weights
 
 SCORES_FILE = "scores.json"
+# What the gate writes. All of them are from the same grades, or none is there.
+_RESULTS = (SCORES_FILE, *AUDIT_FILES)
 
 # If one of these fails, it is not known what the grades count for, so there are no scores at all.
 _NEEDED = {"policy", "weights"}
@@ -96,6 +99,8 @@ class GateResult:
 def run_gate(folder: Path) -> GateResult:
     """Check the grades of an interview and save its scores, provisional ones if a check failed.
 
+    The audit files are saved with them, and removed with them.
+
     ``InterviewError``: there is nothing to check yet, a file that the records are checked against
     is damaged, or this version of the app cannot score the interview.
 
@@ -105,25 +110,23 @@ def run_gate(folder: Path) -> GateResult:
     """
     folder = folder.resolve()  # its name is the id of the interview
     scoring_snapshot(folder, load_info(folder))
-    file = folder / SCORES_FILE
     with one_grading(folder):  # so that the files and the scores are all of the same grading
         try:
-            result = _run_gate(folder, file)
+            result = _run_gate(folder)
         except (InterviewError, TreeError) as error:
             try:
-                _remove(file)
+                _remove_results(folder)
             except InterviewError as left:
                 raise InterviewError(
-                    f"{error}\nThe scores from before are still there: {left}"
+                    f"{error}\nA result from before is still there: {left}"
                 ) from error
             raise
         if result.scores is None:
-            _remove(file)
+            _remove_results(folder)
         return result
 
 
-def _run_gate(folder: Path, file: Path) -> GateResult:
-    """``file``: for the scores."""
+def _run_gate(folder: Path) -> GateResult:
     start = time.perf_counter()
     interview = load_interview(folder)
     grading = load_grading(folder)
@@ -174,14 +177,18 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
         result = replace(result, leaks_problem=wrong)
         log_event(logging.WARNING, "gate.leaks_unusable")
     scores = final_scores(interview, grades, grading.ended, grading.stated, problems, leaks)
-    try:
-        save(scores.model_dump_json(indent=2), file)
-    except OSError as error:
-        raise _file_error("write", file, error) from error
+    # The scores last, because a spreadsheet can have the other files open, so locked.
+    texts = audit_files(interview, scores, result.records)
+    for name, text in (texts | {SCORES_FILE: scores.model_dump_json(indent=2)}).items():
+        try:
+            save(text, folder / name)
+        except OSError as error:
+            raise _file_error("write", folder / name, error) from error
+    log_event(logging.INFO, "audit.written", files=list(texts), topics=len(scores.topics))
     log_event(
         logging.INFO,
         "gate.scores",
-        file=file,
+        file=folder / SCORES_FILE,
         provisional=scores.provisional,
         mastery=scores.mastery,
         accuracy=scores.accuracy,
@@ -220,16 +227,24 @@ def _problem(failure: Failure) -> Problem:
     )
 
 
-def _remove(file: Path) -> None:
-    try:
-        file.unlink(missing_ok=True)
-    except OSError as error:
-        raise _file_error("remove", file, error) from error
+def _remove_results(folder: Path) -> None:
+    """Every one that can be removed, also if another is in use."""
+    failed = None
+    for name in _RESULTS:
+        try:
+            (folder / name).unlink(missing_ok=True)
+        except OSError as error:
+            failed = failed or _file_error("remove", folder / name, error)
+    if failed:
+        raise failed
 
 
 def _file_error(action: str, file: Path, error: OSError) -> InterviewError:
     log_event(logging.ERROR, "gate.file_failed", action=action, file=file, error=error.strerror)
-    return InterviewError(f"cannot {action} {file}: {error.strerror}")
+    message = f"cannot {action} {file}: {error.strerror}"
+    if isinstance(error, PermissionError):  # Excel locks a file that it has open
+        message += ". If it is open in another program, close it there and try again"
+    return InterviewError(message)
 
 
 def check_records(interview: Interview, lines: list[bytes]) -> GateResult:

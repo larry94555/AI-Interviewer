@@ -19,13 +19,13 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 6 | 100% | 6 of 6 | 6.3% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 100% | 5 of 5 | 5.2% |
 | 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 100% | 7 of 7 | 7.3% |
-| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.3% |
+| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 16.7% | 1 of 6 | 6.3% |
 | 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 0% | 0 of 5 | 5.2% |
 | 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65a | 10 | 0% | 0 of 10 | 10.4% |
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.2% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.3% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.3% |
-| | **Total** | | **96** | **57.3%** | **55 of 96** | **100%** |
+| | **Total** | | **96** | **58.3%** | **56 of 96** | **100%** |
 
 Sizes: 27 Simple, 69 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -543,6 +543,7 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 - `audit_mastery.csv`, one row per topic: weight and its reason, pool size, asked, sum of grades, score (or 0 and "not reached") and its reason.
 - A test recomputes each topic's asked and sum with COUNTIFS and SUMIFS over the claims file, and 100 × SUMPRODUCT(weight, score), and matches `scores.json` exactly.
 - **Can show:** Larry opens the files in a spreadsheet, types the formulas, and gets the reported Mastery (T-5, T-6).
+- **Built:** `src/interviewer/audit.py`, which `interviewer gate` uses whenever it saves `scores.json`, also for provisional scores. `audit_files` only writes out the numbers of `scores.json`, with reasons, and works out no score itself. `grade` in `audit_claims.csv` is the number that the grade counts, for SUMIFS, and its name is in the reason *(default)*. The reason has the grade of each run, the turns, and the quotes of the runs that gave the grade that counts, each once and shortened after 200 characters *(default)*. The turns in one cell are separated by semicolons, because a spreadsheet can take `2,4` for a number. A claim that was asked but has no usable grade has asked = 0 and says so, as provisional scores leave it out *(default)*. A weight's reason is a sum that can be worked out again, such as `20 (share of level 2) × 1/4 (importance of A) × 1/6 (subtopics of A)`. The files start with a byte order mark, without which Excel misreads letters such as é. The results are saved together or not at all: if a file cannot be written, such as because Excel has it open, `scores.json` is removed too, and `gate` says to close the file and run it again *(default)*. Log line: `audit.written`. As planned. Checked with LibreOffice, not yet with Excel. The entry of R52 now names `audit_claims.csv`, which is the file with the turns. For R50: add the two files to `audit_files` and `AUDIT_FILES`; `gate` then saves and removes them too, but `audit_checks.csv` is also needed when there are no scores. For R53: the README has the formulas.
 
 ### R50. Accuracy and checks audit files (Simple) · items AUDIT-2, AUDIT-3, AUDIT-4 (part 2)
 - `audit_accuracy.csv`: a first row naming the method, and the interview's scoring snapshot, then one row per reached topic with its weight, pool size, the three grade counts (Not met, Partially met, Met), the three prior parameters, δ, raw P_t and calibrated P_t.
@@ -556,7 +557,7 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 
 ### R52. Transcript page (Simple) · item STORE-3
 - `transcript.html` beside the CSV files: the full conversation with one numbered turn per question or answer, interruptions marked.
-- **Can show:** the turn numbers in `transcript.html` match the question and answer turns named in `audit_mastery.csv`.
+- **Can show:** the turn numbers in `transcript.html` match the question and answer turns named in `audit_claims.csv`.
 
 ### R53. Report (Medium) · item STORE-4
 - `report.md`: both scores, each topic's score and confidence (asked out of its pool, or not reached), grading confidence, the share of topic weight reached, the spreadsheet formulas, the gate's results beside Claude's stated scores, provisional status and the evasion flag.

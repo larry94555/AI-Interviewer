@@ -24,6 +24,7 @@ from interviewer.accuracy import (
     latest_calibration,
 )
 from interviewer.agent_sdk import AgentSdkClient
+from interviewer.audit import AUDIT_FILES
 from interviewer.calibration import NOT_CALIBRATED
 from interviewer.calibration_fit import fit_calibration
 from interviewer.capacity import capacity_spike
@@ -525,6 +526,7 @@ def _show_final_scores(folder: Path, result: GateResult) -> None:
     elif scores.claims:
         print("There are no scores of Claude to compare with: grading.json has none.")
     print(f"Saved in: {folder / SCORES_FILE}")
+    print(f"To check it in a spreadsheet: {' and '.join(AUDIT_FILES)}, in the same folder")
     if result.only_grades_failed:
         print(f"To have all of it graded again, move {INPUTS_FILE} and {GRADING_FILE} away.")
     if scores.provisional:

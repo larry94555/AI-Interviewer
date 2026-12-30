@@ -336,7 +336,9 @@ def test_a_file_that_is_in_use_is_explained(
     else:
         (folder / INPUTS_FILE).unlink()  # so that there can be no scores
         monkeypatch.setattr(Path, "unlink", in_use)
-    with pytest.raises(InterviewError, match=f"cannot {action} .*{SCORES_FILE}: Permission"):
+    # The audit files are written before the scores.
+    name = "audit_claims.csv" if action == "write" else SCORES_FILE
+    with pytest.raises(InterviewError, match=f"cannot {action} .*{name}: Permission"):
         run_gate(folder)
     (event,) = events(settings, "gate.file_failed")
     assert event["action"] == action
@@ -374,10 +376,8 @@ def test_scores_from_before_do_not_stay_if_the_files_cannot_be_checked(
     run_gate(folder)
     change(folder)
     with monkeypatch.context() as patch:
-        patch.setattr(gate, "_remove", _cannot_remove)
-        with pytest.raises(
-            InterviewError, match="\nThe scores from before are still there: in use"
-        ):
+        patch.setattr(gate, "_remove_results", _cannot_remove)
+        with pytest.raises(InterviewError, match="\nA result from before is still there: in use"):
             run_gate(folder)
     assert (folder / SCORES_FILE).exists()
     with pytest.raises((InterviewError, TreeError)):
@@ -398,7 +398,7 @@ def test_a_claim_that_was_asked_twice_leaves_no_scores(
     assert not (folder / SCORES_FILE).exists()
 
 
-def _cannot_remove(file: Path) -> None:
+def _cannot_remove(folder: Path) -> None:
     raise InterviewError("in use")
 
 
