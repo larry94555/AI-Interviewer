@@ -155,7 +155,8 @@ def test_with_no_claim_asked_both_scores_are_0(
     assert events(settings, "gate.cross_check_diff") == []
     assert events(settings, "gate.no_cross_check") == []
     assert main(["gate", str(interview.folder)]) == 0
-    assert "only to compare" not in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "only to compare" not in output and "Not checked" not in output
 
 
 @pytest.mark.parametrize(("given", "mastery"), [("Met", 100), ("Not met", 0)])

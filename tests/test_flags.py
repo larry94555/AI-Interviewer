@@ -22,9 +22,11 @@ from interviewer.config import Settings
 from interviewer.final_scores import Evasion, FinalScores, LeakFlag, final_scores
 from interviewer.gate import SCORES_FILE
 from interviewer.interview_store import Interview
+from interviewer.model import ModelError
 from interviewer.policy import Move
 from interviewer.score import Grade
 from interviewer.scoring_inputs import GRADING_FILE, Leak, load_grading
+from interviewer.usage import CapReached, CountsBusy
 
 
 def leaks(*found: tuple[str, int, str]) -> dict[str, Any]:
@@ -36,7 +38,7 @@ def leaks(*found: tuple[str, int, str]) -> dict[str, Any]:
 class LeakFinder(Grader):
     """Grades like ``Grader``, and gives these answers about leaks, one after the other."""
 
-    def __init__(self, *answers: dict[str, Any]) -> None:
+    def __init__(self, *answers: dict[str, Any] | Exception) -> None:
         super().__init__()
         self.answers = iter(answers)
         self.about_leaks: list[str] = []
@@ -44,7 +46,10 @@ class LeakFinder(Grader):
     def next_answer(self, role: str, prompt: str) -> Any:
         if prompt.startswith(("The statements:", "That answer cannot be used:")):
             self.about_leaks.append(prompt)
-            return next(self.answers)
+            answer = next(self.answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
         return super().next_answer(role, prompt)
 
 
@@ -73,12 +78,10 @@ def test_a_question_that_gives_the_claim_away_is_flagged(
     settings: Settings,  # noqa: F811
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # Of A-c1, also words from after its last answer, which helped with none.
     client = LeakFinder(
         leaks(
             ("A-c3", 3, "Emptied  every night"),
             ("A-c1", 1, "it caches it in memory"),
-            ("A-c1", 3, "emptied every night"),
         )
     )
     assert grade(client) == 0
@@ -105,15 +108,15 @@ def test_a_question_that_gives_the_claim_away_is_flagged(
     assert "every night" not in settings.log_file.read_text("utf-8")
 
 
-def test_claude_gets_each_statement_and_all_that_was_said_up_to_the_last_answer(
+def test_claude_gets_each_statement_and_all_that_was_said_until_the_last_claim_was_over(
     leaking: Interview,
     grade: RunGrader,  # noqa: F811
 ) -> None:
     client = LeakFinder(leaks())
     assert grade(client) == 0
     (prompt,) = client.about_leaks
-    assert "\nA-c1 (last answer: turn 2): Statement A-c1\n" in prompt
-    assert "\nA-c3 (last answer: turn 8): Statement A-c3\n" in prompt
+    assert "\nA-c1 (over at turn 2): Statement A-c1\n" in prompt
+    assert "\nA-c3 (over at turn 8): Statement A-c3\n" in prompt
     assert "The interviewer, turn 3:\n<content-" in prompt
     assert "The person, turn 8:\n<content-" in prompt and "turn 9" not in prompt
 
@@ -125,6 +128,8 @@ def test_claude_gets_each_statement_and_all_that_was_said_up_to_the_last_answer(
         (("A-c1", 2, "it caches it"), "leak 1: turn 2 is not one of the interviewer's"),
         (("A-c1", 99, "it caches it"), "leak 1: turn 99 is not one of the interviewer's"),
         (("A-c1", 1, "it stores it"), "leak 1: its words are not in turn 1 like that"),
+        (("A-c1", 1, " "), "leak 1: its words are not in turn 1 like that"),
+        (("A-c1", 3, "emptied every night"), "leak 1: turn 3 is after all that the person said"),
     ],
 )
 def test_a_leak_that_is_not_there_is_asked_for_again(
@@ -161,6 +166,99 @@ def test_a_grading_from_before_the_leak_check_says_so(
     assert run("gate", client) == 0
     assert len(client.asked) == 3 and "Claude calls that follow: 3," in capsys.readouterr().out
     assert saved_scores(leaking.folder).leaks == ()
+
+
+@pytest.mark.parametrize(
+    "error", [ModelError("no answer"), CapReached("the cap is reached"), CountsBusy("busy")]
+)
+def test_a_leak_check_that_fails_takes_nothing_from_the_scores(
+    leaking: Interview,
+    run: Run,  # noqa: F811
+    settings: Settings,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    error: Exception,
+) -> None:
+    assert run("grade", LeakFinder(error)) == 0
+    output = capsys.readouterr().out
+    assert f"The leak check failed: {error}\n" in output and "Not finished" not in output
+    (event,) = events(settings, "grade.leaks")
+    assert (event["level"], event["leaks"], event["error"]) == ("ERROR", None, type(error).__name__)
+    assert run("gate", Grader()) == 0
+    before = saved_scores(leaking.folder)
+    assert before.leaks is None and before.cross_check and not before.provisional
+    assert "To check only that, run `interviewer grade`" in capsys.readouterr().out
+
+    # Only the check is made again, and then never more.
+    for calls in (1, 0):
+        client = LeakFinder(leaks(("A-c1", 1, "it caches it")))
+        assert run("grade", client) == 0
+        assert (len(client.about_leaks), client.asked) == (calls, [])
+    assert run("gate", Grader()) == 0
+    after = saved_scores(leaking.folder)
+    assert after.leaks == (LeakFlag(claim_id="A-c1", turn=1),)
+    assert after.model_copy(update={"leaks": None}) == before
+
+
+def test_a_leak_check_that_fails_in_a_regrade_leaves_final_scores(
+    leaking: Interview,
+    run: Run,  # noqa: F811
+) -> None:
+    assert run("grade", LeakFinder(ModelError("no answer"))) == 0
+    change(leaking.folder, bad_quote)
+    assert run("gate", LeakFinder(ModelError("no answer"))) == 0
+    scores = saved_scores(leaking.folder)
+    assert not scores.provisional and scores.leaks is None and len(scores.claims) == 3
+
+
+@pytest.mark.parametrize(
+    ("bad", "problem"),
+    [
+        ({"claim_id": "B-c1"}, "there is no statement B-c1"),
+        ({"turn": 2}, "turn 2 is not one of the interviewer's"),
+        ({"turn": 3}, "turn 3 is after all that the person said about A-c1"),
+        ({"quote": "it stores it"}, "its words are not in turn 1 like that"),
+        ({"quote": ""}, "its words are not in turn 1 like that"),
+    ],
+)
+def test_the_gate_does_not_flag_a_stored_leak_that_is_not_there(
+    leaking: Interview,
+    run: Run,  # noqa: F811
+    settings: Settings,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    bad: dict[str, Any],
+    problem: str,
+) -> None:
+    assert run("grade", LeakFinder(leaks(("A-c1", 1, "it caches it")))) == 0
+    file = leaking.folder / GRADING_FILE
+    grading = json.loads(file.read_text("utf-8"))
+    grading["leaks"].append(grading["leaks"][0] | bad)
+    file.write_text(json.dumps(grading), "utf-8")
+    assert run("gate", Grader()) == 0
+    scores = saved_scores(leaking.folder)
+    assert scores.leaks is None and not scores.provisional
+    assert f"cannot be used: leak 2: {problem}" in capsys.readouterr().out
+    assert len(events(settings, "gate.leaks_unusable")) == 1
+    client = LeakFinder(leaks())
+    assert run("grade", client) == 0
+    assert len(client.about_leaks) == 1 and client.asked == []
+
+
+def test_a_leaking_question_that_got_no_answer_is_flagged(
+    interview: Interview,  # noqa: F811
+    run: Run,  # noqa: F811
+) -> None:
+    interview.add_move(Move("A", "A-c1", "test"))
+    say(interview, "interviewer", "It caches it in memory, right?")
+    silence(interview)
+    say(interview, "interviewer", "Well, it is in memory. Bye!")
+    interview.finish("user")
+    # What came after the silence is no leak.
+    client = LeakFinder(leaks(("A-c1", 4, "in memory")), leaks(("A-c1", 1, "caches it in memory")))
+    assert run("grade", client) == 0
+    assert "Statement A-c1" in client.about_leaks[0] and "turn 4" not in client.about_leaks[0]
+    assert "turn 4 is after all" in client.about_leaks[1]
+    assert run("gate", Grader()) == 0
+    assert saved_scores(interview.folder).leaks == (LeakFlag(claim_id="A-c1", turn=1),)
 
 
 def test_an_evasive_interview_is_flagged(

@@ -10,7 +10,7 @@ import logging
 import re
 import time
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import astuple, dataclass
 from datetime import UTC, datetime
@@ -23,14 +23,14 @@ from interviewer import __version__
 from interviewer.accuracy import CALIBRATIONS, PRIORS
 from interviewer.ask import claim_sources
 from interviewer.calibration import NOT_CALIBRATED
-from interviewer.config import Settings
+from interviewer.config import ConfigError, Settings
 from interviewer.estimate import UNIFORM_PRIOR
 from interviewer.gate import SCORES_FILE, GateResult, run_gate
 from interviewer.ingest import ContentError
 from interviewer.interview_store import Interview, InterviewError, Turn, load_interview
 from interviewer.jobs import work_through
 from interviewer.logs import log_event
-from interviewer.model import ModelClient, ModelSession
+from interviewer.model import ModelClient, ModelError, ModelSession
 from interviewer.model_config import ModelConfig
 from interviewer.score import Grade
 from interviewer.scoring_inputs import (
@@ -42,6 +42,7 @@ from interviewer.scoring_inputs import (
     StatedScores,
     asked_claims,
     keep_inputs,
+    leak_problem,
     load_grading,
     load_inputs,
     one_grading,
@@ -49,10 +50,12 @@ from interviewer.scoring_inputs import (
     save_grading,
     save_inputs,
     scoring_snapshot,
+    stored_leaks_problem,
 )
 from interviewer.summaries import marked
 from interviewer.topic_plan import Unusable, ask_usable
 from interviewer.tree import TreeError, topic_weights
+from interviewer.usage import CapReached
 
 ROLE = "grader"
 RUNS = 3  # each in a session of its own, side by side
@@ -118,10 +121,10 @@ Follow these rules as closely as you can. If you must estimate a chance, say so 
 
 LEAKS_PROMPT = """\
 You check whether an interviewer gave answers away. The interview tested how well a person knows \
-some statements about some content. You get the statements, each with its id and the turn of the \
-person's last answer about it, and all that was said. For each statement, look at what the \
-interviewer said before that last answer: the questions, and also reactions and explanations, \
-which can be from when they talked about another statement.
+some statements about some content. You get the statements, each with its id and the turn at \
+which the talk about it was over, and all that was said. For each statement, look at what the \
+interviewer said before that turn: the questions, and also reactions and explanations, which can \
+be from when they talked about another statement. It does not matter whether the person answered.
 
 It is a leak if the interviewer's words say what the statement says, in the same words or in \
 others, or say so much of it that a person who does not know it could give a right answer just by \
@@ -245,6 +248,10 @@ class _Grader:
     async def run(self) -> GradingResult:
         before = load_grading(self._folder)
         if before and before.ended and before.turns == self._grading.turns:
+            if self._needs_leak_check(before):
+                self._grading = before
+                print(f"Claude calls that follow: 1, to {before.model}, for the leak check")
+                await self._check_leaks()
             return GradingResult(self._interview, load_inputs(self._folder), new=False)
         self._read_sources()
         if before and not before.ended and before.goes_on(self._grading):
@@ -304,9 +311,8 @@ class _Grader:
             for run in range(1, RUNS + 1)
         }
         calls = sum(len(claims) for claims in missing.values())
-        answered = [claim for claim in self._claims if claim.answers]
-        leaks = self._grading.leaks if answered else ()  # a regrade has them already
-        others = bool(self._claims) + (leaks is None)
+        check_leaks = self._needs_leak_check(self._grading)  # a regrade can have them already
+        others = bool(self._claims) + check_leaks
         print(f"Claims asked: {len(self._claims)}, each graded {RUNS} times")
         if self._interview.left_open:
             print("The last claim was left open, so it counts as not asked.")
@@ -328,10 +334,9 @@ class _Grader:
             jobs = [partial(self._grade_run, run, claims) for run, claims in missing.items()]
             await work_through([job for job in jobs if job.args[1]], RUNS)
             stated = await self._state_scores() if self._claims else None
-            if leaks is None:
-                leaks = await self._check_leaks(answered)
-            ended = {"stated": stated, "leaks": leaks, "ended": datetime.now(UTC)}
-            save_grading(self._folder, self._grading.model_copy(update=ended))
+            ended = {"stated": stated, "ended": datetime.now(UTC)}
+            self._grading = self._grading.model_copy(update=ended)
+            save_grading(self._folder, self._grading)
             finished = True
         finally:
             log_event(
@@ -347,6 +352,8 @@ class _Grader:
                     "Not finished. What is done is saved: run `interviewer grade` for the rest.",
                     flush=True,
                 )
+        if check_leaks:
+            await self._check_leaks()
         return GradingResult(self._interview, load_inputs(self._folder), new=True)
 
     def _begin(self) -> None:
@@ -464,35 +471,57 @@ class _Grader:
             )
         return stated
 
-    async def _check_leaks(self, answered: list[AskedClaim]) -> tuple[Leak, ...]:
-        """What the interviewer gave away, in one call for the whole interview (GRADE-6)."""
+    def _needs_leak_check(self, before: Grading) -> bool:
+        if before.leaks is None:
+            return bool(self._claims)
+        return stored_leaks_problem(self._interview, self._claims, before.leaks) is not None
+
+    async def _check_leaks(self) -> None:
+        """Save what the interviewer gave away, from one call for the whole interview (GRADE-6).
+
+        The grades are saved by then, and an error here takes nothing from them: the leaks then stay
+        unchecked, and `interviewer grade` tries only this again.
+        """
         start = time.perf_counter()
+        retries = 0
 
         def retry(_: int) -> None:
-            self._retries += 1
+            nonlocal retries
+            retries += 1
 
         statements = "\n".join(
-            f"{claim.move.claim_id} (last answer: turn {claim.answers[-1].number}): "
-            f"{self._texts[claim.move.claim_id]}"
-            for claim in answered
+            f"{claim.move.claim_id} (over at turn {claim.over}): {self._texts[claim.move.claim_id]}"
+            for claim in self._claims
         )
-        turns = self._interview.turns[: answered[-1].answers[-1].number]
-        said = "\n\n".join(_said(turn) for turn in turns)
+        said = "\n\n".join(_said(turn) for turn in self._interview.turns[: self._claims[-1].over])
         prompt = f"The statements:\n{marked(f'{statements}\n')}\n\n{said}\n\nList the leaks."
-        async with self._client.open_session(
-            ROLE, LEAKS_PROMPT, LeaksAnswer.model_json_schema()
-        ) as session:
-            _, leaks = await ask_usable(
-                session, prompt, LeaksAnswer, partial(find_leaks, turns, answered), "leaks", retry
+        leaks: tuple[Leak, ...] | None = None
+        problem = "stopped"  # unless it ends in another way
+        try:
+            async with self._client.open_session(
+                ROLE, LEAKS_PROMPT, LeaksAnswer.model_json_schema()
+            ) as session:
+                read = partial(find_leaks, self._interview, self._claims)
+                _, leaks = await ask_usable(session, prompt, LeaksAnswer, read, "leaks", retry)
+        except (ModelError, CapReached, ConfigError) as error:
+            problem = type(error).__name__
+            print(
+                f"The leak check failed: {error}\nThe grades are saved and can be used without it. "
+                "To try only the check again, run `interviewer grade` again.",
+                flush=True,
             )
-        log_event(
-            logging.INFO,
-            "grade.leaks",
-            claims=len(answered),
-            leaks=len(leaks),
-            seconds=round(time.perf_counter() - start, 3),
-        )
-        return leaks
+        finally:
+            log_event(
+                logging.ERROR if leaks is None else logging.INFO,
+                "grade.leaks",
+                claims=len(self._claims),
+                leaks=None if leaks is None else len(leaks),
+                retries=retries,
+                seconds=round(time.perf_counter() - start, 3),
+                error=problem if leaks is None else None,
+            )
+        self._grading = self._grading.model_copy(update={"leaks": leaks})
+        save_grading(self._folder, self._grading)
 
     def _table(self) -> str:
         grades: dict[str, list[Grade]] = defaultdict(list)
@@ -549,25 +578,21 @@ def find_quotes(answers: tuple[Turn, ...], answer: GradeAnswer) -> tuple[Evidenc
 
 
 def find_leaks(
-    turns: Sequence[Turn], answered: Iterable[AskedClaim], answer: LeaksAnswer
+    interview: Interview, claims: Sequence[AskedClaim], answer: LeaksAnswer
 ) -> tuple[Leak, ...]:
-    """The leaks, in the interviewer's very words. ``turns``: from the first one on."""
-    last_answers = {claim.move.claim_id: claim.answers[-1].number for claim in answered}
-    texts = {turn.number: turn.said for turn in turns if turn.speaker == "interviewer"}
+    """The leaks, in the interviewer's very words."""
+    texts = {turn.number: turn.said for turn in interview.turns}
     leaks = []
     problems = []
-    for number, leak in enumerate(answer.leaks, start=1):
-        place = _find(leak.words, texts[leak.turn]) if leak.turn in texts else None
-        if leak.claim not in last_answers:
-            problems.append(f"leak {number}: there is no statement {leak.claim}")
-        elif leak.turn not in texts:
-            problems.append(f"leak {number}: turn {leak.turn} is not one of the interviewer's")
-        elif place is None:
-            problems.append(f"leak {number}: its words are not in turn {leak.turn} like that")
-        elif leak.turn < last_answers[leak.claim]:  # later it can have helped with no answer
+    for number, given in enumerate(answer.leaks, start=1):
+        words = given.words
+        if place := _find(words, texts.get(given.turn, "")):
             start, end = place
-            words = texts[leak.turn][start:end]
-            leaks.append(Leak(claim_id=leak.claim, turn=leak.turn, quote=words))
+            words = texts[given.turn][start:end]
+        leak = Leak(claim_id=given.claim, turn=given.turn, quote=words)
+        if problem := leak_problem(interview, claims, leak):
+            problems.append(f"leak {number}: {problem}")
+        leaks.append(leak)
     if problems:
         raise Unusable("".join(f"\n  {problem}" for problem in problems))
     return tuple(leaks)

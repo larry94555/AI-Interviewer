@@ -498,6 +498,9 @@ def _show_final_scores(folder: Path, result: GateResult) -> None:
         )
     if scores.leaks is None:
         print("Not checked: whether the interviewer gave answers away.")
+        if result.leaks_problem:
+            print(f"  What {GRADING_FILE} says about it cannot be used: {result.leaks_problem}")
+        print("  To check only that, run `interviewer grade`, then `interviewer gate` again.")
     if scores.evasion.flagged:
         print(
             f"Often not answered: {len(scores.evasion.not_answered)} of {len(scores.claims)} "

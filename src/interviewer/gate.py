@@ -29,6 +29,7 @@ from interviewer.scoring_inputs import (
     one_grading,
     read_inputs,
     scoring_snapshot,
+    stored_leaks_problem,
 )
 from interviewer.summaries import save
 from interviewer.tree import Topic, TopicTree, TreeError, explain, level_shares, topic_weights
@@ -82,6 +83,7 @@ class GateResult:
     claims: tuple[ClaimRecords, ...] = ()  # every one that was asked, from ``check_runs``
     graded: datetime | None = None  # when the grading that was checked was finished
     inputs: bytes = b""  # scoring_inputs.jsonl as it was checked
+    leaks_problem: str | None = None  # why the leaks in grading.json are not used
     scores: FinalScores | None = None  # provisional if something failed; None: cannot be made
 
     @property
@@ -163,7 +165,14 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
     if any(problem.check in _NEEDED for problem in problems):
         return result
     grades = [combine_runs(claim.records) for claim in result.claims if claim.complete]
-    scores = final_scores(interview, grades, grading.ended, grading.stated, problems, grading.leaks)
+    asked = asked_claims(interview)
+    leaks = grading.leaks if asked else ()  # then there is nothing to check
+    # No failure: it says nothing about the grades, so the scores can be final without the leaks.
+    if wrong := stored_leaks_problem(interview, asked, leaks or ()):
+        leaks = None
+        result = replace(result, leaks_problem=wrong)
+        log_event(logging.WARNING, "gate.leaks_unusable")
+    scores = final_scores(interview, grades, grading.ended, grading.stated, problems, leaks)
     try:
         save(scores.model_dump_json(indent=2), file)
     except OSError as error:

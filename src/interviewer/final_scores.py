@@ -89,7 +89,7 @@ class CrossCheck(_Model):
 
 
 class LeakFlag(_Model):
-    """The interviewer gave this claim away before the last answer. grading.json has the words."""
+    """The interviewer gave this claim away before it was over. grading.json has the words."""
 
     claim_id: str
     turn: int
@@ -131,7 +131,7 @@ class FinalScores(_Model):
     claims: tuple[ClaimGrade, ...]  # in the order asked, without those that have no usable grade
     topics: tuple[TopicResult, ...]  # in the order of the tree
     cross_check: CrossCheck | None  # None: the grader stated no scores
-    leaks: tuple[LeakFlag, ...] | None  # None: the grading is not finished, or from before R47
+    leaks: tuple[LeakFlag, ...] | None  # None: not checked, or not usable
     evasion: Evasion
 
 

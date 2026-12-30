@@ -5,7 +5,7 @@
 """
 
 import logging
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -77,7 +77,7 @@ class StatedScores(_Model):
 
 
 class Leak(_Model):
-    """Words of the interviewer that gave a claim away before the person's last answer about it."""
+    """Words of the interviewer that gave a claim away before the exchange about it was over."""
 
     claim_id: str
     turn: int
@@ -97,7 +97,7 @@ class Grading(_Model):
     ended: AwareDatetime | None = None  # None: not finished
     stated: StatedScores | None = None  # None also if no claim was asked
     regraded: AwareDatetime | None = None  # when records that the gate rejected were taken out
-    leaks: tuple[Leak, ...] | None = None  # None: not checked, as in gradings from before R47
+    leaks: tuple[Leak, ...] | None = None  # None: not checked, such as after an error of that call
 
     def goes_on(self, other: "Grading") -> bool:
         """Whether the grades of the other one can be used together with those of this one."""
@@ -115,6 +115,12 @@ class AskedClaim:
     def answers(self) -> tuple[Turn, ...]:
         return tuple(turn for turn in self.turns if turn.speaker == "user")
 
+    @property
+    def over(self) -> int:
+        """The person's last turn, or that of the last silence: a later leak helped with nothing."""
+        ends = [turn.number for turn in self.turns if turn.speaker != "interviewer"]
+        return ends[-1] if ends else self.turns[-1].number + 1
+
 
 def asked_claims(interview: Interview) -> list[AskedClaim]:
     """Every claim that was asked, with what was said about it, without one left open (GRADE-4)."""
@@ -128,6 +134,34 @@ def asked_claims(interview: Interview) -> list[AskedClaim]:
             question = _question(move, turns[move.turn - 1 : end - 1])
             asked.append(AskedClaim(move, question, turns[question.number - 1 : end - 1]))
     return asked
+
+
+def leak_problem(interview: Interview, claims: Iterable[AskedClaim], leak: Leak) -> str | None:
+    """Why this cannot be a leak, without what was said. None: the words are where it says.
+
+    ``claims``: ``asked_claims`` of the interview.
+    """
+    over = {claim.move.claim_id: claim.over for claim in claims}
+    if leak.claim_id not in over:
+        return f"there is no statement {leak.claim_id}"
+    texts = {turn.number: turn.said for turn in interview.turns if turn.speaker == "interviewer"}
+    if leak.turn not in texts:
+        return f"turn {leak.turn} is not one of the interviewer's"
+    if leak.turn >= over[leak.claim_id]:
+        return f"turn {leak.turn} is after all that the person said about {leak.claim_id}"
+    if not leak.quote.strip() or leak.quote not in texts[leak.turn]:
+        return f"its words are not in turn {leak.turn} like that"
+    return None
+
+
+def stored_leaks_problem(
+    interview: Interview, claims: Sequence[AskedClaim], leaks: Iterable[Leak]
+) -> str | None:
+    """Why the leaks in grading.json cannot be used, such as after the transcript was changed."""
+    for number, leak in enumerate(leaks, start=1):
+        if problem := leak_problem(interview, claims, leak):
+            return f"leak {number}: {problem}"
+    return None
 
 
 def _question(move: SavedMove, turns: tuple[Turn, ...]) -> Turn:

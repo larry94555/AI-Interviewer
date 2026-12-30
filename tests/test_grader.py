@@ -282,7 +282,7 @@ def test_a_claim_without_an_answer_is_graded_by_the_app(
         (run, "Not answered") for run in (1, 2, 3)
     ]
     assert all(entry.answer_turns == () and entry.evidence == () for entry in records)
-    assert len(client.asked) == 1  # only for the scores: nothing can have helped with an answer
+    assert len(client.asked) == 2  # for the scores and the leaks
     grading = load_grading(interview.folder)
     assert grading and grading.leaks == ()
 
