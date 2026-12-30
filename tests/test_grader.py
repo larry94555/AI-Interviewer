@@ -40,7 +40,7 @@ SCORES = {"working": "0.5 of 10 points", "mastery": 5.0, "accuracy": 40}
 
 
 class Grader(FakeModelClient):
-    """Grades every claim Met, with the quote "caches it", and then states SCORES.
+    """Grades every claim Met, with the quote "caches it", states SCORES and finds no leaks.
 
     ``script``: what it answers instead, one after the other. An error is raised.
     """
@@ -58,6 +58,8 @@ class Grader(FakeModelClient):
             return answer
         if prompt.startswith("The margin is"):
             return SCORES
+        if prompt.startswith("The statements:"):
+            return {"leaks": []}
         turn = int(prompt.rstrip(".").split(" ")[-1])  # the last one that it may quote
         return graded("Met", (turn, "caches it"))
 
@@ -149,20 +151,20 @@ def test_three_records_for_each_claim_with_quotes(
         for quote in entry.evidence:
             assert interview.turns[quote.turn - 1].text[quote.start : quote.end] == quote.quote
 
-    # Three sessions grade, and one states the scores.
-    assert len(client.system_prompts) == 4 and len(client.prompts) == 7
+    # Three sessions grade, one states the scores, and one looks for leaks.
+    assert len(client.system_prompts) == 5 and len(client.prompts) == 8
     assert {role for role, _ in client.prompts} == {"grader"}
-    assert client.read_folders == [None] * 4  # no tools
+    assert client.read_folders == [None] * 5  # no tools
     grading = load_grading(interview.folder)
     assert grading and grading.stated and grading.ended
     assert (grading.model, grading.prompts, grading.runs) == (SONNET, grader.PROMPTS_VERSION, 3)
     assert (grading.stated.mastery, grading.stated.accuracy) == (5, 40)
 
     output = capsys.readouterr().out
-    assert "Claims asked: 2, each graded 3 times\nClaude calls that follow: 7, to" in output
+    assert "Claims asked: 2, each graded 3 times\nClaude calls that follow: 8, to" in output
     assert "A-c1        Met, Met, Met\n" in output
     (start,), (end,) = events(settings, "grade.start"), events(settings, "grade.end")
-    assert (start["claims"], start["unanswered"], start["calls"]) == (2, 0, 7)
+    assert (start["claims"], start["unanswered"], start["calls"]) == (2, 0, 8)
     assert (end["records"], end["retries"], end["finished"]) == (6, 0, True)
     assert [event["quotes"] for event in events(settings, "grade.claim")] == [1] * 6
     assert "caches it" not in settings.log_file.read_text("utf-8")
@@ -182,7 +184,7 @@ def test_claude_gets_the_statement_its_lines_and_all_that_was_said(
     ask(interview, "B-c2", "It caches it too.")
     client = Grader()
     assert grade(client) == 0
-    first, second, scores = client.asked
+    first, second, scores, _ = client.asked
     assert "Statement A-c1\n\nFrom synthetic.md:\nword\nword" in first
     parts = [
         "The interviewer, turn 2:\n<content-",
@@ -280,7 +282,9 @@ def test_a_claim_without_an_answer_is_graded_by_the_app(
         (run, "Not answered") for run in (1, 2, 3)
     ]
     assert all(entry.answer_turns == () and entry.evidence == () for entry in records)
-    assert len(client.asked) == 1  # only for the scores
+    assert len(client.asked) == 1  # only for the scores: nothing can have helped with an answer
+    grading = load_grading(interview.folder)
+    assert grading and grading.leaks == ()
 
 
 @pytest.mark.parametrize("saved_question", [True, False])
@@ -338,7 +342,7 @@ def test_after_an_error_only_the_rest_is_graded(
 
     client = Grader()
     assert grade(client) == 0
-    assert len(client.asked) == 2 and "Statement B-c2" in client.asked[0]
+    assert len(client.asked) == 3 and "Statement B-c2" in client.asked[0]
     assert len(load_inputs(interview.folder)) == 2
 
     # And once it is finished, nothing.
@@ -404,7 +408,7 @@ def test_grades_with_and_without_the_lines_are_not_mixed(
     away.rename(workspace)
     client = Grader()
     assert grade(client) == 0
-    assert "From synthetic.md:" in client.asked[0] and len(client.asked) == 3
+    assert "From synthetic.md:" in client.asked[0] and len(client.asked) == 4
     assert kept() == (True, ["Met", "Met"])
 
 
@@ -424,7 +428,7 @@ def test_claude_gets_the_settings_of_the_interview_for_the_scores(
             (interview.folder / name).unlink(missing_ok=True)
         client = Grader()
         assert grade(client) == 0
-        return client.asked[-1]
+        return client.asked[-2]  # before the one about leaks
 
     prior = PRIORS["v2"][1]
     fitted = f"prior {prior.not_met:.6g} / {prior.partially_met:.6g} / {prior.met:.6g}\n"

@@ -163,7 +163,7 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
     if any(problem.check in _NEEDED for problem in problems):
         return result
     grades = [combine_runs(claim.records) for claim in result.claims if claim.complete]
-    scores = final_scores(interview, grades, grading.ended, grading.stated, problems)
+    scores = final_scores(interview, grades, grading.ended, grading.stated, problems, grading.leaks)
     try:
         save(scores.model_dump_json(indent=2), file)
     except OSError as error:
@@ -180,6 +180,12 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
         needs_review=sum(claim.needs_review for claim in scores.claims),
         seconds=round(time.perf_counter() - start, 3),
     )
+    if scores.leaks:
+        claims = sorted({leak.claim_id for leak in scores.leaks})
+        log_event(logging.WARNING, "gate.leaks", claims=claims)
+    if scores.evasion.flagged:
+        skipped = len(scores.evasion.not_answered)
+        log_event(logging.WARNING, "gate.evasion", not_answered=skipped, claims=len(scores.claims))
     if cross_check := scores.cross_check:
         log_event(
             logging.INFO,

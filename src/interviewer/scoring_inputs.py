@@ -76,6 +76,14 @@ class StatedScores(_Model):
         return value
 
 
+class Leak(_Model):
+    """Words of the interviewer that gave a claim away before the person's last answer about it."""
+
+    claim_id: str
+    turn: int
+    quote: str
+
+
 class Grading(_Model):
     """What the grades were made with."""
 
@@ -89,6 +97,7 @@ class Grading(_Model):
     ended: AwareDatetime | None = None  # None: not finished
     stated: StatedScores | None = None  # None also if no claim was asked
     regraded: AwareDatetime | None = None  # when records that the gate rejected were taken out
+    leaks: tuple[Leak, ...] | None = None  # None: not checked, as in gradings from before R47
 
     def goes_on(self, other: "Grading") -> bool:
         """Whether the grades of the other one can be used together with those of this one."""

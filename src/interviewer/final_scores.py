@@ -2,7 +2,9 @@
 
 The runs of the grader are combined into one grade for each claim (GATE-S5), and the scores are
 worked out from those (GATE-S6) and compared with what the grader stated (GATE-S7). ``FinalScores``
-is ``scores.json``, with the numbers of every step (GATE-S9).
+is ``scores.json``, with the numbers of every step (GATE-S9). It also flags what makes an interview
+less reliable, which changes no score: claims that the interviewer gave away (GRADE-6) and a pattern
+of claims that were not answered (GRADE-8).
 """
 
 from collections.abc import Iterable, Sequence
@@ -25,10 +27,15 @@ from interviewer.score import (
     reported_reach,
     topic_scores,
 )
-from interviewer.scoring_inputs import ScoringInput, StatedScores, scoring_snapshot
+from interviewer.scoring_inputs import Leak, ScoringInput, StatedScores, scoring_snapshot
 
 # From worst to best, for the median.
 _ORDER: tuple[Grade, ...] = ("Not answered", "Not met", "Partially met", "Met")
+
+# From how many claims that were not answered on it is a pattern, and from what share of all that
+# were asked. A few can happen to anyone, such as by a question that was not clear.
+EVASION_CLAIMS = 3
+EVASION_SHARE = 0.25
 
 
 class _Model(BaseModel):
@@ -81,6 +88,21 @@ class CrossCheck(_Model):
     accuracy_difference: float
 
 
+class LeakFlag(_Model):
+    """The interviewer gave this claim away before the last answer. grading.json has the words."""
+
+    claim_id: str
+    turn: int
+
+
+class Evasion(_Model):
+    """How many claims were not answered."""
+
+    flagged: bool  # they are a pattern
+    not_answered: tuple[str, ...]  # their claims
+    share: float  # of the claims that were asked, from 0 to 1
+
+
 class Problem(_Model):
     """What a check found wrong. The scores are without the claims that this leaves ungraded."""
 
@@ -109,6 +131,8 @@ class FinalScores(_Model):
     claims: tuple[ClaimGrade, ...]  # in the order asked, without those that have no usable grade
     topics: tuple[TopicResult, ...]  # in the order of the tree
     cross_check: CrossCheck | None  # None: the grader stated no scores
+    leaks: tuple[LeakFlag, ...] | None  # None: the grading is not finished, or from before R47
+    evasion: Evasion
 
 
 def combine_runs(records: Iterable[ScoringInput]) -> ClaimGrade:
@@ -136,6 +160,7 @@ def final_scores(
     graded: AwareDatetime | None,
     stated: StatedScores | None,
     problems: Sequence[Problem] = (),
+    leaks: Iterable[Leak] | None = None,
 ) -> FinalScores:
     """``claims``: every one that was asked, or if there are ``problems``, those with a grade.
 
@@ -165,6 +190,25 @@ def final_scores(
             for score in scores
         ),
         cross_check=_cross_check(stated, mastery, sure.reported()) if stated else None,
+        leaks=None if leaks is None else _leak_flags(leaks),
+        evasion=evasion(claims),
+    )
+
+
+def _leak_flags(leaks: Iterable[Leak]) -> tuple[LeakFlag, ...]:
+    """Each claim and turn once, in the order said."""
+    found = {(leak.turn, leak.claim_id) for leak in leaks}
+    return tuple(LeakFlag(claim_id=claim_id, turn=turn) for turn, claim_id in sorted(found))
+
+
+def evasion(claims: Sequence[ClaimGrade]) -> Evasion:
+    """By the grade that counts. "I don't know" is an answer, graded Not met (GRADE-3)."""
+    skipped = tuple(claim.claim_id for claim in claims if claim.grade == "Not answered")
+    share = len(skipped) / len(claims) if claims else 0.0
+    return Evasion(
+        flagged=len(skipped) >= EVASION_CLAIMS and share >= EVASION_SHARE,
+        not_answered=skipped,
+        share=share,
     )
 
 

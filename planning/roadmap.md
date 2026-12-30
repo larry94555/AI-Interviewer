@@ -18,14 +18,14 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 8 | 100% | 8 of 8 | 8.3% |
 | 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 6 | 100% | 6 of 6 | 6.3% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 100% | 5 of 5 | 5.2% |
-| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 71.4% | 5 of 7 | 7.3% |
+| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 85.7% | 6 of 7 | 7.3% |
 | 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 0% | 0 of 6 | 6.3% |
 | 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 0% | 0 of 5 | 5.2% |
 | 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65a | 10 | 0% | 0 of 10 | 10.4% |
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.2% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.3% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.3% |
-| | **Total** | | **96** | **55.2%** | **53 of 96** | **100%** |
+| | **Total** | | **96** | **56.3%** | **54 of 96** | **100%** |
 
 Sizes: 27 Simple, 69 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -523,7 +523,9 @@ After the interview: the configured grader model grades every answer with verbat
 ### R47. Leak check and evasion flag (Simple) · items GRADE-6, GRADE-8
 - Flags questions (or added information) that contain the claim being tested.
 - Flags a pattern of Not answered claims.
+- Log lines: `grade.leaks`, `gate.leaks`, `gate.evasion`.
 - **Can show:** tests with a leaking question and an evasive transcript each raise their flag in `scores.json`.
+- **Built:** the leak check is one more call at the end of `interviewer grade`, for the whole interview: Claude gets the statements that were asked and answered, and all that was said up to the last answer. So it also finds what a reaction gave away before the claim was asked (ASK-4), and a claim that was given away in other words. The app keeps only leaks from before the last answer about the claim, and asks again if the words are not in that turn of the interviewer. `leaks` in `grading.json` has the words; `leaks` in `scores.json` has the claim and the turn, or is null if there was no check, as in a grading from before. A regrade does not repeat the check. It has no part in the version of the grader's prompts, because it changes no grade *(default)*. `evasion` in `scores.json` is worked out by the gate from the grades that count: flagged from 3 Not answered claims and a quarter of those asked on *(default)*. In 120 simulated interviews of 30 questions for each profile, that flagged every evasive one and no other; the other profiles never leave a claim unanswered there, so false alarms are not measured. The flags change no score and are no `problems` *(default)*. As planned. How well Claude finds leaks is not measured, because that needs real calls on the laptop. For R53: show both flags in the report, and `leaks` null as not checked. For R54 to R55b: made up leaks could measure the check.
 
 ### R48. Grading confidence (Simple) · item ACC-4
 - Reports agreement between the k gradings and the share of claims with no majority, separately from Accuracy.
