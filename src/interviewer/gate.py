@@ -18,8 +18,8 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from interviewer.audit import AUDIT_FILES, audit_files
-from interviewer.final_scores import FinalScores, Problem, combine_runs, final_scores
+from interviewer.audit import AUDIT_FILES, CHECKS_FILE, READY, audit_files, checks_file
+from interviewer.final_scores import Check, FinalScores, Problem, combine_runs, final_scores
 from interviewer.interview_store import Interview, InterviewError, load_info, load_interview
 from interviewer.logs import log_event
 from interviewer.scoring_inputs import (
@@ -51,13 +51,7 @@ class Failure:
     reason: str  # for the user, without what was said
     line: int | None = None  # of scoring_inputs.jsonl. None: it is about the interview itself
     record: ScoringInput | None = None  # None also if the line is no record
-
-
-@dataclass(frozen=True)
-class Check:
-    name: str
-    passed: int
-    failed: int
+    claim_id: str | None = None  # if it is about a claim, but not about one record
 
 
 @dataclass(frozen=True)
@@ -94,11 +88,16 @@ class GateResult:
         return bool(failed) and not failed & {*_ABOUT_THE_INTERVIEW, _UNFINISHED}
 
 
+class _ResultFileError(InterviewError):
+    """A file of the results cannot be written or removed. The interview has no problem."""
+
+
 def run_gate(folder: Path) -> GateResult:
     """Check the grades of an interview and save its scores, provisional ones if a check failed.
 
     The scores mark the audit files as complete: they are removed before an audit file changes, and
-    saved after both.
+    saved after all of them. If there can be no scores, only the audit file of the checks is saved,
+    with what is wrong.
 
     ``InterviewError``: there is nothing to check yet, a file that the records are checked against
     is damaged, or this version of the app cannot score the interview.
@@ -119,9 +118,13 @@ def run_gate(folder: Path) -> GateResult:
                 raise InterviewError(
                     f"{error}\nA result from before is still there: {left}"
                 ) from error
+            if not isinstance(error, _ResultFileError):
+                problem = Failure(READY, str(error))
+                _save_only_checks(folder, [Check(READY, 0, 1)], [problem])
             raise
         if result.scores is None:
             _remove_results(folder)
+            _save_only_checks(folder, result.checks, result.failures)
         return result
 
 
@@ -177,12 +180,9 @@ def _run_gate(folder: Path) -> GateResult:
         log_event(logging.WARNING, "gate.leaks_unusable")
     scores = final_scores(interview, grades, grading.ended, grading.stated, problems, leaks)
     _remove(folder / SCORES_FILE)  # so that an interruption leaves none beside newer audit files
-    texts = audit_files(interview, scores, result.records)
+    texts = audit_files(interview, scores, result.records, result.checks)
     for name, text in (texts | {SCORES_FILE: scores.model_dump_json(indent=2)}).items():
-        try:
-            save(text, folder / name)
-        except OSError as error:
-            raise _file_error("write", folder / name, error) from error
+        _save_result(text, folder / name)
     log_event(logging.INFO, "audit.written", files=list(texts), topics=len(scores.topics))
     log_event(
         logging.INFO,
@@ -220,10 +220,23 @@ def _problem(failure: Failure) -> Problem:
     return Problem(
         check=failure.check,
         line=failure.line,
-        claim_id=record.claim_id if record else None,
+        claim_id=record.claim_id if record else failure.claim_id,
         run=record.run if record else None,
         reason=failure.reason,
     )
+
+
+def _save_only_checks(folder: Path, checks: Iterable[Check], failures: Iterable[Failure]) -> None:
+    problems = [_problem(failure) for failure in failures]
+    _save_result(checks_file(checks, problems), folder / CHECKS_FILE)
+    log_event(logging.INFO, "audit.written", files=[CHECKS_FILE], topics=0)
+
+
+def _save_result(text: str, file: Path) -> None:
+    try:
+        save(text, file)
+    except OSError as error:
+        raise _file_error("write", file, error) from error
 
 
 def _remove_results(folder: Path) -> None:
@@ -246,12 +259,12 @@ def _remove(file: Path) -> None:
         raise _file_error("remove", file, error) from error
 
 
-def _file_error(action: str, file: Path, error: OSError) -> InterviewError:
+def _file_error(action: str, file: Path, error: OSError) -> _ResultFileError:
     log_event(logging.ERROR, "gate.file_failed", action=action, file=file, error=error.strerror)
     message = f"cannot {action} {file}: {error.strerror}"
     if isinstance(error, PermissionError):  # Excel locks a file that it has open
         message += ". If it is open in another program, close it there and try again"
-    return InterviewError(message)
+    return _ResultFileError(message)
 
 
 def check_records(interview: Interview, lines: list[bytes]) -> GateResult:
@@ -327,7 +340,7 @@ def check_runs(interview: Interview, result: GateResult, runs: int) -> GateResul
                 f"{_listed(needed)}; missing: {_listed(claim.missing)}; too many: "
                 f"{_listed(claim.surplus)}"
             )
-            failures.append(Failure("runs", reason))
+            failures.append(Failure("runs", reason, claim_id=claim.claim_id))
     check = Check("runs", len(claims) - len(failures), len(failures))
     return replace(
         result,

@@ -1,10 +1,11 @@
-"""The audit files: a spreadsheet gets the reported Mastery Score from them, and every number has
-its reason."""
+"""The audit files: a spreadsheet gets the reported scores from them, and every number has its
+reason."""
 
 import csv
 import math
 import random
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, get_args
 
@@ -22,8 +23,13 @@ from test_interview_store import (  # noqa: F401
     workspace,
 )
 
+from interviewer.accuracy import is_certain
 from interviewer.audit import (
+    ACCURACY_COLUMNS,
+    ACCURACY_FILE,
     AUDIT_FILES,
+    CHECKS_COLUMNS,
+    CHECKS_FILE,
     CLAIMS_COLUMNS,
     CLAIMS_FILE,
     MASTERY_COLUMNS,
@@ -33,9 +39,9 @@ from interviewer.audit import (
 )
 from interviewer.cli import main
 from interviewer.config import Settings
-from interviewer.final_scores import FinalScores, final_scores
+from interviewer.final_scores import Check, FinalScores, final_scores
 from interviewer.gate import SCORES_FILE, run_gate
-from interviewer.interview_store import Interview, InterviewError
+from interviewer.interview_store import TRANSCRIPT_FILE, Interview, InterviewError
 from interviewer.policy import Move
 from interviewer.score import Grade
 from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE, ScoringInput
@@ -81,7 +87,37 @@ def check_like_a_spreadsheet(folder: Path) -> float:
     # The formula in the README: MIN(IF(COUNTIF(H:H,1)=COUNT(H:H),100,99.99),ROUND(ROUND(...,8),2)).
     most = 100 if all(float(topic["score"]) == 1 for topic in topics) else 99.99
     assert min(most, math.floor(round(100 * mastery, 6) + 0.5) / 100) == scores.mastery
+    _check_the_accuracy(folder, scores)
     return mastery
+
+
+def _check_the_accuracy(folder: Path, scores: FinalScores) -> None:
+    """SUMPRODUCT over the topics that were reached, divided by the SUM of their weights (T-5)."""
+    first, *topics = rows(folder, ACCURACY_FILE)
+    assert first.pop("topic_id").startswith("Method ") and not any(first.values())
+    mastery = {row["topic_id"]: row for row in rows(folder, MASTERY_FILE)}
+    reached = [topic_id for topic_id, row in mastery.items() if row["asked"] != "0"]
+    assert [topic["topic_id"] for topic in topics] == reached
+    for topic in topics:
+        same = mastery[topic["topic_id"]]
+        for name in ("weight", "weight_reason", "pool_size"):
+            assert topic[name] == same[name]
+        not_met, partial, met = (int(topic[name]) for name in ("n_not_met", "n_partial", "n_met"))
+        assert not_met + partial + met == int(same["asked"])
+        assert partial / 2 + met == float(same["sum_of_grades"])
+        certain = is_certain(
+            (not_met, partial, met), int(topic["pool_size"]), float(topic["delta"])
+        )
+        assert topic["certain"] == str(int(certain))
+        assert all(topic.values())  # each number, and each reason
+    weights = [float(topic["weight"]) for topic in topics]
+    chances = [float(topic["calibrated_p"]) for topic in topics]
+    accuracy = 100 * math.sumprod(weights, chances) / math.fsum(weights) if topics else 0
+    assert accuracy == pytest.approx(scores.exact_accuracy, abs=1e-9)
+    # The formula in the README: IF(...=0,0,MAX(0.01,MIN(IF(SUM(P:P)=COUNT(P:P),100,99.99),...))).
+    most = 100 if all(topic["certain"] == "1" for topic in topics) else 99.99
+    rounded = math.floor(round(100 * accuracy, 6) + 0.5) / 100
+    assert (max(0.01, min(most, rounded)) if accuracy else 0) == scores.accuracy
 
 
 def test_a_spreadsheet_gets_the_reported_mastery_from_the_files(
@@ -96,7 +132,7 @@ def test_a_spreadsheet_gets_the_reported_mastery_from_the_files(
     split = [graded(name, (2, "caches it")) for name in ("Met", "Partially met", "Not met")]
     assert grade(Grader(*split)) == 0
     assert main(["gate", str(talk.folder)]) == 0
-    assert f"{CLAIMS_FILE} and {MASTERY_FILE}, in the same folder" in capsys.readouterr().out
+    assert f"{', '.join(AUDIT_FILES)}, in the same folder" in capsys.readouterr().out
     assert check_like_a_spreadsheet(talk.folder) > 0
 
     claims = rows(talk.folder, CLAIMS_FILE)
@@ -224,8 +260,11 @@ def test_the_check_holds_for_any_interview(
     check_like_a_spreadsheet(interview.folder)
 
 
+CHECKS = (Check("schema", 1, 0),)
+
+
 def _save(interview: Interview, scores: FinalScores, records: list[ScoringInput]) -> None:  # noqa: F811
-    for name, text in audit_files(interview, scores, records).items():
+    for name, text in audit_files(interview, scores, records, CHECKS).items():
         (interview.folder / name).write_text(text, "utf-8")
     (interview.folder / SCORES_FILE).write_text(scores.model_dump_json(), "utf-8")
 
@@ -263,6 +302,178 @@ def _record(interview: Interview, claim_id: str, given: Grade) -> ScoringInput: 
         grade=given,
         evidence=(),
     )
+
+
+def _accuracy_rows(interview: Interview, *claims: tuple[str, Grade]) -> Rows:  # noqa: F811
+    for claim_id, _ in claims:
+        ask(interview, claim_id, "x")
+    scores = final_scores(interview, [combined(*claim) for claim in claims], START, None)
+    _save(interview, scores, [_record(interview, *claim) for claim in claims])
+    check_like_a_spreadsheet(interview.folder)
+    return rows(interview.folder, ACCURACY_FILE)
+
+
+def _with_settings(interview: Interview, **settings: Any) -> None:  # noqa: F811
+    snapshot = interview.info.snapshot.model_copy(update=settings)
+    interview.info = interview.info.model_copy(update={"snapshot": snapshot})
+
+
+def test_the_accuracy_file_names_the_settings_and_says_where_its_numbers_are_from(
+    interview: Interview,  # noqa: F811
+) -> None:
+    _with_settings(interview, priors="v2", calibration="v2")
+    first, topic = _accuracy_rows(interview, ("A-c1", "Met"), ("A-c2", "Not answered"))
+    assert tuple(topic) == ACCURACY_COLUMNS
+    assert first["topic_id"] == (
+        "Method dirichlet-multinomial, scoring rule skipped-is-wrong, priors v2, calibration v2, "
+        "delta 10 points"
+    )
+    size = topic["pool_size"]
+    assert (topic["n_not_met"], topic["n_partial"], topic["n_met"]) == ("1", "0", "1")
+    assert topic["grades_reason"] == f"2 of its {size} claims asked: A-c1 Met, A-c2 Not answered"
+    priors = (topic["prior_not_met"], topic["prior_partial"], topic["prior_met"])
+    assert priors == ("0.8615", "0.4645", "0.6489")
+    assert topic["prior_reason"] == "Priors v2 for level 1"
+    raw, corrected = float(topic["raw_p"]), float(topic["calibrated_p"])
+    assert raw != corrected
+    assert topic["p_reason"] == (
+        f"{raw:.6g} is the chance that all {size} claims would score within 10 points of the 2 "
+        f"asked, and calibration v2 corrects it to {corrected:.6g}"
+    )
+
+
+def test_an_accuracy_without_fitted_priors_and_calibration_says_so(
+    interview: Interview,  # noqa: F811
+) -> None:
+    _with_settings(interview, priors="uniform", calibration="none")
+    _, topic = _accuracy_rows(interview, ("A-c1", "Met"))
+    assert [topic[f"prior_{name}"] for name in ("not_met", "partial", "met")] == ["1.0"] * 3
+    assert topic["prior_reason"] == (
+        "Priors uniform have none for level 1, so every grade is equally likely"
+    )
+    assert topic["raw_p"] == topic["calibrated_p"]
+    assert topic["p_reason"].endswith("of the 1 asked, without a calibration")
+
+
+def test_a_certain_chance_says_why(interview: Interview) -> None:  # noqa: F811
+    every = [claim.id for claim in interview.tree.topics[0].claims]
+    grades: list[tuple[str, Grade]] = [(claim_id, "Met") for claim_id in every]
+    _with_settings(interview, delta=100.0, calibration="none")
+    _, all_asked, one_asked = _accuracy_rows(interview, *grades, ("B-c1", "Met"))
+    assert all_asked["p_reason"] == "Certain: all its claims were asked"
+    assert re.fullmatch(
+        r"Certain: whatever the grades of its \d+ open claims, its score would change by at most "
+        r"100 points",
+        one_asked["p_reason"],
+    )
+    assert saved_scores(interview.folder).accuracy == 100
+
+
+def test_with_nothing_reached_only_the_settings_are_there(
+    interview: Interview,  # noqa: F811
+) -> None:
+    assert len(_accuracy_rows(interview)) == 1
+
+
+def test_the_checks_are_there_with_each_problem(
+    talk: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+) -> None:
+    talk.finish("user")
+    assert grade(Grader()) == 0
+    file = talk.folder / INPUTS_FILE
+    file.write_text(file.read_text("utf-8").replace('"question_turn":1,', '"question_turn":3,', 1))
+    result = run_gate(talk.folder)
+    checks = rows(talk.folder, CHECKS_FILE)
+    assert tuple(checks[0]) == CHECKS_COLUMNS
+    counted = [(row["check"], row["passed"], row["failed"]) for row in checks if row["passed"]]
+    assert counted == [(c.name, str(c.passed), str(c.failed)) for c in result.checks]
+    assert all(row["reason"] for row in checks)
+    question, runs = (row for row in checks if not row["passed"])
+    assert list(question.values()) == [
+        "question",
+        "",
+        "",
+        "1",
+        "A-c1",
+        "1",
+        "Problem: the question of move 1 is turn 1, not 3",
+    ]
+    assert [runs[name] for name in ("check", "line", "claim_id", "run")] == ["runs", "", "A-c1", ""]
+    assert runs["reason"].startswith("Problem: claim A-c1 needs one valid record of each")
+
+
+@pytest.mark.parametrize("claim_id", ["=1+1", "+1", "-1", "@SUM(A1)", " =1", "\\t=1", "＝1"])
+def test_a_rejected_claim_id_is_never_a_formula(
+    talk: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    claim_id: str,
+) -> None:
+    talk.finish("user")
+    assert grade(Grader()) == 0
+    file = talk.folder / INPUTS_FILE
+    text = file.read_text("utf-8")
+    file.write_text(text.replace('"claim_id":"A-c1"', f'"claim_id":"{claim_id}"', 1), "utf-8")
+    run_gate(talk.folder)
+    problem = next(row for row in rows(talk.folder, CHECKS_FILE) if row["line"])
+    assert problem["check"] == "ids"
+    assert problem["claim_id"] == "'" + claim_id.replace("\\t", " ")
+    assert problem["reason"].startswith("Problem: the topic tree has no claim ")
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda each: (each.folder / INPUTS_FILE).unlink(), INPUTS_FILE),
+        (lambda each: (each.folder / GRADING_FILE).unlink(), "is not graded yet"),
+        (lambda each: (each.folder / GRADING_FILE).write_text("{", "utf-8"), GRADING_FILE),
+        (lambda each: _shorten(each.folder / TRANSCRIPT_FILE), "turns when it was graded"),
+    ],
+)
+def test_what_stops_the_checks_is_in_their_file(
+    talk: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    change: Callable[[Interview], None],
+    reason: str,
+) -> None:
+    talk.finish("user")
+    assert grade(Grader()) == 0
+    run_gate(talk.folder)
+    change(talk)
+    with pytest.raises(InterviewError, match=reason):
+        run_gate(talk.folder)
+    left = [name for name in (SCORES_FILE, *AUDIT_FILES) if (talk.folder / name).exists()]
+    assert left == [CHECKS_FILE]
+    check, problem = rows(talk.folder, CHECKS_FILE)
+    assert (check["check"], check["passed"], check["failed"]) == ("ready", "0", "1")
+    assert problem["reason"].startswith("Problem: ") and reason in problem["reason"]
+
+
+def _shorten(file: Path) -> None:
+    lines = file.read_text("utf-8").splitlines(keepends=True)
+    file.write_text("".join(lines[:-1]), "utf-8")
+
+
+def test_the_checks_are_also_there_without_scores(
+    interview: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    settings: Settings,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for _ in range(2):  # the policy never does that
+        ask(interview, "A-c1", "It caches it.")
+    interview.finish("user")
+    assert grade(Grader()) == 0
+    for name in (SCORES_FILE, *AUDIT_FILES):
+        (interview.folder / name).write_text("from before", "utf-8")
+    assert main(["gate", str(interview.folder)]) == 1
+    assert f"{CHECKS_FILE} in the same folder has the problems" in capsys.readouterr().err
+    left = [name for name in (SCORES_FILE, *AUDIT_FILES) if (interview.folder / name).exists()]
+    assert left == [CHECKS_FILE]
+    (problem,) = (row for row in rows(interview.folder, CHECKS_FILE) if not row["passed"])
+    assert problem["check"] == "policy"
+    assert problem["reason"] == "Problem: the policy log has more than one move for: A-c1"
+    assert events(settings, "audit.written")[-1]["files"] == [CHECKS_FILE]
 
 
 def test_a_quote_is_on_one_line_short_and_named_once(
@@ -331,7 +542,7 @@ def test_the_files_go_with_the_scores(
     (talk.folder / GRADING_FILE).unlink()
     with pytest.raises(InterviewError, match="is not graded yet"):
         run_gate(talk.folder)
-    assert not any(file.exists() for file in results)
+    assert [file.name for file in results if file.exists()] == [CHECKS_FILE]
 
 
 @pytest.mark.parametrize("name", AUDIT_FILES)
@@ -379,7 +590,7 @@ def test_only_a_file_that_may_be_in_use_is_to_be_closed(
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr("interviewer.gate.save", full)
-    with pytest.raises(InterviewError, match=f"cannot write .*{CLAIMS_FILE}: No space .*device$"):
+    with pytest.raises(InterviewError, match=f"cannot write .*{CHECKS_FILE}: No space .*device$"):
         run_gate(talk.folder)
 
 

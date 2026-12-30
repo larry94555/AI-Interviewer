@@ -182,7 +182,7 @@ If only grades are rejected or missing, `gate` has them made again, once, and th
 
 If something is still wrong after that, the scores are **provisional**: `gate` says so and ends with an error, and `scores.json` has `"provisional": true` and lists each of the `problems` with its reason. A claim without a usable grade from every run is left out, as if it was not asked. To have the whole interview graded again, move `scoring_inputs.jsonl` and `grading.json` away and run `grade`.
 
-There are no scores at all, and a `scores.json` from before is removed with its audit files, if a file that `gate` needs is missing or damaged, if the points of the topics do not add up, or if the policy log has a claim twice. `scores.json` stays only if this version of the app does not know the settings that the interview was scored with.
+There are no scores at all, and a `scores.json` from before is removed with its audit files, if a file that `gate` needs is missing or damaged, if the points of the topics do not add up, or if the policy log has a claim twice. `audit_checks.csv` is still written then, with the reason. `scores.json` stays only if this version of the app does not know the settings that the interview was scored with.
 
 Each claim gets the grade that most runs of the grader gave it. If all differ, the middle one counts, and `gate` names the claim so that you can look at it yourself. The scores follow by the rules described for `score` above, with the settings that the interview started with. The same grades always give the same scores. `gate` prints them, and what Claude stated beside them, only to compare: the scores of `gate` are the result. If `grading.json` has no scores of Claude, it says so.
 
@@ -195,10 +195,12 @@ Each claim gets the grade that most runs of the grader gave it. If all differ, t
 
 It saves the scores and the flags in `scores.json` in the folder of the interview, with every number that the scores are made of. `mastery` and `accuracy` are the scores as shown, and `exact_mastery` and `exact_accuracy` are before rounding. `claims` has the grades of each claim, the one that counts, and `agreement`, the share of the runs that gave it; `by_grader` is `false` if you said nothing about it. `grading_confidence` has the number of `claims` that it is about, their average `agreement` and the share with `no_majority`, both from 0 to 1 (`null`: not known). `topics` has the points, the counts of the grades and the score of each topic, with its chance before and after the correction. `cross_check` has the scores that Claude stated and how much higher they are. `leaks` has the claims that were given away, each with the turn (`null`: not checked, or not usable), and `evasion` the claims that were not answered, their share, and whether that is `flagged`. `graded` is the time of the grading that the scores are from: after you have an interview graded again, run `gate` again too. The log has `gate.scores` and `gate.cross_check_diff`, and `gate.leaks` and `gate.evasion` if there is something to flag. `gate.leaks_unusable` means that the stored leaks are damaged or do not fit the transcript.
 
-`gate` also writes two **audit files** beside `scores.json`, to check the Mastery Score by hand in Excel, Google Sheets or another spreadsheet. Every number in them has a reason:
+`gate` also writes four **audit files** beside `scores.json`, to check both scores by hand in Excel, Google Sheets or another spreadsheet. Every number in them has a reason:
 
 - `audit_claims.csv` has a row for each claim of the topic tree. `asked` is 1 if it has a grade that counts, else 0, and `grade` is what that grade counts: 1, 0.5 or 0. `reason` has the grade of each run, the turns of `transcript.jsonl`, and your words that the grader quoted, shortened after 200 characters. A claim that was left open, or that has no usable grade, has `asked` 0 and the reason.
 - `audit_mastery.csv` has a row for each topic: its `weight` (all of them add to 1) and how that follows from the shares of the levels, `pool_size` (all its claims), `asked`, `sum_of_grades`, and its `score` from 0 to 1.
+- `audit_accuracy.csv` has the settings of the scores in its first row, then a row for each topic that was reached: its `weight`, `pool_size`, and how many of its claims count as Not met (`n_not_met`, with those not answered), Partially met (`n_partial`) and Met (`n_met`). The three `prior` columns are what was expected of the grades before any answer. `raw_p` is the chance, from 0 to 1, that all claims of the topic would score within `delta` points of those asked, and `calibrated_p` is that chance after the correction. `certain` is 1 if no grades of the open claims could move the score of the topic further than that; both chances are then 1.
+- `audit_checks.csv` has a row for each check of `gate`, with what it looks at and how many `passed` and `failed`. Below it is a row for each problem that it found, with the line of `scoring_inputs.jsonl`, the claim and the run, if it is about one. If the checks could not be made at all, such as because a file is missing, it only has the check `ready`, with the reason. Text that a spreadsheet would take for a formula, such as in a damaged record, starts with an apostrophe.
 
 In `audit_mastery.csv`, this formula in an empty cell to the right of the table gives the Mastery Score:
 
@@ -213,7 +215,13 @@ Its first part keeps 100 for a full score in every topic, as the app does: anyth
 =SUMIFS([audit_claims.csv]audit_claims!$D:$D,[audit_claims.csv]audit_claims!$B:$B,A2)
 ```
 
-Close the files before you run `gate` again: Excel locks a file that it has open. `gate` then says that it cannot write it, and there is no `scores.json` until you run it again. Audit files without a `scores.json` beside them are not complete, such as after `gate` was interrupted: run it again. The files have your own words, so share them with care. The log has `audit.written`.
+In `audit_accuracy.csv`, this formula in an empty cell to the right of the table gives the Accuracy Score. It is the average of `calibrated_p` by `weight`. The rest is for the ends of the scale: 100 only if every topic in it is certain, and 0 only for a true 0. The chances themselves are too long for a formula:
+
+```
+=IF(SUMPRODUCT(B:B,O:O)=0,0,MAX(0.01,MIN(IF(SUM(P:P)=COUNT(P:P),100,99.99),ROUND(ROUND(100*SUMPRODUCT(B:B,O:O)/SUM(B:B),8),2))))
+```
+
+Close the files before you run `gate` again: Excel locks a file that it has open. `gate` then says that it cannot write it, and there is no `scores.json` until you run it again. Audit files without a `scores.json` beside them are not complete, such as after `gate` was interrupted: run it again. Only `audit_checks.csv` can be there alone, if there can be no scores. The files have your own words, so share them with care. The log has `audit.written`.
 
 `end` is for an interview during which the app crashed, or the computer went off. Its answers are saved, but not that it is over, so its scores stay provisional. Give it the folder of the interview: it shows when the last turn was saved, and asks you to type `yes`. After that the interview cannot go on, so close its page first if it is still open. Then run `grade`, if you have not yet, and `gate`. It does not call Claude.
 
