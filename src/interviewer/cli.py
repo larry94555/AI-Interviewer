@@ -149,7 +149,7 @@ def build_parser() -> argparse.ArgumentParser:
     grade = commands.add_parser(
         "grade",
         help="have Claude grade an interview that is over (3 Claude calls for each claim with an "
-        "answer, and 1 for the scores)",
+        "answer, 1 for the scores and 1 for the leak check)",
     )
     grade.add_argument("interview", type=Path, help="the folder of the interview")
     gate = commands.add_parser(
@@ -490,6 +490,22 @@ def _show_final_scores(folder: Path, result: GateResult) -> None:
         if claim.needs_review:
             print(f"No majority for claim {claim.claim_id}: {', '.join(claim.runs)}")
             print(f"  It counts as {claim.grade}, the middle one. Please look at it yourself.")
+    for leak in scores.leaks or ():
+        print(f"Given away: claim {leak.claim_id}, by the interviewer in turn {leak.turn}")
+    if scores.leaks:
+        print(
+            f"  This changes no score. {GRADING_FILE} has the words. Please look at them yourself."
+        )
+    if scores.leaks is None:
+        print("Not checked: whether the interviewer gave answers away.")
+        if result.leaks_problem:
+            print(f"  What {GRADING_FILE} says about it cannot be used: {result.leaks_problem}")
+        print("  To check only that, run `interviewer grade`, then `interviewer gate` again.")
+    if scores.evasion.flagged:
+        print(
+            f"Often not answered: {len(scores.evasion.not_answered)} of {len(scores.claims)} "
+            f"claims, {', '.join(scores.evasion.not_answered)}"
+        )
     print(f"Mastery Score: {scores.mastery:.2f}")
     print(f"Accuracy Score: {scores.accuracy:.2f}")
     reached = sum(topic.accuracy is not None for topic in scores.topics)
