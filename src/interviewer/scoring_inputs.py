@@ -5,8 +5,10 @@
 """
 
 import logging
+import shutil
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from pydantic import (
@@ -84,6 +86,7 @@ class Grading(_Model):
     started: AwareDatetime
     ended: AwareDatetime | None = None  # None: not finished
     stated: StatedScores | None = None  # None also if no claim was asked
+    regraded: AwareDatetime | None = None  # when records that the gate rejected were taken out
 
     def goes_on(self, other: "Grading") -> bool:
         """Whether the grades of the other one can be used together with those of this one."""
@@ -166,6 +169,17 @@ def read_lines(folder: Path) -> list[bytes]:
         raise _load_error(file, f"cannot read it: {error.strerror}") from error
 
 
+def keep_inputs(folder: Path, now: datetime) -> Path:
+    """Copy the records as they are, damaged ones too, before some are taken out (GATE-S8)."""
+    file = folder / INPUTS_FILE
+    copy = file.with_name(f"{file.stem}-{now:%Y%m%d-%H%M%S}{file.suffix}")
+    try:
+        shutil.copyfile(file, copy)
+    except OSError as error:
+        raise _save_error(copy, error) from error
+    return copy
+
+
 def save_inputs(folder: Path, inputs: Iterable[ScoringInput]) -> None:
     """In the order of the interview, whichever was graded first."""
     ordered = sorted(inputs, key=lambda entry: (entry.move, entry.run))
@@ -180,8 +194,12 @@ def _save(file: Path, text: str) -> None:
     try:
         save(text, file)
     except OSError as error:
-        log_event(logging.ERROR, "grade.save_failed", file=file, error=error.strerror)
-        raise InterviewError(f"cannot write {file}: {error.strerror}") from error
+        raise _save_error(file, error) from error
+
+
+def _save_error(file: Path, error: OSError) -> InterviewError:
+    log_event(logging.ERROR, "grade.save_failed", file=file, error=error.strerror)
+    return InterviewError(f"cannot write {file}: {error.strerror}")
 
 
 def _load_error(file: Path, problem: str) -> InterviewError:

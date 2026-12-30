@@ -1,13 +1,16 @@
 """The final grader (GRADE-1 to GRADE-5): after the interview, it grades every claim that was asked.
 
 Each claim gets one grade in each of a few runs, by all that the person said about it, with their
-own words as evidence. The scores are not worked out here: the scoring gate does that.
+own words as evidence. The scores are not worked out here: the scoring gate does that. What the gate
+rejects is graded again, once (GRADE-7).
 """
 
 import logging
 import re
 import time
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import astuple, dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -21,6 +24,7 @@ from interviewer.ask import claim_sources
 from interviewer.calibration import NOT_CALIBRATED
 from interviewer.config import Settings
 from interviewer.estimate import UNIFORM_PRIOR
+from interviewer.gate import GateResult
 from interviewer.ingest import ContentError
 from interviewer.interview_store import Interview, InterviewError, Turn, load_interview
 from interviewer.jobs import work_through
@@ -36,6 +40,7 @@ from interviewer.scoring_inputs import (
     ScoringInput,
     StatedScores,
     asked_claims,
+    keep_inputs,
     load_grading,
     load_inputs,
     save_grading,
@@ -139,9 +144,36 @@ async def grade_interview(
     """Grade the interview in this folder. Each grade is saved at once, and never made again."""
     folder = folder.resolve()  # its name is the id of the interview
     interview = load_interview(folder)  # first: else a lock file could be made beside any folder
+    with _one_grading(folder):
+        return await _Grader(client, models, settings, interview).run()
+
+
+async def regrade(
+    client: ModelClient, models: ModelConfig, settings: Settings, folder: Path, result: GateResult
+) -> bool:
+    """Grade again what the gate rejected, once for each grading (GRADE-7).
+
+    ``result``: what the gate said about the grades as they are now. False: nothing was graded, and
+    if the user should know why, that was printed.
+    """
+    if not result.only_grades_failed:
+        return False
+    folder = folder.resolve()
+    if any(
+        failure.record and failure.record.interview != folder.name for failure in result.failures
+    ):
+        print("Grades of another interview are not graded again. Was this folder renamed?")
+        return False
+    interview = load_interview(folder)
+    with _one_grading(folder):
+        return await _Grader(client, models, settings, interview).regrade(result)
+
+
+@contextmanager
+def _one_grading(folder: Path) -> Iterator[None]:
     try:
         with one_at_a_time(folder.parent / GRADING_LOCK):
-            return await _Grader(client, models, settings, interview).run()
+            yield
     except LockError as error:
         raise InterviewError(f"Another interview is being graded. Try again later ({error})") from (
             error
@@ -180,9 +212,7 @@ class _Grader:
         before = load_grading(self._folder)
         if before and before.ended and before.turns == self._grading.turns:
             return GradingResult(self._interview, load_inputs(self._folder), new=False)
-        if any(claim.answers for claim in self._claims):
-            self._sources = self._read_sources()
-        self._grading = self._grading.model_copy(update={"sources": bool(self._sources)})
+        self._read_sources()
         if before and not before.ended and before.goes_on(self._grading):
             self._grading = before
             self._inputs = {(entry.move, entry.run): entry for entry in load_inputs(self._folder)}
@@ -190,6 +220,49 @@ class _Grader:
             if before:
                 print("The grades that are there were made with something else, so all are new.")
             self._begin()
+        return await self._grade_missing()
+
+    async def regrade(self, result: GateResult) -> bool:
+        before = load_grading(self._folder)
+        if before is None or before.ended is None or before.ended != result.graded:
+            raise InterviewError(
+                f"{self._folder} was graded meanwhile: run `interviewer gate` again"
+            )
+        if before.regraded:
+            print("The rejected grades were made again once already, so that is not done again.")
+            return False
+        self._read_sources()
+        if not before.goes_on(self._grading):
+            print(
+                "The rejected grades are not made again, because the model, the prompts or the "
+                "content changed since the others were made."
+            )
+            return False
+        now = datetime.now(UTC)
+        copy = keep_inputs(self._folder, now)
+        kept = [
+            entry
+            for claim in result.claims
+            for entry in claim.records
+            if entry.run not in claim.surplus  # it is not known which of them is right
+        ]
+        self._inputs = {(entry.move, entry.run): entry for entry in kept}
+        # From here on this grading is not finished, so `interviewer grade` can go on with it.
+        self._grading = before.model_copy(update={"ended": None, "stated": None, "regraded": now})
+        self._begin()
+        log_event(
+            logging.INFO,
+            "grade.regrade",
+            folder=self._folder,
+            rejected=sum(failure.line is not None for failure in result.failures),
+            kept=len(kept),
+            copy=copy.name,
+        )
+        print(f"Rejected grades are made again, once. All grades as they were: {copy}")
+        await self._grade_missing()
+        return True
+
+    async def _grade_missing(self) -> GradingResult:
         missing = {
             run: [claim for claim in self._claims if (claim.move.number, run) not in self._inputs]
             for run in range(1, RUNS + 1)
@@ -230,11 +303,14 @@ class _Grader:
                 finished=finished,
             )
             if not finished:
-                print("Not finished. What is done is saved: run it again for the rest.", flush=True)
+                print(
+                    "Not finished. What is done is saved: run `interviewer grade` for the rest.",
+                    flush=True,
+                )
         return GradingResult(self._interview, load_inputs(self._folder), new=True)
 
     def _begin(self) -> None:
-        """Start over, with the records of the claims that have no answer to grade.
+        """Save the records there are so far, with those of the claims that have no answer to grade.
 
         The grading is saved last: after a crash between the two, this is done again.
         """
@@ -260,8 +336,13 @@ class _Grader:
             evidence=evidence,
         )
 
-    def _read_sources(self) -> dict[str, str]:
+    def _read_sources(self) -> None:
         """The lines of each claim. Without them the interview can still be graded."""
+        if any(claim.answers for claim in self._claims):
+            self._sources = self._load_sources()
+        self._grading = self._grading.model_copy(update={"sources": bool(self._sources)})
+
+    def _load_sources(self) -> dict[str, str]:
         workspace = self._settings.content_dir / self._interview.info.content
         try:
             return claim_sources(workspace, self._interview.tree)

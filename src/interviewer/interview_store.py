@@ -56,8 +56,9 @@ Speaker = Literal["interviewer", "user", "app"]
 Kind = Step | Literal["Silence prompt", "No answer"]
 
 # Every topic that it could reach is covered, the time is up, the user ended it, or the page was
-# closed or the app stopped.
-EndReason = Literal["target", "time", "user", "closed"]
+# closed or the app stopped. ``crash``: the app could not save the end, and the user confirmed later
+# that the interview is over.
+EndReason = Literal["target", "time", "user", "closed", "crash"]
 
 
 class InterviewError(Exception):
@@ -137,9 +138,9 @@ class SavedMove(_Model):
 
 
 class InterviewEnd(_Model):
-    """How the interview ended. There is none if the app crashed."""
+    """How the interview ended. After a crash there is none until the user confirms that it did."""
 
-    time: AwareDatetime
+    time: AwareDatetime  # when this was saved, so after a crash much later than the last turn
     reason: EndReason
     left_open: str | None  # see ``Interview.left_open``
     # Only if no saved move has them, so that each grade is in the folder once.
