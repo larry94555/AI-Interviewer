@@ -562,7 +562,7 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 - **Can show:** the turn numbers in `transcript.html` match the question and answer turns named in `audit_claims.csv`.
 - **Built:** `src/interviewer/transcript_page.py`, with which `interviewer gate` writes `transcript.html` after the audit files and before `scores.json`. Each turn has its number from `transcript.jsonl`, the time since the first turn and its kind, such as a follow up, and a question that the policy chose names its claim. A silence that was waited out is a turn too, because it has a number. An interrupted turn shows what was said by then and the mark `Interrupted here`; the rest is only in `transcript.jsonl` *(default)*. If there can be no scores, the page is still written, but not if the gate could not make its checks *(default)*. The page has no grades *(default)*. Log line: `transcript.written`. As planned, but with its tests it is a little longer than a Simple PR. For R53: each turn has an anchor, such as `transcript.html#turn-5`, for links from the report. For R53a: `gate` writes the page, so the pipeline needs no step for it.
 
-### R53. Report (Medium) · item STORE-4
+### R53. Report (Medium) · item STORE-4 · Done in [PR #67](https://github.com/larry94555/ai-interviewer/pull/67)
 - `report.md`: both scores, each topic's score and confidence (asked out of its pool, or not reached), grading confidence, the share of topic weight reached, the spreadsheet formulas, the gate's results beside Claude's stated scores, provisional status and the evasion flag.
 - Results appear in the browser when the interview ends.
 - Log lines: `report.written`.
