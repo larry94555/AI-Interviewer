@@ -28,7 +28,7 @@ from interviewer.calibration import NOT_CALIBRATED
 from interviewer.calibration_fit import fit_calibration
 from interviewer.capacity import capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, Settings, load_config
-from interviewer.gate import run_gate
+from interviewer.gate import SCORES_FILE, run_gate
 from interviewer.grader import grade_interview
 from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
 from interviewer.harness_report import write_report
@@ -153,7 +153,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     grade.add_argument("interview", type=Path, help="the folder of the interview")
     gate = commands.add_parser(
-        "gate", help="check the grades of an interview against what was asked and said"
+        "gate", help="check the grades of an interview and work out its scores"
     )
     gate.add_argument("interview", type=Path, help="the folder of the interview")
     harness = commands.add_parser("harness", help="test the scores on made up candidates")
@@ -438,9 +438,33 @@ def _gate(folder: Path) -> None:
         if failure.record:
             where += f", claim {failure.record.claim_id}, run {failure.record.run}"
         print(f"{where}: {failure.reason}")
-    if result.failures:
-        raise InterviewError(f"{folder} has problems in its grades: {len(result.failures)}")
-    print(f"OK: {len(result.records)} records. The scores are not worked out yet.")
+    scores = result.scores
+    if scores is None:
+        raise InterviewError(
+            f"{folder} has problems in its grades: {len(result.failures)}. So it has no scores"
+        )
+    print(f"OK: {len(result.records)} records")
+    for claim in scores.claims:
+        if claim.needs_review:
+            print(f"No majority for claim {claim.claim_id}: {', '.join(claim.runs)}")
+            print(f"  It counts as {claim.grade}, the middle one. Please look at it yourself.")
+    print(f"Mastery Score: {scores.mastery:.2f}")
+    print(f"Accuracy Score: {scores.accuracy:.2f}")
+    reached = sum(topic.accuracy is not None for topic in scores.topics)
+    print(
+        f"Weight reached: {scores.weight_reached:.2f} of 100 points "
+        f"({reached} of {len(scores.topics)} topics)"
+    )
+    if stated := scores.cross_check:
+        print("Claude's own calculation, only to compare:")
+        for name, score, difference in (
+            ("Mastery", stated.mastery, stated.mastery_difference),
+            ("Accuracy", stated.accuracy, stated.accuracy_difference),
+        ):
+            print(f"  {name:<9}{score:6.2f}, difference {difference:+.2f}")
+    elif scores.claims:
+        print("There are no scores of Claude to compare with: grading.json has none.")
+    print(f"Saved in: {folder / SCORES_FILE}")
 
 
 def _check_tree(file: Path) -> None:

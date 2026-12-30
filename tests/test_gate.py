@@ -18,7 +18,7 @@ from test_interview_store import (  # noqa: F401
 from interviewer import gate
 from interviewer.cli import main
 from interviewer.config import Settings
-from interviewer.gate import GateResult, check_records, check_runs, run_gate
+from interviewer.gate import SCORES_FILE, GateResult, check_records, check_runs, run_gate
 from interviewer.interview_store import END_FILE, Interview, InterviewError, load_interview
 from interviewer.policy import Move
 from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE, asked_claims
@@ -362,10 +362,14 @@ def test_the_command_checks_what_the_grader_wrote(
     assert "answers            9         0\n" in output
     assert "quotes             9         0\n" in output
     assert "runs               3         0\n" in output
-    assert "OK: 9 records." in output
+    assert "OK: 9 records\n" in output
+    # A and B have 20 points each. A-c1 and A-c3 are Met, and B-c2 is Not answered.
+    assert "Mastery Score: 20.00\n" in output
+    assert "Weight reached: 40.00 of 100 points (2 of 16 topics)\n" in output
     assert run_gate(talk.folder) == run_gate(talk.folder)
 
     file = talk.folder / INPUTS_FILE
+    assert (talk.folder / SCORES_FILE).exists()
     first, *rest = file.read_text("utf-8").split("\n")
     wrong = json.dumps(json.loads(first) | {"answer_turns": [2]})
     file.write_text("\n".join([wrong, "{}", *rest[1:]]), "utf-8")
@@ -383,7 +387,8 @@ def test_the_command_checks_what_the_grader_wrote(
         "The interview: claim A-c1 needs one valid record of each of the runs 1, 2, 3; "
         "missing: 1, 2; too many: none\n"
     ) in output
-    assert "has problems in its grades: 4" in error
+    assert "has problems in its grades: 4. So it has no scores" in error
+    assert not (talk.folder / SCORES_FILE).exists()  # not those of the grades from before
     logged = [
         (event["name"], event["passed"], event["failed"])
         for event in events(settings, "gate.check")[before:]

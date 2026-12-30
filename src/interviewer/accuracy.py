@@ -102,6 +102,7 @@ class TopicAccuracy:
     # P_t: the chance that the whole pool scores within delta points of the claims asked,
     # corrected by the calibration if there is one.
     chance: float
+    raw_chance: float  # before that correction
     # Whether no grades of the open claims could move it further. The chance alone can't tell:
     # one just below 1 can be stored as 1.
     certain: bool
@@ -164,7 +165,7 @@ def accuracy(
 
 def _topic_accuracy(estimate: TopicEstimate, snapshot: ScoringSnapshot) -> TopicAccuracy:
     chance, certain = _chance(estimate.score.counts, estimate.pool_chances, snapshot.delta)
-    return TopicAccuracy(estimate.score, _calibrated(chance, certain, snapshot), certain)
+    return TopicAccuracy(estimate.score, _calibrated(chance, certain, snapshot), chance, certain)
 
 
 def _calibrated(chance: float, certain: bool, snapshot: ScoringSnapshot) -> float:
