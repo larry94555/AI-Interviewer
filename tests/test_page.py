@@ -610,6 +610,19 @@ def test_the_report_opens_once_the_interview_is_graded(
     page.locator("#interviews").select_option(second.name)
     expect(report).to_contain_text("There is no report yet")
 
+    (second / "report.md").write_bytes(b"\xff\xfe")
+    page.locator("#interviews").select_option(folder.name)
+    expect(report).to_have_text("Graded again")
+    page.locator("#interviews").select_option(second.name)
+    expect(page.locator("#results-message")).to_contain_text("cannot read")
+    expect(report).to_be_empty()  # not the scores of the other interview
+    page.locator("#interviews").select_option(folder.name)
+    expect(report).to_have_text("Graded again")
+    for gone in (folder, second):
+        (gone / "interview.json").unlink()
+    expect(page.locator("#no-interviews")).to_be_visible()
+    expect(report).to_be_empty()
+
 
 def open_settings(page: Page) -> Locator:
     page.get_by_role("link", name="Settings").click()

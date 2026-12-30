@@ -13,6 +13,7 @@ const place = find("#report");
 const message = find("#results-message");
 
 let awaited = ""; // the interview that has just ended, until its report is there
+let owner = ""; // the interview that the report shown is of
 let shown = ""; // what is shown, to change the page only for something new
 let visit = 0; // goes up with each question to the app, so that only the last answer is shown
 
@@ -82,8 +83,17 @@ function show(name: string, { folder, report }: View): void {
   place.replaceChildren(...(blocks ?? waiting(folder)));
 }
 
+/** Never leave the scores of another interview under the name that is picked now. */
+function clearOther(): void {
+  if (owner === interviews.value) return;
+  owner = interviews.value;
+  shown = "";
+  place.replaceChildren();
+}
+
 async function refresh(): Promise<void> {
   const mine = ++visit;
+  clearOther();
   try {
     const names = await ask<string[]>("/interviews");
     if (mine !== visit) return;
@@ -93,6 +103,7 @@ async function refresh(): Promise<void> {
       if (names.includes(before)) interviews.value = before;
     }
     if (awaited && names.includes(awaited)) interviews.value = awaited;
+    clearOther();
     find("#no-interviews").hidden = names.length > 0;
     find("#pick-interview").hidden = names.length === 0;
     const name = interviews.value;

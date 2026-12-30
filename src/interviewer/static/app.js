@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: b2c0e257449447a2757e1d127ff13700f7e49cf72df14d18b686a62dc5675205
+// Built from web/*.ts by "npm run build": do not edit. Sources: e06e5336e472fdb45eae343d617a202bff203ecdfb3a5d2dcd1244e8a9e1288f
 
 // api.ts
 var Refused = class extends Error {
@@ -31,6 +31,7 @@ var interviews = find("#interviews");
 var place = find("#report");
 var message = find("#results-message");
 var awaited = "";
+var owner = "";
 var shown = "";
 var visit = 0;
 function inline(text, name) {
@@ -91,8 +92,15 @@ function show(name, { folder, report }) {
   const blocks = report?.trim().split("\n\n").map((text) => block(text, name));
   place.replaceChildren(...blocks ?? waiting(folder));
 }
+function clearOther() {
+  if (owner === interviews.value) return;
+  owner = interviews.value;
+  shown = "";
+  place.replaceChildren();
+}
 async function refresh() {
   const mine = ++visit;
+  clearOther();
   try {
     const names = await ask("/interviews");
     if (mine !== visit) return;
@@ -102,6 +110,7 @@ async function refresh() {
       if (names.includes(before)) interviews.value = before;
     }
     if (awaited && names.includes(awaited)) interviews.value = awaited;
+    clearOther();
     find("#no-interviews").hidden = names.length > 0;
     find("#pick-interview").hidden = names.length === 0;
     const name = interviews.value;
