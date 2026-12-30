@@ -16,7 +16,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from interviewer import __version__
-from interviewer.accuracy import CALIBRATIONS, PRIORS, ScoringSnapshot
+from interviewer.accuracy import CALIBRATIONS, PRIORS
 from interviewer.ask import claim_sources
 from interviewer.calibration import NOT_CALIBRATED
 from interviewer.config import Settings
@@ -40,6 +40,7 @@ from interviewer.scoring_inputs import (
     load_inputs,
     save_grading,
     save_inputs,
+    scoring_snapshot,
 )
 from interviewer.summaries import marked
 from interviewer.topic_plan import Unusable, ask_usable
@@ -156,12 +157,7 @@ class _Grader:
         self._folder = interview.folder
         self._interview = interview
         self._claims = asked_claims(self._interview)
-        try:
-            self._snapshot = ScoringSnapshot(**interview.info.snapshot.model_dump())
-        except ValueError as error:
-            raise InterviewError(
-                f"This version of the app cannot score {self._folder}: {error}"
-            ) from error
+        self._snapshot = scoring_snapshot(interview)
         self._texts = {
             claim.id: claim.text
             for _, topic in self._interview.tree.walk()

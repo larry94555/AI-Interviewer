@@ -1,13 +1,14 @@
-"""The scoring gate (GATE-S1): plain code that checks the grader's records, without Claude.
+"""The scoring gate (GATE-S1): plain code that checks the grader's records and works out the scores.
 
 Each record must fit the topic tree, the policy log and the transcript of its interview (GATE-S2),
 its quotes must be the person's own words and no run may be missing (GATE-S3), and the weights of
 the topics must add up (GATE-S4). A record that fails is never dropped silently, but kept with the
-reason.
+reason. Only if nothing failed are there scores, see ``final_scores``.
 """
 
 import logging
 import math
+import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
@@ -16,6 +17,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from interviewer.final_scores import FinalScores, combine_runs, final_scores
 from interviewer.interview_store import Interview, InterviewError, load_interview
 from interviewer.logs import log_event
 from interviewer.scoring_inputs import (
@@ -25,7 +27,10 @@ from interviewer.scoring_inputs import (
     load_grading,
     read_lines,
 )
+from interviewer.summaries import save
 from interviewer.tree import Topic, TopicTree, TreeError, explain, level_shares, topic_weights
+
+SCORES_FILE = "scores.json"
 
 
 @dataclass(frozen=True)
@@ -65,11 +70,16 @@ class GateResult:
     checks: tuple[Check, ...]
     failures: tuple[Failure, ...]
     claims: tuple[ClaimRecords, ...] = ()  # every one that was asked, from ``check_runs``
+    scores: FinalScores | None = None  # None: something failed
 
 
 def run_gate(folder: Path) -> GateResult:
-    """Check the grades of an interview. ``InterviewError``: there is nothing to check yet, or a
-    file that the records are checked against is damaged."""
+    """Check the grades of an interview, and save its scores if nothing is wrong with them.
+
+    ``InterviewError``: there is nothing to check yet, a file that the records are checked against
+    is damaged, or this version of the app cannot score the interview.
+    """
+    start = time.perf_counter()
     folder = folder.resolve()  # its name is the id of the interview
     interview = load_interview(folder)
     grading = load_grading(folder)
@@ -94,7 +104,47 @@ def run_gate(folder: Path) -> GateResult:
             passed=check.passed,
             failed=check.failed,
         )
-    return result
+    file = folder / SCORES_FILE
+    if result.failures:
+        _remove(file)  # scores from before would not be those of these grades
+        return result
+    grades = [combine_runs(claim.records) for claim in result.claims]
+    scores = final_scores(interview, grades, grading.ended, grading.stated)
+    try:
+        save(scores.model_dump_json(indent=2), file)
+    except OSError as error:
+        raise _file_error("write", file, error) from error
+    log_event(
+        logging.INFO,
+        "gate.scores",
+        file=file,
+        mastery=scores.mastery,
+        accuracy=scores.accuracy,
+        weight_reached=scores.weight_reached,
+        claims=len(scores.claims),
+        needs_review=sum(claim.needs_review for claim in scores.claims),
+        seconds=round(time.perf_counter() - start, 3),
+    )
+    if cross_check := scores.cross_check:
+        log_event(
+            logging.INFO,
+            "gate.cross_check_diff",
+            mastery=cross_check.mastery_difference,
+            accuracy=cross_check.accuracy_difference,
+        )
+    return replace(result, scores=scores)
+
+
+def _remove(file: Path) -> None:
+    try:
+        file.unlink(missing_ok=True)
+    except OSError as error:
+        raise _file_error("remove", file, error) from error
+
+
+def _file_error(action: str, file: Path, error: OSError) -> InterviewError:
+    log_event(logging.ERROR, "gate.file_failed", action=action, file=file, error=error.strerror)
+    return InterviewError(f"cannot {action} {file}: {error.strerror}")
 
 
 def check_records(interview: Interview, lines: list[bytes]) -> GateResult:

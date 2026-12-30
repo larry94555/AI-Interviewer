@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, PositiveInt, ValidationError
 
+from interviewer.accuracy import ScoringSnapshot
 from interviewer.interview_store import Interview, InterviewError, SavedMove, Turn
 from interviewer.logs import log_event
 from interviewer.score import Grade
@@ -109,6 +110,16 @@ def _question(move: SavedMove, turns: tuple[Turn, ...]) -> Turn:
         if turn.asks_first:
             return turn
     raise InterviewError(f"The transcript has no question for move {move.number} of the policy log")
+
+
+def scoring_snapshot(interview: Interview) -> ScoringSnapshot:
+    """What the interview is scored with, which stays as it was at its start."""
+    try:
+        return ScoringSnapshot(**interview.info.snapshot.model_dump())
+    except ValueError as error:
+        raise InterviewError(
+            f"This version of the app cannot score {interview.folder}: {error}"
+        ) from error
 
 
 def load_grading(folder: Path) -> Grading | None:
