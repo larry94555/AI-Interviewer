@@ -36,8 +36,6 @@ from interviewer.summaries import save
 from interviewer.tree import Topic, TopicTree, TreeError, explain, level_shares, topic_weights
 
 SCORES_FILE = "scores.json"
-# What the gate writes. All of them are from the same grades, or none is there.
-_RESULTS = (SCORES_FILE, *AUDIT_FILES)
 
 # If one of these fails, it is not known what the grades count for, so there are no scores at all.
 _NEEDED = {"policy", "weights"}
@@ -99,7 +97,8 @@ class GateResult:
 def run_gate(folder: Path) -> GateResult:
     """Check the grades of an interview and save its scores, provisional ones if a check failed.
 
-    The audit files are saved with them, and removed with them.
+    The scores mark the audit files as complete: they are removed before an audit file changes, and
+    saved after both.
 
     ``InterviewError``: there is nothing to check yet, a file that the records are checked against
     is damaged, or this version of the app cannot score the interview.
@@ -177,7 +176,7 @@ def _run_gate(folder: Path) -> GateResult:
         result = replace(result, leaks_problem=wrong)
         log_event(logging.WARNING, "gate.leaks_unusable")
     scores = final_scores(interview, grades, grading.ended, grading.stated, problems, leaks)
-    # The scores last, because a spreadsheet can have the other files open, so locked.
+    _remove(folder / SCORES_FILE)  # so that an interruption leaves none beside newer audit files
     texts = audit_files(interview, scores, result.records)
     for name, text in (texts | {SCORES_FILE: scores.model_dump_json(indent=2)}).items():
         try:
@@ -228,15 +227,23 @@ def _problem(failure: Failure) -> Problem:
 
 
 def _remove_results(folder: Path) -> None:
-    """Every one that can be removed, also if another is in use."""
+    """If the scores cannot be removed, their audit files stay with them."""
+    _remove(folder / SCORES_FILE)
     failed = None
-    for name in _RESULTS:
+    for name in AUDIT_FILES:
         try:
-            (folder / name).unlink(missing_ok=True)
-        except OSError as error:
-            failed = failed or _file_error("remove", folder / name, error)
+            _remove(folder / name)
+        except InterviewError as error:
+            failed = failed or error
     if failed:
         raise failed
+
+
+def _remove(file: Path) -> None:
+    try:
+        file.unlink(missing_ok=True)
+    except OSError as error:
+        raise _file_error("remove", file, error) from error
 
 
 def _file_error(action: str, file: Path, error: OSError) -> InterviewError:

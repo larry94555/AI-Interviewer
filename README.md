@@ -203,17 +203,17 @@ It saves the scores and the flags in `scores.json` in the folder of the intervie
 In `audit_mastery.csv`, this formula in an empty cell to the right of the table gives the Mastery Score:
 
 ```
-=ROUND(ROUND(100*SUMPRODUCT(C:C,H:H),8),2)
+=MIN(IF(COUNTIF(H:H,1)=COUNT(H:H),100,99.99),ROUND(ROUND(100*SUMPRODUCT(C:C,H:H),8),2))
 ```
 
-Only a score just below 100 differs: the app shows 99.99 where the formula rounds up to 100. To check a row too, such as row 2, open both files in Excel. The first formula gives its `asked`, the second its `sum_of_grades`, and `G2/F2` is its `score`:
+Its first part keeps 100 for a full score in every topic, as the app does: anything less is at most 99.99. To check a row too, such as row 2, open both files in Excel. The first formula gives its `asked`, the second its `sum_of_grades`, and `=IF(F2=0,0,G2/F2)` is its `score`:
 
 ```
 =COUNTIFS([audit_claims.csv]audit_claims!$B:$B,A2,[audit_claims.csv]audit_claims!$C:$C,1)
 =SUMIFS([audit_claims.csv]audit_claims!$D:$D,[audit_claims.csv]audit_claims!$B:$B,A2)
 ```
 
-Close the files before you run `gate` again: Excel locks a file that it has open. `gate` then says that it cannot write it, and removes `scores.json` until you run it again. The files have your own words, so share them with care. The log has `audit.written`.
+Close the files before you run `gate` again: Excel locks a file that it has open. `gate` then says that it cannot write it, and there is no `scores.json` until you run it again. Audit files without a `scores.json` beside them are not complete, such as after `gate` was interrupted: run it again. The files have your own words, so share them with care. The log has `audit.written`.
 
 `end` is for an interview during which the app crashed, or the computer went off. Its answers are saved, but not that it is over, so its scores stay provisional. Give it the folder of the interview: it shows when the last turn was saved, and asks you to type `yes`. After that the interview cannot go on, so close its page first if it is still open. Then run `grade`, if you have not yet, and `gate`. It does not call Claude.
 

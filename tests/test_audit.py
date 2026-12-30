@@ -39,6 +39,7 @@ from interviewer.interview_store import Interview, InterviewError
 from interviewer.policy import Move
 from interviewer.score import Grade
 from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE, ScoringInput
+from interviewer.summaries import save
 from interviewer.tree import MainTopic, TopicTree, synthetic_tree
 
 type Rows = list[dict[str, str]]
@@ -77,8 +78,9 @@ def check_like_a_spreadsheet(folder: Path) -> float:
     assert math.fsum(float(topic["weight"]) for topic in topics) == pytest.approx(1)
     mastery = 100 * sum(float(topic["weight"]) * float(topic["score"]) for topic in topics)
     assert mastery == pytest.approx(scores.exact_mastery, abs=1e-9)
-    # ROUND(ROUND(mastery, 8), 2), as the README says.
-    assert math.floor(round(100 * mastery, 6) + 0.5) / 100 == scores.mastery
+    # The formula in the README: MIN(IF(COUNTIF(H:H,1)=COUNT(H:H),100,99.99),ROUND(ROUND(...,8),2)).
+    most = 100 if all(float(topic["score"]) == 1 for topic in topics) else 99.99
+    assert min(most, math.floor(round(100 * mastery, 6) + 0.5) / 100) == scores.mastery
     return mastery
 
 
@@ -218,10 +220,34 @@ def test_the_check_holds_for_any_interview(
         claims.append(combined(claim_id, given, given, given).model_copy(update={"move": move}))
     scores = final_scores(interview, claims, START, None)
     records = [_record(interview, claim.claim_id, claim.grade) for claim in claims]
+    _save(interview, scores, records)
+    check_like_a_spreadsheet(interview.folder)
+
+
+def _save(interview: Interview, scores: FinalScores, records: list[ScoringInput]) -> None:  # noqa: F811
     for name, text in audit_files(interview, scores, records).items():
         (interview.folder / name).write_text(text, "utf-8")
     (interview.folder / SCORES_FILE).write_text(scores.model_dump_json(), "utf-8")
-    check_like_a_spreadsheet(interview.folder)
+
+
+@pytest.mark.parametrize(("last", "mastery"), [("Met", 100), ("Not met", 99.99)])
+def test_the_formula_keeps_100_for_full_mastery(
+    interview: Interview,  # noqa: F811
+    last: Grade,
+    mastery: float,
+) -> None:
+    tree = synthetic_tree(1, 1)
+    interview.tree = _importance(tree, *[100] * (len(tree.topics) - 1), 0.001)
+    *others, final = (claim.id for _, topic in tree.walk() for claim in topic.claims)
+    grades: dict[str, Grade] = {**{claim_id: "Met" for claim_id in others}, final: last}
+    claims = []
+    for claim_id, given in grades.items():
+        ask(interview, claim_id, "x")
+        claims.append(combined(claim_id, given))
+    scores = final_scores(interview, claims, START, None)
+    assert scores.mastery == mastery
+    _save(interview, scores, [_record(interview, *item) for item in grades.items()])
+    assert round(check_like_a_spreadsheet(interview.folder), 2) == 100
 
 
 def _record(interview: Interview, claim_id: str, given: Grade) -> ScoringInput:  # noqa: F811
@@ -355,3 +381,56 @@ def test_only_a_file_that_may_be_in_use_is_to_be_closed(
     monkeypatch.setattr("interviewer.gate.save", full)
     with pytest.raises(InterviewError, match=f"cannot write .*{CLAIMS_FILE}: No space .*device$"):
         run_gate(talk.folder)
+
+
+@pytest.mark.parametrize("name", [*AUDIT_FILES, SCORES_FILE])
+def test_an_interruption_leaves_no_scores_beside_newer_files(
+    talk: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+) -> None:
+    """``name``: the file that is about to be written when Ctrl+C comes."""
+    talk.finish("user")
+    assert grade(Grader()) == 0
+    run_gate(talk.folder)
+    file = talk.folder / INPUTS_FILE
+    file.write_text(file.read_text("utf-8").replace('"Met"', '"Not met"'), "utf-8")
+
+    def interrupted(text: str, target: Path) -> None:
+        if target.name == name:
+            raise KeyboardInterrupt
+        save(text, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("interviewer.gate.save", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            run_gate(talk.folder)
+    assert not (talk.folder / SCORES_FILE).exists()
+    run_gate(talk.folder)
+    assert check_like_a_spreadsheet(talk.folder) == 0
+
+
+def test_scores_that_cannot_be_removed_keep_their_files(
+    talk: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    talk.finish("user")
+    assert grade(Grader()) == 0
+    run_gate(talk.folder)
+    results = [talk.folder / name for name in (SCORES_FILE, *AUDIT_FILES)]
+    before = [file.read_bytes() for file in results]
+    file = talk.folder / INPUTS_FILE
+    file.write_text(file.read_text("utf-8").replace('"Met"', '"Not met"'), "utf-8")
+    unlink = Path.unlink
+
+    def locked(self: Path, missing_ok: bool = False) -> None:
+        if self.name == SCORES_FILE:
+            raise PermissionError(13, "Permission denied")
+        unlink(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    with pytest.raises(InterviewError, match=f"cannot remove .*{SCORES_FILE}"):
+        run_gate(talk.folder)
+    assert [file.read_bytes() for file in results] == before
