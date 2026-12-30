@@ -23,7 +23,9 @@ from interviewer.final_scores import Check, FinalScores, LeakFlag, final_scores
 from interviewer.gate import SCORES_FILE, run_gate
 from interviewer.interview_store import Interview, InterviewError
 from interviewer.report import REPORT_FILE, report
+from interviewer.results import read_report
 from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE
+from interviewer.summaries import save
 
 
 def written(folder: Path) -> str:
@@ -199,3 +201,57 @@ def test_a_report_from_before_goes_with_the_scores(
     with pytest.raises(InterviewError, match="is not graded yet"):
         run_gate(talk.folder)
     assert not (talk.folder / REPORT_FILE).exists()
+
+
+@pytest.mark.parametrize("name", [SCORES_FILE, REPORT_FILE])
+@pytest.mark.parametrize("before", [False, True])
+def test_the_page_gets_no_report_until_the_results_are_complete(
+    talk: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    before: bool,
+) -> None:
+    """``name``: the file that is about to be written when Ctrl+C comes."""
+    talk.finish("user")
+    assert grade(Grader()) == 0
+    if before:
+        run_gate(talk.folder)
+    folder = talk.folder
+
+    def interrupted(text: str, file: Path) -> None:
+        assert read_report(folder.parent, folder.name).report is None
+        if file.name == name:
+            raise KeyboardInterrupt
+        save(text, file)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("interviewer.gate.save", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            run_gate(folder)
+    assert read_report(folder.parent, folder.name).report is None
+    run_gate(folder)
+    assert (folder / SCORES_FILE).exists()
+    assert read_report(folder.parent, folder.name).report
+
+
+def test_a_report_never_outlives_its_scores(
+    talk: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    talk.finish("user")
+    assert grade(Grader()) == 0
+    run_gate(talk.folder)
+    unlink = Path.unlink
+
+    def watched(self: Path, missing_ok: bool = False) -> None:
+        if self.name == SCORES_FILE:
+            assert not (talk.folder / REPORT_FILE).exists()
+        unlink(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", watched)
+    run_gate(talk.folder)
+    (talk.folder / GRADING_FILE).unlink()
+    with pytest.raises(InterviewError, match="is not graded yet"):
+        run_gate(talk.folder)

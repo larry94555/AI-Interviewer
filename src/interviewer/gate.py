@@ -99,9 +99,10 @@ def run_gate(folder: Path) -> GateResult:
     """Check the grades of an interview and save its scores, provisional ones if a check failed.
 
     The scores mark the audit files as complete: they are removed before an audit file changes, and
-    saved after all of them. ``transcript.html`` and ``report.md`` are saved with them. If there can
-    be no scores, only the audit file of the checks is saved, with what is wrong, and these two if
-    the checks could be made.
+    saved after all of them and ``transcript.html``. ``report.md`` comes last and goes first: the
+    app's page takes it as the sign that the results are complete. If there can be no scores, only
+    the audit file of the checks is saved, with what is wrong, and the page and the report if the
+    checks could be made.
 
     ``InterviewError``: there is nothing to check yet, a file that the records are checked against
     is damaged, or this version of the app cannot score the interview.
@@ -206,14 +207,14 @@ def _run_gate(folder: Path) -> GateResult:
     if scores is None:
         return result
     # So that an interruption leaves none beside newer audit files.
-    _remove(folder / SCORES_FILE)
     _remove(folder / REPORT_FILE)
+    _remove(folder / SCORES_FILE)
     texts = audit_files(interview, scores, result.records, result.checks)
     for name, text in texts.items():
         _save_result(text, folder / name)
     _save_page(interview)
-    _save_report(folder, report(interview, scores, result.checks))
     _save_result(scores.model_dump_json(indent=2), folder / SCORES_FILE)
+    _save_report(folder, report(interview, scores, result.checks))
     log_event(logging.INFO, "audit.written", files=list(texts), topics=len(scores.topics))
     log_event(
         logging.INFO,
@@ -282,9 +283,10 @@ def _save_result(text: str, file: Path) -> None:
 
 def _remove_results(folder: Path) -> None:
     """If the scores cannot be removed, their audit files stay with them."""
+    _remove(folder / REPORT_FILE)
     _remove(folder / SCORES_FILE)
     failed = None
-    for name in (*AUDIT_FILES, PAGE_FILE, REPORT_FILE):
+    for name in (*AUDIT_FILES, PAGE_FILE):
         try:
             _remove(folder / name)
         except InterviewError as error:

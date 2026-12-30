@@ -19,7 +19,7 @@ class ReportView(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     folder: str
-    report: str | None  # Markdown. None: it is not written yet
+    report: str | None  # Markdown. None: not written yet, so the results are not complete
 
 
 def interview_names(interviews_dir: Path) -> list[str]:
