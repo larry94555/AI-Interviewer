@@ -268,7 +268,7 @@ def test_a_file_that_is_in_use_is_explained(
     if action == "write":
         monkeypatch.setattr(gate, "save", in_use)
     else:
-        (folder / "end.json").unlink()  # so that a check fails
+        (folder / INPUTS_FILE).unlink()  # so that there can be no scores
         monkeypatch.setattr(Path, "unlink", in_use)
     with pytest.raises(InterviewError, match=f"cannot {action} .*{SCORES_FILE}: Permission"):
         run_gate(folder)
@@ -316,6 +316,19 @@ def test_scores_from_before_do_not_stay_if_the_files_cannot_be_checked(
     assert (folder / SCORES_FILE).exists()
     with pytest.raises((InterviewError, TreeError)):
         run_gate(folder)
+    assert not (folder / SCORES_FILE).exists()
+
+
+def test_a_claim_that_was_asked_twice_leaves_no_scores(
+    interview: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ask(interview, "A-c1", "It caches it.")
+    folder = _graded(interview, grade)
+    (folder / SCORES_FILE).write_text("{}", "utf-8")
+    assert main(["gate", str(folder)]) == 1
+    assert "has problems: 1. So it has no scores" in capsys.readouterr().err
     assert not (folder / SCORES_FILE).exists()
 
 

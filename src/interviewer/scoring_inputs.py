@@ -5,8 +5,10 @@
 """
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from pydantic import (
@@ -20,6 +22,7 @@ from pydantic import (
 
 from interviewer.accuracy import ScoringSnapshot
 from interviewer.interview_store import Interview, InterviewError, InterviewInfo, SavedMove, Turn
+from interviewer.locks import LockError, one_at_a_time
 from interviewer.logs import log_event
 from interviewer.score import Grade
 from interviewer.summaries import save
@@ -27,6 +30,7 @@ from interviewer.tree import explain
 
 INPUTS_FILE = "scoring_inputs.jsonl"
 GRADING_FILE = "grading.json"
+GRADING_LOCK = "grading.lock"  # in the folder of all interviews
 
 
 class _Model(BaseModel):
@@ -84,6 +88,7 @@ class Grading(_Model):
     started: AwareDatetime
     ended: AwareDatetime | None = None  # None: not finished
     stated: StatedScores | None = None  # None also if no claim was asked
+    regraded: AwareDatetime | None = None  # when records that the gate rejected were taken out
 
     def goes_on(self, other: "Grading") -> bool:
         """Whether the grades of the other one can be used together with those of this one."""
@@ -151,19 +156,47 @@ def load_grading(folder: Path) -> Grading | None:
 def load_inputs(folder: Path) -> list[ScoringInput]:
     try:
         return [
-            ScoringInput.model_validate_json(line) for line in read_lines(folder) if line.strip()
+            ScoringInput.model_validate_json(line)
+            for line in read_inputs(folder).split(b"\n")
+            if line.strip()
         ]
     except ValidationError as error:
         raise _load_error(folder / INPUTS_FILE, f"it is damaged:{explain(error)}") from error
 
 
-def read_lines(folder: Path) -> list[bytes]:
+def read_inputs(folder: Path) -> bytes:
     """The records as they are in the file, for the gate, which names each damaged one."""
     file = folder / INPUTS_FILE
     try:
-        return file.read_bytes().split(b"\n")
+        return file.read_bytes()
     except OSError as error:
         raise _load_error(file, f"cannot read it: {error.strerror}") from error
+
+
+@contextmanager
+def one_grading(folder: Path) -> Iterator[None]:
+    """While nobody else changes the grades of an interview, or saves scores from them.
+
+    ``folder``: of an interview, else a lock file could be made beside any folder.
+    """
+    try:
+        with one_at_a_time(folder.parent / GRADING_LOCK):
+            yield
+    except LockError as error:
+        raise InterviewError(f"Another interview is being graded. Try again later ({error})") from (
+            error
+        )
+
+
+def keep_inputs(folder: Path, data: bytes, now: datetime) -> Path:
+    """Save the records as they were, damaged ones too, before some are taken out (GATE-S8)."""
+    file = folder / INPUTS_FILE
+    copy = file.with_name(f"{file.stem}-{now:%Y%m%d-%H%M%S}{file.suffix}")
+    try:
+        copy.write_bytes(data)
+    except OSError as error:
+        raise _save_error(copy, error) from error
+    return copy
 
 
 def save_inputs(folder: Path, inputs: Iterable[ScoringInput]) -> None:
@@ -180,8 +213,12 @@ def _save(file: Path, text: str) -> None:
     try:
         save(text, file)
     except OSError as error:
-        log_event(logging.ERROR, "grade.save_failed", file=file, error=error.strerror)
-        raise InterviewError(f"cannot write {file}: {error.strerror}") from error
+        raise _save_error(file, error) from error
+
+
+def _save_error(file: Path, error: OSError) -> InterviewError:
+    log_event(logging.ERROR, "grade.save_failed", file=file, error=error.strerror)
+    return InterviewError(f"cannot write {file}: {error.strerror}")
 
 
 def _load_error(file: Path, problem: str) -> InterviewError:

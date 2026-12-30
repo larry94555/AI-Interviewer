@@ -28,6 +28,7 @@ from interviewer.model_config import SONNET, ModelConfig
 from interviewer.policy import Move
 from interviewer.scoring_inputs import (
     GRADING_FILE,
+    GRADING_LOCK,
     INPUTS_FILE,
     Evidence,
     asked_claims,
@@ -518,7 +519,7 @@ def test_a_folder_that_is_no_interview(
     empty.mkdir()
     assert main(["grade", str(empty)]) == 1
     assert "interview.json: cannot read it" in capsys.readouterr().err
-    assert not (tmp_path / grader.GRADING_LOCK).exists()
+    assert not (tmp_path / GRADING_LOCK).exists()
 
 
 def test_one_grading_at_a_time(
@@ -529,7 +530,7 @@ def test_one_grading_at_a_time(
 ) -> None:
     ask(interview, "A-c1", "It caches it.")
     monkeypatch.setattr("interviewer.locks.LOCK_SECONDS", 0.05)
-    with one_at_a_time(interview.folder.parent / grader.GRADING_LOCK):
+    with one_at_a_time(interview.folder.parent / GRADING_LOCK):
         assert grade(Grader()) == 1
     assert "Another interview is being graded" in capsys.readouterr().err
 

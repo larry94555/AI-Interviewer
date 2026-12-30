@@ -81,10 +81,22 @@ class CrossCheck(_Model):
     accuracy_difference: float
 
 
+class Problem(_Model):
+    """What a check found wrong. The scores are without the claims that this leaves ungraded."""
+
+    check: str
+    line: int | None  # of scoring_inputs.jsonl when it was checked. None: not about one line
+    claim_id: str | None  # None also if the line is damaged
+    run: int | None
+    reason: str
+
+
 class FinalScores(_Model):
     interview: str  # the name of its folder
+    provisional: bool  # there are problems, so the scores can still change (GATE-S8)
+    problems: tuple[Problem, ...]
     version: str  # of the app that worked them out
-    graded: AwareDatetime  # when the grading that they are from was finished
+    graded: AwareDatetime | None  # when the grading that they are from was finished. None: not yet
     snapshot: SavedSnapshot
     # As they are shown.
     mastery: float
@@ -94,7 +106,7 @@ class FinalScores(_Model):
     exact_mastery: float
     exact_accuracy: float
     left_open: str | None  # the claim that was left open, so counts as not asked
-    claims: tuple[ClaimGrade, ...]  # in the order asked
+    claims: tuple[ClaimGrade, ...]  # in the order asked, without those that have no usable grade
     topics: tuple[TopicResult, ...]  # in the order of the tree
     cross_check: CrossCheck | None  # None: the grader stated no scores
 
@@ -121,10 +133,14 @@ def combine_runs(records: Iterable[ScoringInput]) -> ClaimGrade:
 def final_scores(
     interview: Interview,
     claims: Sequence[ClaimGrade],
-    graded: AwareDatetime,
+    graded: AwareDatetime | None,
     stated: StatedScores | None,
+    problems: Sequence[Problem] = (),
 ) -> FinalScores:
-    """``claims``: every one that was asked. Always the same for the same input."""
+    """``claims``: every one that was asked, or if there are ``problems``, those with a grade.
+
+    Always the same for the same input.
+    """
     snapshot = scoring_snapshot(interview.folder, interview.info)
     scores = topic_scores(interview.tree, {claim.claim_id: claim.grade for claim in claims})
     sure = accuracy(scores, snapshot)
@@ -132,6 +148,8 @@ def final_scores(
     mastery = reported_mastery(scores)
     return FinalScores(
         interview=interview.folder.name,
+        provisional=bool(problems),
+        problems=tuple(problems),
         version=__version__,
         graded=graded,
         snapshot=interview.info.snapshot,

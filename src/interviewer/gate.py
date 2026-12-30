@@ -3,7 +3,7 @@
 Each record must fit the topic tree, the policy log and the transcript of its interview (GATE-S2),
 its quotes must be the person's own words and no run may be missing (GATE-S3), and the weights of
 the topics must add up (GATE-S4). A record that fails is never dropped silently, but kept with the
-reason. Only if nothing failed are there scores, see ``final_scores``.
+reason. The scores, see ``final_scores``, are provisional until nothing fails (GATE-S8).
 """
 
 import logging
@@ -12,12 +12,13 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from interviewer.final_scores import FinalScores, combine_runs, final_scores
+from interviewer.final_scores import FinalScores, Problem, combine_runs, final_scores
 from interviewer.interview_store import Interview, InterviewError, load_info, load_interview
 from interviewer.logs import log_event
 from interviewer.scoring_inputs import (
@@ -25,13 +26,21 @@ from interviewer.scoring_inputs import (
     ScoringInput,
     asked_claims,
     load_grading,
-    read_lines,
+    one_grading,
+    read_inputs,
     scoring_snapshot,
 )
 from interviewer.summaries import save
 from interviewer.tree import Topic, TopicTree, TreeError, explain, level_shares, topic_weights
 
 SCORES_FILE = "scores.json"
+
+# If one of these fails, it is not known what the grades count for, so there are no scores at all.
+_NEEDED = {"policy", "weights"}
+# These are about the interview, not its grades, so no new grades mend them.
+_ABOUT_THE_INTERVIEW = {"end", *_NEEDED}
+# A regrade stopped, so only `interviewer grade` goes on with it: nothing is retried by itself.
+_UNFINISHED = "grading"
 
 
 @dataclass(frozen=True)
@@ -71,11 +80,19 @@ class GateResult:
     checks: tuple[Check, ...]
     failures: tuple[Failure, ...]
     claims: tuple[ClaimRecords, ...] = ()  # every one that was asked, from ``check_runs``
-    scores: FinalScores | None = None  # None: something failed
+    graded: datetime | None = None  # when the grading that was checked was finished
+    inputs: bytes = b""  # scoring_inputs.jsonl as it was checked
+    scores: FinalScores | None = None  # provisional if something failed; None: cannot be made
+
+    @property
+    def only_grades_failed(self) -> bool:
+        """Whether something failed that new grades can mend."""
+        failed = {failure.check for failure in self.failures}
+        return bool(failed) and not failed & {*_ABOUT_THE_INTERVIEW, _UNFINISHED}
 
 
 def run_gate(folder: Path) -> GateResult:
-    """Check the grades of an interview, and save its scores if nothing is wrong with them.
+    """Check the grades of an interview and save its scores, provisional ones if a check failed.
 
     ``InterviewError``: there is nothing to check yet, a file that the records are checked against
     is damaged, or this version of the app cannot score the interview.
@@ -87,19 +104,20 @@ def run_gate(folder: Path) -> GateResult:
     folder = folder.resolve()  # its name is the id of the interview
     scoring_snapshot(folder, load_info(folder))
     file = folder / SCORES_FILE
-    try:
-        result = _run_gate(folder, file)
-    except (InterviewError, TreeError) as error:
+    with one_grading(folder):  # so that the files and the scores are all of the same grading
         try:
+            result = _run_gate(folder, file)
+        except (InterviewError, TreeError) as error:
+            try:
+                _remove(file)
+            except InterviewError as left:
+                raise InterviewError(
+                    f"{error}\nThe scores from before are still there: {left}"
+                ) from error
+            raise
+        if result.scores is None:
             _remove(file)
-        except InterviewError as left:
-            raise InterviewError(
-                f"{error}\nThe scores from before are still there: {left}"
-            ) from error
-        raise
-    if result.failures:
-        _remove(file)
-    return result
+        return result
 
 
 def _run_gate(folder: Path, file: Path) -> GateResult:
@@ -109,7 +127,7 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
     grading = load_grading(folder)
     if grading is None:
         raise InterviewError(f"{folder} is not graded yet: run `interviewer grade` first")
-    if grading.ended is None:
+    if grading.ended is None and not grading.regraded:
         raise InterviewError(
             f"The grading of {folder} is not finished: run `interviewer grade` again for the rest"
         )
@@ -118,8 +136,11 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
             f"The transcript in {folder} had {grading.turns} turns when it was graded, and has "
             f"{len(interview.turns)} now: run `interviewer grade` again"
         )
-    result = check_records(interview, read_lines(folder))
+    inputs = read_inputs(folder)
+    result = check_records(interview, inputs.split(b"\n"))
     result = check_runs(interview, result, grading.runs)
+    result = _check_finished(result, grading.ended is not None)
+    result = replace(result, graded=grading.ended, inputs=inputs)
     for check in result.checks:
         log_event(
             logging.WARNING if check.failed else logging.INFO,
@@ -128,10 +149,21 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
             passed=check.passed,
             failed=check.failed,
         )
-    if result.failures:
+    problems = [_problem(failure) for failure in result.failures]
+    for problem in problems:
+        # Without the reason, which can have words of a damaged file.
+        log_event(
+            logging.WARNING,
+            "gate.failed_record",
+            check=problem.check,
+            line=problem.line,
+            claim=problem.claim_id,
+            run=problem.run,
+        )
+    if any(problem.check in _NEEDED for problem in problems):
         return result
-    grades = [combine_runs(claim.records) for claim in result.claims]
-    scores = final_scores(interview, grades, grading.ended, grading.stated)
+    grades = [combine_runs(claim.records) for claim in result.claims if claim.complete]
+    scores = final_scores(interview, grades, grading.ended, grading.stated, problems)
     try:
         save(scores.model_dump_json(indent=2), file)
     except OSError as error:
@@ -140,6 +172,7 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
         logging.INFO,
         "gate.scores",
         file=file,
+        provisional=scores.provisional,
         mastery=scores.mastery,
         accuracy=scores.accuracy,
         weight_reached=scores.weight_reached,
@@ -157,6 +190,17 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
     elif scores.claims:
         log_event(logging.WARNING, "gate.no_cross_check")
     return replace(result, scores=scores)
+
+
+def _problem(failure: Failure) -> Problem:
+    record = failure.record
+    return Problem(
+        check=failure.check,
+        line=failure.line,
+        claim_id=record.claim_id if record else None,
+        run=record.run if record else None,
+        reason=failure.reason,
+    )
 
 
 def _remove(file: Path) -> None:
@@ -254,13 +298,23 @@ def check_runs(interview: Interview, result: GateResult, runs: int) -> GateResul
     )
 
 
+def _check_finished(result: GateResult, finished: bool) -> GateResult:
+    failures = result.failures
+    if not finished:
+        reason = "a regrade stopped before its end: run `interviewer grade` for the rest"
+        failures = (*failures, Failure(_UNFINISHED, reason))
+    check = Check(_UNFINISHED, int(finished), int(not finished))
+    return replace(result, checks=(*result.checks, check), failures=failures)
+
+
 def _end_problem(interview: Interview) -> str | None:
     """It must be over (GATE-S1), and the saved end and the transcript must agree on what was left
     open (GRADE-4)."""
     shown = interview.left_open
     if interview.end is None:
         return (
-            "how it ended is not saved, such as after a crash, so nothing confirms that it is over"
+            "how it ended is not saved, such as after a crash. If it is over, confirm that with "
+            "`interviewer end`"
         )
     saved = interview.end.left_open
     if saved == shown:

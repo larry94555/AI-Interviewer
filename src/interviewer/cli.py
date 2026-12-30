@@ -28,13 +28,13 @@ from interviewer.calibration import NOT_CALIBRATED
 from interviewer.calibration_fit import fit_calibration
 from interviewer.capacity import capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, Settings, load_config
-from interviewer.gate import SCORES_FILE, run_gate
-from interviewer.grader import grade_interview
+from interviewer.gate import SCORES_FILE, GateResult, run_gate
+from interviewer.grader import grade_interview, regrade
 from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
 from interviewer.harness_report import write_report
 from interviewer.harness_results import FitError, Source, save_fit
 from interviewer.ingest import TEXT_SUFFIXES, ContentError, ingest
-from interviewer.interview_store import InterviewError
+from interviewer.interview_store import InterviewError, load_interview
 from interviewer.logs import log_event, setup_logging
 from interviewer.metrics import GroupedMetrics
 from interviewer.model import ModelClient, ModelError, Reply
@@ -153,9 +153,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     grade.add_argument("interview", type=Path, help="the folder of the interview")
     gate = commands.add_parser(
-        "gate", help="check the grades of an interview and work out its scores"
+        "gate",
+        help="check the grades of an interview and work out its scores (Claude calls only if a "
+        "grade is rejected: 1 to make it again, and 1 for the scores)",
     )
     gate.add_argument("interview", type=Path, help="the folder of the interview")
+    end = commands.add_parser(
+        "end", help="confirm that an interview is over, if the app crashed during it"
+    )
+    end.add_argument("interview", type=Path, help="the folder of the interview")
     harness = commands.add_parser("harness", help="test the scores on made up candidates")
     harness_commands = harness.add_subparsers(dest="harness_command", required=True)
     simulation = harness_commands.add_parser(
@@ -257,12 +263,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         def new_client() -> ModelClient:
             return CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
 
-        if args.command in ("ask", "grade", "spike", "topics"):
+        if args.command in ("ask", "gate", "grade", "spike", "topics"):
             client = new_client()
             if args.command == "ask":
                 asyncio.run(_ask(client, args.prompt))
             elif args.command == "grade":
                 _grade(client, models, config.settings, args.interview)
+            elif args.command == "gate":
+                _gate(client, models, config.settings, args.interview)
             elif args.command == "topics":
                 if args.topics_command == "summarize":
                     _summarize(client, models, args.workspace)
@@ -287,8 +295,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _check_tree(args.file)
         elif args.command == "score":
             _show_score(args.tree, args.grades)
-        elif args.command == "gate":
-            _gate(args.interview)
+        elif args.command == "end":
+            _end(args.interview)
         elif args.command == "harness":
             if args.harness_command == "replay":
                 snapshot = _snapshot(args.priors, args.calibration)
@@ -426,8 +434,36 @@ def _grade(client: ModelClient, models: ModelConfig, settings: Settings, folder:
     print(f"Saved in: {result.interview.folder / INPUTS_FILE}")
 
 
-def _gate(folder: Path) -> None:
+def _end(folder: Path) -> None:
+    interview = load_interview(folder.resolve())
+    if interview.end:
+        raise InterviewError(f"{folder} is over already, so there is nothing to confirm")
+    last = f"{interview.turns[-1].ended.astimezone():%Y-%m-%d %H:%M}" if interview.turns else "none"
+    print(f"Turns saved: {len(interview.turns)}, the last one: {last}")
+    print("An interview that is still open in the browser cannot go on after this.")
+    try:
+        answer = input("Is this interview over? Type yes to confirm: ")
+    except EOFError:  # Ctrl+Z
+        answer = ""
+    if answer.strip().casefold() not in ("y", "yes"):
+        raise InterviewError("Not confirmed, so nothing was changed")
+    end = interview.finish("crash")
+    if end.left_open:
+        print(f"Claim {end.left_open} was left open, so it counts as not asked.")
+    print("Saved that it is over. Next: `interviewer grade`, then `interviewer gate`.")
+
+
+def _gate(client: ModelClient, models: ModelConfig, settings: Settings, folder: Path) -> None:
     result = run_gate(folder)
+    _show_checks(result)
+    if asyncio.run(regrade(client, models, settings, folder, result)):
+        print("The checks again, with the new grades:")
+        result = run_gate(folder)
+        _show_checks(result)
+    _show_final_scores(folder, result)
+
+
+def _show_checks(result: GateResult) -> None:
     print("Check         Passed    Failed")
     for check in result.checks:
         print(f"{check.name:<10}{check.passed:>10}{check.failed:>10}")
@@ -438,12 +474,18 @@ def _gate(folder: Path) -> None:
         if failure.record:
             where += f", claim {failure.record.claim_id}, run {failure.record.run}"
         print(f"{where}: {failure.reason}")
+    if not result.failures:
+        print(f"OK: {len(result.records)} records")
+
+
+def _show_final_scores(folder: Path, result: GateResult) -> None:
     scores = result.scores
     if scores is None:
-        raise InterviewError(
-            f"{folder} has problems in its grades: {len(result.failures)}. So it has no scores"
-        )
-    print(f"OK: {len(result.records)} records")
+        raise InterviewError(f"{folder} has problems: {len(result.failures)}. So it has no scores")
+    if scores.provisional:
+        print("PROVISIONAL scores, because of the problems above.")
+        if left_out := len(result.claims) - len(scores.claims):
+            print(f"Claims left out, without a usable grade: {left_out} of {len(result.claims)}")
     for claim in scores.claims:
         if claim.needs_review:
             print(f"No majority for claim {claim.claim_id}: {', '.join(claim.runs)}")
@@ -465,6 +507,12 @@ def _gate(folder: Path) -> None:
     elif scores.claims:
         print("There are no scores of Claude to compare with: grading.json has none.")
     print(f"Saved in: {folder / SCORES_FILE}")
+    if result.only_grades_failed:
+        print(f"To have all of it graded again, move {INPUTS_FILE} and {GRADING_FILE} away.")
+    if scores.provisional:
+        raise InterviewError(
+            f"The scores of {folder} are provisional. Problems: {len(result.failures)}"
+        )
 
 
 def _check_tree(file: Path) -> None:

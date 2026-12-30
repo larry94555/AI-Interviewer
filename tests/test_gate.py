@@ -18,6 +18,7 @@ from test_interview_store import (  # noqa: F401
 from interviewer import gate
 from interviewer.cli import main
 from interviewer.config import Settings
+from interviewer.final_scores import FinalScores
 from interviewer.gate import SCORES_FILE, GateResult, check_records, check_runs, run_gate
 from interviewer.interview_store import END_FILE, Interview, InterviewError, load_interview
 from interviewer.policy import Move
@@ -387,8 +388,25 @@ def test_the_command_checks_what_the_grader_wrote(
         "The interview: claim A-c1 needs one valid record of each of the runs 1, 2, 3; "
         "missing: 1, 2; too many: none\n"
     ) in output
-    assert "has problems in its grades: 4. So it has no scores" in error
-    assert not (talk.folder / SCORES_FILE).exists()  # not those of the grades from before
+    # Not the scores of the grades from before, but of the claims that still have all their runs.
+    assert "PROVISIONAL scores" in output
+    assert "Claims left out, without a usable grade: 1 of 3\n" in output
+    assert "are provisional. Problems: 4\n" in error
+    scores = FinalScores.model_validate_json((talk.folder / SCORES_FILE).read_bytes())
+    assert scores.provisional and [claim.claim_id for claim in scores.claims] == ["B-c2", "A-c3"]
+    assert [(entry.check, entry.line, entry.claim_id, entry.run) for entry in scores.problems] == [
+        ("schema", 2, None, None),
+        ("end", None, None, None),
+        ("answers", 1, "A-c1", 1),
+        ("runs", None, None, None),
+    ]
+    assert scores.problems[2].reason.endswith("are 2, 4, but the record has 2")
+    failed = events(settings, "gate.failed_record")
+    assert [(event["check"], event["line"]) for event in failed][:2] == [
+        ("schema", 2),
+        ("end", None),
+    ]
+    assert events(settings, "gate.scores")[-1]["provisional"] is True
     logged = [
         (event["name"], event["passed"], event["failed"])
         for event in events(settings, "gate.check")[before:]
@@ -404,6 +422,7 @@ def test_the_command_checks_what_the_grader_wrote(
         ("answers", 7, 1),
         ("quotes", 7, 0),
         ("runs", 2, 1),
+        ("grading", 1, 0),
     ]
 
 
