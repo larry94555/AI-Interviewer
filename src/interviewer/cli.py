@@ -562,15 +562,26 @@ def _verify(folder: Path) -> None:
     )
     if saved.version != now.version:
         print(f"{SCORES_FILE} is from version {saved.version} of the app, this is {now.version}")
+    if not result.same_runtime:
+        print(
+            f"Another runtime: {SCORES_FILE} is from {saved.runtime or 'one that it does not name'}"
+        )
+        print(f"  This is {now.runtime}. The last digits of a number can differ because of that.")
     if saved.provisional:
         print(f"The scores in {SCORES_FILE} are provisional.")
     for difference in result.differences:
         print(f"{difference.name}: saved {difference.saved}, worked out {difference.now}")
     if result.differences:
-        raise InterviewError(
+        message = (
             f"The files of the interview do not give what {folder / SCORES_FILE} has. "
             f"Differences: {len(result.differences)}"
         )
+        if not result.same_runtime:
+            message += (
+                ". Those only in the last digits can come from the other runtime: to be sure, "
+                "verify it with the one that the scores are from"
+            )
+        raise InterviewError(message)
     print(f"Mastery Score: {now.mastery:.2f}")
     print(f"Accuracy Score: {now.accuracy:.2f}")
     print(f"identical: {SCORES_FILE} has the same scores, and the same numbers for every step")

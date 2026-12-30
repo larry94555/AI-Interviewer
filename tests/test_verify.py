@@ -28,6 +28,7 @@ from interviewer.calibration import Step
 from interviewer.cli import main
 from interviewer.config import Settings
 from interviewer.estimate import GradePrior
+from interviewer.final_scores import current_runtime
 from interviewer.gate import SCORES_FILE, run_gate
 from interviewer.interview_store import INFO_FILE, POLICY_FILE, TRANSCRIPT_FILE, Interview
 from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE
@@ -73,7 +74,7 @@ def test_a_finished_interview_is_identical_and_nothing_is_changed(
     assert "priors v2, calibration v2, delta 10\n" in output
     assert f"Mastery Score: {scores['mastery']:.2f}\n" in output
     assert f"Accuracy Score: {scores['accuracy']:.2f}\nidentical: " in output
-    assert "provisional" not in output and "from version" not in output
+    assert not re.search("provisional|from version|runtime", output)
     (event,) = events(settings, "audit.verify")
     assert (event["level"], event["differences"]) == ("INFO", 0)
     assert event["topics"] == len(scores["topics"])
@@ -127,7 +128,7 @@ def test_priors_that_were_changed_afterwards_are_found(
     assert f"topics[1 A].accuracy.raw_chance: saved {chance}, worked out 0." in captured.out
     assert "topics[1 A].accuracy.prior[1]: saved " in captured.out
     assert "identical" not in captured.out
-    assert "Differences: " in captured.err
+    assert "Differences: " in captured.err and "other runtime" not in captured.err
     # The Mastery Score has no part in it.
     names = {difference.name for difference in verify_scores(scored).differences}
     assert not [name for name in names if "mastery" in name or name.endswith(".score")]
@@ -159,6 +160,39 @@ def test_even_the_last_digit_of_a_saved_number_counts(scored: Path) -> None:
     name = "topics[1 A].accuracy.raw_chance"
     assert first == Difference(name, repr(chance + 1e-16), repr(chance))
     assert (second.name, second.saved) == ("topics[2 A.1].score", "1.0")
+
+
+@pytest.mark.parametrize("runtime", ["CPython 3.12.1 64bit, Windows AMD64", None])
+def test_another_runtime_is_told_apart_from_a_difference(
+    scored: Path,
+    settings: Settings,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    runtime: str | None,
+) -> None:
+    def other_runtime(scores: Any) -> None:
+        assert scores.pop("runtime") == current_runtime()
+        if runtime:  # else as in a file from before it was saved
+            scores["runtime"] = runtime
+
+    change(scored / SCORES_FILE, other_runtime)
+    capsys.readouterr()
+    assert main(["audit", "verify", str(scored)]) == 0
+    output = capsys.readouterr().out
+    named = runtime or "one that it does not name"
+    assert f"Another runtime: scores.json is from {named}\n  This is {current_runtime()}." in output
+    assert "\nidentical: " in output
+
+    def last_digit(scores: Any) -> None:
+        scores["topics"][0]["accuracy"]["raw_chance"] += 1e-16
+
+    # Still a difference, but one that the runtime can explain.
+    change(scored / SCORES_FILE, last_digit)
+    assert main(["audit", "verify", str(scored)]) == 1
+    captured = capsys.readouterr()
+    assert "topics[1 A].accuracy.raw_chance: saved " in captured.out
+    assert "Differences: 1. Those only in the last digits can come from" in captured.err
+    logged = [(e["differences"], e["same_runtime"]) for e in events(settings, "audit.verify")]
+    assert logged == [(0, False), (1, False)]
 
 
 def test_entries_that_were_added_or_removed_are_found(scored: Path) -> None:

@@ -1,8 +1,8 @@
 """Work out the scores of an interview again and compare them with the saved ones (AUDIT-5).
 
 They follow from the saved grades, the interview's own topic tree and its scoring snapshot, never
-from the newest priors or calibration. So the same numbers must come out at any later time. Nothing
-is saved, and Claude is not used.
+from the newest priors or calibration. So the same numbers must come out at any later time, to the
+last digit if Python and the computer are the same too. Nothing is saved, and Claude is not used.
 """
 
 import json
@@ -38,6 +38,11 @@ class Verification:
     now: FinalScores
     differences: tuple[Difference, ...]
 
+    @property
+    def same_runtime(self) -> bool:
+        """Only then must even the last digits be the same. False also if it was not saved."""
+        return self.saved.runtime == self.now.runtime
+
 
 def verify_scores(folder: Path) -> Verification:
     """``InterviewError`` or ``TreeError``: there are no scores to compare, or none can be made."""
@@ -56,16 +61,17 @@ def verify_scores(folder: Path) -> Verification:
     if now is None:
         reasons = "".join(f"\n  {failure.reason}" for failure in result.failures)
         raise InterviewError(f"The scores of {folder} cannot be worked out again:{reasons}")
-    differences = _differences(saved, now)
+    verification = Verification(saved, now, _differences(saved, now))
     log_event(
-        logging.WARNING if differences else logging.INFO,
+        logging.WARNING if verification.differences else logging.INFO,
         "audit.verify",
         file=folder / SCORES_FILE,
-        differences=len(differences),
+        differences=len(verification.differences),
+        same_runtime=verification.same_runtime,
         topics=len(now.topics),
         seconds=round(time.perf_counter() - start, 3),
     )
-    return Verification(saved, now, differences)
+    return verification
 
 
 def _load_scores(file: Path) -> FinalScores:
@@ -92,8 +98,9 @@ def _differences(saved: FinalScores, now: FinalScores) -> tuple[Difference, ...]
 def _numbers(scores: FinalScores) -> dict[str, str]:
     """Each value by its place. A number is written so that no digit is lost."""
     # Another version of the app may work the scores out, or say in other words what is wrong.
+    # Whether the runtime is another one is told apart, in ``same_runtime``.
     values = scores.model_dump(
-        mode="json", exclude={"version": True, "problems": {"__all__": {"reason"}}}
+        mode="json", exclude={"version": True, "runtime": True, "problems": {"__all__": {"reason"}}}
     )
     return {name: json.dumps(value, ensure_ascii=False) for name, value in _flat("", values)}
 
