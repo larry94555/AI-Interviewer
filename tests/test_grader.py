@@ -220,6 +220,25 @@ def test_quotes_from_two_answers_to_one_claim(
     )
 
 
+def test_only_what_was_said_before_an_interruption_can_be_quoted(
+    interview: Interview,  # noqa: F811
+    grade: Grade,
+    one_run: None,
+) -> None:
+    interview.add_move(Move("A", "A-c1", "test"))
+    say(interview, "interviewer", "What about it?")
+    say(interview, "user", "I don't know. It caches it.", cut=13)
+    client = Grader(
+        graded("Met", (2, "caches it")),
+        graded("Not met", (2, "know. It")),
+        graded("Not met", (2, "I don't know.")),
+    )
+    assert grade(client) == 0
+    assert all("its words are not in turn 2" in prompt for prompt in client.asked[1:3])
+    (record,) = load_inputs(interview.folder)
+    assert record.evidence == (Evidence(turn=2, start=0, end=13, quote="I don't know."),)
+
+
 @pytest.mark.parametrize(
     ("bad", "problem"),
     [

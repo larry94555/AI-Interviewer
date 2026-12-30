@@ -15,14 +15,20 @@ from test_interview_store import (  # noqa: F401
     workspace,
 )
 
+from interviewer import gate
 from interviewer.cli import main
 from interviewer.config import Settings
-from interviewer.gate import GateResult, check_structure, run_gate
+from interviewer.gate import GateResult, check_records, check_runs, run_gate
 from interviewer.interview_store import END_FILE, Interview, InterviewError, load_interview
 from interviewer.policy import Move
 from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE, asked_claims
+from interviewer.tree import TopicTree, synthetic_tree, topic_weights
 
 QUOTE = {"turn": 2, "start": 3, "end": 12, "quote": "caches it"}
+
+
+def quoting(**changes: Any) -> dict[str, Any]:
+    return {"evidence": [QUOTE | changes]}
 
 
 @pytest.fixture
@@ -48,12 +54,12 @@ def record(interview: Interview, move: int = 1, /, **changes: Any) -> dict[str, 
         "answer_turns": answers,
         "run": 1,
         "grade": "Met" if answers else "Not answered",
-        "evidence": [QUOTE] if answers else [],
+        "evidence": [QUOTE | {"turn": answers[0]}] if answers else [],
     } | changes
 
 
 def check(interview: Interview, *records: dict[str, Any]) -> GateResult:  # noqa: F811
-    return check_structure(interview, [json.dumps(entry).encode() for entry in records])
+    return check_records(interview, [json.dumps(entry).encode() for entry in records])
 
 
 def counts(result: GateResult) -> dict[str, tuple[int, int]]:
@@ -71,10 +77,12 @@ def test_right_records_pass(talk: Interview) -> None:
         "schema": (3, 0),
         "end": (1, 0),
         "policy": (1, 0),
+        "weights": (1, 0),
         "ids": (3, 0),
         "left open": (3, 0),
         "question": (3, 0),
         "answers": (3, 0),
+        "quotes": (3, 0),
     }
 
 
@@ -103,6 +111,24 @@ def test_right_records_pass(talk: Interview) -> None:
         (2, {"answer_turns": [7]}, "answers", "are none, but the record has 7"),
         (2, {"grade": "Met"}, "answers", "said nothing about this claim, so it cannot be Met"),
         (2, {"evidence": [QUOTE]}, "answers", "so there can be no quote"),
+        (1, {"evidence": []}, "quotes", "it is Met, but no quote shows why"),
+        (1, {"grade": "Partially met", "evidence": []}, "quotes", "it is Partially met, but no"),
+        (1, {"grade": "Not met", "evidence": []}, "quotes", "it is Not met, but no quote"),
+        (1, {"grade": "Not answered", "evidence": []}, "quotes", "it is Not answered, but no"),
+        # Shifted, of the other answer, of another claim, of the interviewer and of nobody.
+        (1, quoting(start=4, end=13), "quotes", "quote 1 is not what turn 2 has at characters 4"),
+        (1, quoting(turn=4), "quotes", "quote 1 is not what turn 4 has at characters 3 to 12"),
+        (1, quoting(turn=9), "quotes", "quote 1 is from turn 9, but the person's turns about"),
+        (1, quoting(turn=3), "quotes", "quote 1 is from turn 3, but the person's turns about"),
+        (1, quoting(turn=0), "quotes", "quote 1 is from turn 0, but the person's turns about"),
+        (1, quoting(quote="Caches it"), "quotes", "quote 1 is not what turn 2 has"),
+        (1, quoting(start=-10, end=-1), "quotes", "turn 2 has no characters -10 to -1"),
+        (1, quoting(end=99), "quotes", "quote 1: turn 2 has no characters 3 to 99"),
+        (1, quoting(end=3, quote=""), "quotes", "quote 1: turn 2 has no characters 3 to 3"),
+        (1, quoting(start=2, end=3, quote=" "), "quotes", "quote 1 has no words"),
+        # One right quote does not make up for a wrong one, whatever the grade.
+        (1, {"evidence": [QUOTE, QUOTE | {"end": 11}]}, "quotes", "quote 2 is not what turn 2"),
+        (1, {"grade": "Not met"} | quoting(end=11), "quotes", "quote 1 is not what turn 2 has"),
     ],
 )
 def test_a_wrong_record_is_rejected_with_its_reason(
@@ -118,13 +144,132 @@ def test_a_wrong_record_is_rejected_with_its_reason(
     # The other one is kept, and the checks after that one do not count it any more.
     assert [entry.move for entry in result.records] == [3]
     assert counts(result)[name] == (1, 1)
-    assert counts(result)["answers"] == ((1, 1) if name == "answers" else (1, 0))
+    assert counts(result)["quotes"] == ((1, 1) if name == "quotes" else (1, 0))
+
+
+def test_quotes_can_come_from_several_answers(talk: Interview) -> None:
+    talk.finish("user")
+    second = {"turn": 4, "start": 8, "end": 17, "quote": "caches it"}
+    result = check(talk, record(talk, evidence=[second, QUOTE]))
+    assert result.failures == ()
+
+
+@pytest.mark.parametrize(
+    ("end", "reason"), [(12, None), (11, "quote 1: turn 11 has no characters 3 to 12")]
+)
+def test_a_quote_ends_where_the_person_was_interrupted(
+    talk: Interview, end: int, reason: str | None
+) -> None:
+    talk.add_move(Move("B", "B-c1", "test"))
+    say(talk, "interviewer", "What about it?")
+    say(talk, "user", "It caches it, and more.", cut=end)
+    talk.finish("user")
+    result = check(talk, record(talk, 4, **quoting(turn=11)))
+    assert [failure.reason for failure in result.failures] == ([reason] if reason else [])
+
+
+@pytest.mark.parametrize(
+    ("runs", "missing", "surplus"),
+    [
+        ((1, 2), (3,), ()),
+        ((), (1, 2, 3), ()),
+        ((1, 2, 2), (3,), (2,)),
+        ((1, 2, 3, 3), (), (3,)),
+        ((1, 2, 4), (3,), (4,)),
+        ((0, 1, 2, 3), (), (0,)),
+    ],
+)
+def test_every_claim_needs_each_run_once(
+    talk: Interview, runs: tuple[int, ...], missing: tuple[int, ...], surplus: tuple[int, ...]
+) -> None:
+    ask(talk, "B-c1")  # left open, so it needs none
+    talk.finish("user")
+    others = [record(talk, move, run=run) for move in (2, 3) for run in (3, 1, 2)]
+    result = check(talk, *others, *(record(talk, run=run) for run in runs))
+    assert result.failures == ()
+    result = check_runs(talk, result, 3)
+    (failure,) = result.failures
+    assert (failure.check, failure.line, failure.record) == ("runs", None, None)
+    assert "claim A-c1 needs one valid record of each of the runs 1, 2, 3; " in failure.reason
+    assert counts(result)["runs"] == (2, 1)
+    first, *rest = result.claims
+    assert (first.move, first.claim_id, first.complete) == (1, "A-c1", False)
+    assert (first.missing, first.surplus) == (missing, surplus)
+    assert [entry.run for entry in first.records] == list(runs)
+    assert [(claim.claim_id, claim.complete) for claim in rest] == [("B-c2", True), ("A-c3", True)]
+
+
+@pytest.mark.parametrize("wrong", [{"interview": "other"}, {"move": 3}, {"evidence": []}])
+def test_a_claim_with_a_rejected_run_cannot_be_combined(
+    talk: Interview, wrong: dict[str, Any]
+) -> None:
+    talk.finish("user")
+    others = [record(talk, move, run=run) for move in (2, 3) for run in (1, 2, 3)]
+    third = record(talk, run=3) | wrong
+    result = check(talk, record(talk, run=1), record(talk, run=2), third, *others)
+    result = check_runs(talk, result, 3)
+    assert [failure.check for failure in result.failures][1:] == ["runs"]
+    assert counts(result)["runs"] == (2, 1)
+    first, *rest = result.claims
+    assert (first.complete, first.missing, first.surplus) == (False, (3,), ())
+    assert all(claim.complete for claim in rest)
+
+
+@pytest.mark.parametrize("levels", [1, 2, 3, 4])
+def test_the_weights_of_a_right_tree_add_up(talk: Interview, levels: int) -> None:
+    talk.finish("user")
+    for seed in range(20):
+        talk.tree = synthetic_tree(seed, levels)
+        assert counts(check(talk))["weights"] == (1, 0)
+
+
+def _same_topic_twice(tree: TopicTree) -> TopicTree:
+    return tree.model_copy(update={"topics": (*tree.topics, tree.topics[0])})
+
+
+def _same_claim_twice(tree: TopicTree) -> TopicTree:
+    first, second, *rest = tree.topics
+    second = second.model_copy(update={"claims": (*second.claims, first.claims[0])})
+    return tree.model_copy(update={"topics": (first, second, *rest)})
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda tree: tree.model_copy(update={"level_shares": (80, 19)}), "adds to 99, must be"),
+        (lambda tree: tree.model_copy(update={"level_shares": (100,)}), "but the tree has 2"),
+        (_same_topic_twice, "the topic tree has more than one place for: A, A-c1, "),
+        (_same_claim_twice, "the topic tree has more than one place for: A-c1"),
+    ],
+)
+def test_weights_that_do_not_add_up_are_a_problem(
+    talk: Interview, change: Callable[[TopicTree], TopicTree], reason: str
+) -> None:
+    good = record(talk)
+    talk.finish("user")
+    talk.tree = change(talk.tree)
+    result = check(talk, good)
+    (failure,) = [failure for failure in result.failures if failure.check == "weights"]
+    assert (failure.line, failure.record) == (None, None)
+    assert reason in failure.reason
+    assert counts(result)["weights"] == (0, 1)
+
+
+def test_topics_that_do_not_get_all_points_of_a_level_are_a_problem(
+    talk: Interview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The app never works them out like that, so this stands in for a mistake in it.
+    monkeypatch.setattr(gate, "topic_weights", lambda tree: topic_weights(tree)[:-1])
+    talk.finish("user")
+    (failure,) = check(talk).failures
+    assert failure.check == "weights"
+    assert failure.reason == "the topics have 18.33333333 points of level 2, must be 20"
 
 
 def test_a_damaged_line_is_named_and_the_others_are_kept(talk: Interview) -> None:
     talk.finish("user")
     good = json.dumps(record(talk)).encode()
-    result = check_structure(talk, [good, b'{"interview"', b"\xff", b"", good, b""])
+    result = check_records(talk, [good, b'{"interview"', b"\xff", b"", good, b""])
     assert [(failure.check, failure.line) for failure in result.failures] == [
         ("schema", 2),
         ("schema", 3),
@@ -199,7 +344,7 @@ def test_only_a_first_question_counts_as_the_question(talk: Interview, kind: str
     lines = [json.dumps(turn) for turn in (first, second, third, *rest)]
     file.write_text("\n".join(lines) + "\n", "utf-8")
     with pytest.raises(InterviewError, match="no question for move 1"):
-        check_structure(load_interview(talk.folder), [])
+        check_records(load_interview(talk.folder), [])
 
 
 def test_the_command_checks_what_the_grader_wrote(
@@ -215,6 +360,8 @@ def test_the_command_checks_what_the_grader_wrote(
     assert main(["gate", str(talk.folder)]) == 0
     output = capsys.readouterr().out
     assert "answers            9         0\n" in output
+    assert "quotes             9         0\n" in output
+    assert "runs               3         0\n" in output
     assert "OK: 9 records." in output
     assert run_gate(talk.folder) == run_gate(talk.folder)
 
@@ -232,7 +379,11 @@ def test_the_command_checks_what_the_grader_wrote(
     ) in output
     assert f"{INPUTS_FILE}, line 2: it is damaged:" in output
     assert "The interview: how it ended is not saved" in output
-    assert "has problems in its grades: 3" in error
+    assert (
+        "The interview: claim A-c1 needs one valid record of each of the runs 1, 2, 3; "
+        "missing: 1, 2; too many: none\n"
+    ) in output
+    assert "has problems in its grades: 4" in error
     logged = [
         (event["name"], event["passed"], event["failed"])
         for event in events(settings, "gate.check")[before:]
@@ -241,16 +392,27 @@ def test_the_command_checks_what_the_grader_wrote(
         ("schema", 8, 1),
         ("end", 0, 1),
         ("policy", 1, 0),
+        ("weights", 1, 0),
         ("ids", 8, 0),
         ("left open", 8, 0),
         ("question", 8, 0),
         ("answers", 7, 1),
+        ("quotes", 7, 0),
+        ("runs", 2, 1),
     ]
 
 
-def _not_finished(folder: Path) -> None:
+def _change_grading(folder: Path, **changes: Any) -> None:
     file = folder / GRADING_FILE
-    file.write_text(json.dumps(json.loads(file.read_text("utf-8")) | {"ended": None}), "utf-8")
+    file.write_text(json.dumps(json.loads(file.read_text("utf-8")) | changes), "utf-8")
+
+
+def _not_finished(folder: Path) -> None:
+    _change_grading(folder, ended=None)
+
+
+def _no_runs(folder: Path) -> None:
+    _change_grading(folder, runs=0)
 
 
 @pytest.mark.parametrize(
@@ -258,6 +420,7 @@ def _not_finished(folder: Path) -> None:
     [
         (lambda folder: (folder / GRADING_FILE).unlink(), "is not graded yet"),
         (_not_finished, "is not finished"),
+        (_no_runs, "runs: Input should be greater than 0"),
         (lambda folder: (folder / INPUTS_FILE).unlink(), "cannot read it"),
     ],
 )

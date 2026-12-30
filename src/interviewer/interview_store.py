@@ -104,6 +104,11 @@ class Turn(_Model):
         return self
 
     @property
+    def said(self) -> str:
+        """The text without what came after an interruption."""
+        return self.text[: self.interrupted_at]
+
+    @property
     def asks_first(self) -> bool:
         """Whether it can be the first question about a claim: complete, and of no other kind."""
         return self.speaker == "interviewer" and self.interrupted_at is None and self.kind is None

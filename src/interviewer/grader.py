@@ -377,7 +377,7 @@ def _said(turn: Turn) -> str:
     if turn.speaker == "app":
         return f"Turn {turn.number}: the person did not answer."
     who = "The person" if turn.speaker == "user" else "The interviewer"
-    return f"{who}, turn {turn.number}:\n{marked(f'{turn.text[: turn.interrupted_at]}\n')}"
+    return f"{who}, turn {turn.number}:\n{marked(f'{turn.said}\n')}"
 
 
 def _check_scores(stated: StatedScores) -> None:
@@ -387,7 +387,7 @@ def _check_scores(stated: StatedScores) -> None:
 
 def find_quotes(answers: tuple[Turn, ...], answer: GradeAnswer) -> tuple[Evidence, ...]:
     """Where each quote is in the person's turns, in their very words."""
-    texts = {turn.number: turn.text for turn in answers}
+    texts = {turn.number: turn.said for turn in answers}
     turns = " or ".join(map(str, texts))
     evidence = []
     problems = [] if answer.quotes else ["quotes is empty: quote the words that show the grade"]

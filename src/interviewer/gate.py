@@ -1,14 +1,16 @@
 """The scoring gate (GATE-S1): plain code that checks the grader's records, without Claude.
 
-So far it checks their structure (GATE-S2): each record must fit the topic tree, the policy log and
-the transcript of its interview. A record that does not is never dropped silently, but kept with
-the reason.
+Each record must fit the topic tree, the policy log and the transcript of its interview (GATE-S2),
+its quotes must be the person's own words and no run may be missing (GATE-S3), and the weights of
+the topics must add up (GATE-S4). A record that fails is never dropped silently, but kept with the
+reason.
 """
 
 import logging
-from collections import Counter
+import math
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 
@@ -23,7 +25,7 @@ from interviewer.scoring_inputs import (
     load_grading,
     read_lines,
 )
-from interviewer.tree import explain
+from interviewer.tree import Topic, TopicTree, TreeError, explain, level_shares, topic_weights
 
 
 @dataclass(frozen=True)
@@ -42,10 +44,27 @@ class Check:
 
 
 @dataclass(frozen=True)
+class ClaimRecords:
+    """The records of a claim that was asked, without the rejected ones."""
+
+    move: int
+    claim_id: str
+    records: tuple[ScoringInput, ...]
+    missing: tuple[int, ...]  # the runs that have none
+    surplus: tuple[int, ...]  # the runs that have more than one, or that there should not be
+
+    @property
+    def complete(self) -> bool:
+        """Whether there is exactly one of each run. Only then can they be combined."""
+        return not self.missing and not self.surplus
+
+
+@dataclass(frozen=True)
 class GateResult:
-    records: tuple[ScoringInput, ...]  # those that passed every check
+    records: tuple[ScoringInput, ...]  # those that no check of a record rejected
     checks: tuple[Check, ...]
     failures: tuple[Failure, ...]
+    claims: tuple[ClaimRecords, ...] = ()  # every one that was asked, from ``check_runs``
 
 
 def run_gate(folder: Path) -> GateResult:
@@ -65,7 +84,8 @@ def run_gate(folder: Path) -> GateResult:
             f"The transcript in {folder} had {grading.turns} turns when it was graded, and has "
             f"{len(interview.turns)} now: run `interviewer grade` again"
         )
-    result = check_structure(interview, read_lines(folder))
+    result = check_records(interview, read_lines(folder))
+    result = check_runs(interview, result, grading.runs)
     for check in result.checks:
         log_event(
             logging.WARNING if check.failed else logging.INFO,
@@ -77,7 +97,7 @@ def run_gate(folder: Path) -> GateResult:
     return result
 
 
-def check_structure(interview: Interview, lines: list[bytes]) -> GateResult:
+def check_records(interview: Interview, lines: list[bytes]) -> GateResult:
     """``lines``: those of scoring_inputs.jsonl.
 
     A record that fails a check does not get to the next one, which could not make sense of it.
@@ -92,7 +112,11 @@ def check_structure(interview: Interview, lines: list[bytes]) -> GateResult:
                 failures.append(Failure("schema", f"it is damaged:{explain(error)}", number))
     checks = [Check("schema", len(records), len(failures))]
 
-    for name, wrong in (("end", _end_problem(interview)), ("policy", _policy_problem(interview))):
+    for name, wrong in (
+        ("end", _end_problem(interview)),
+        ("policy", _policy_problem(interview)),
+        ("weights", _weights_problem(interview.tree)),
+    ):
         if wrong:
             failures.append(Failure(name, wrong))
         checks.append(Check(name, int(not wrong), int(bool(wrong))))
@@ -104,6 +128,7 @@ def check_structure(interview: Interview, lines: list[bytes]) -> GateResult:
         ("left open", partial(_left_open_problem, interview)),
         ("question", partial(_question_problem, interview, asked)),
         ("answers", partial(_answers_problem, interview, asked)),
+        ("quotes", partial(_quotes_problem, interview)),
     ]
     for name, problem in steps:
         passed = []
@@ -115,6 +140,44 @@ def check_structure(interview: Interview, lines: list[bytes]) -> GateResult:
         checks.append(Check(name, len(passed), len(records) - len(passed)))
         records = passed
     return GateResult(tuple(record for _, record in records), tuple(checks), tuple(failures))
+
+
+def check_runs(interview: Interview, result: GateResult, runs: int) -> GateResult:
+    """Add the check that every claim that was asked has one valid record of each run.
+
+    A rejected record is none, so its claim fails here too: its grades cannot be combined.
+    """
+    given = defaultdict(list)
+    for record in result.records:
+        given[record.move].append(record)
+    needed = range(1, runs + 1)
+    claims = []
+    failures = []
+    for asked in asked_claims(interview):
+        records = given[asked.move.number]
+        counts = Counter(record.run for record in records)
+        claim = ClaimRecords(
+            move=asked.move.number,
+            claim_id=asked.move.claim_id,
+            records=tuple(records),
+            missing=tuple(run for run in needed if run not in counts),
+            surplus=tuple(run for run in sorted(counts) if run not in needed or counts[run] > 1),
+        )
+        claims.append(claim)
+        if not claim.complete:
+            reason = (
+                f"claim {claim.claim_id} needs one valid record of each of the runs "
+                f"{_listed(needed)}; missing: {_listed(claim.missing)}; too many: "
+                f"{_listed(claim.surplus)}"
+            )
+            failures.append(Failure("runs", reason))
+    check = Check("runs", len(claims) - len(failures), len(failures))
+    return replace(
+        result,
+        checks=(*result.checks, check),
+        failures=(*result.failures, *failures),
+        claims=tuple(claims),
+    )
 
 
 def _end_problem(interview: Interview) -> str | None:
@@ -140,6 +203,37 @@ def _policy_problem(interview: Interview) -> str | None:
     if again := [claim_id for claim_id, count in counts.items() if count > 1]:
         return f"the policy log has more than one move for: {', '.join(again)}"
     return None
+
+
+def _weights_problem(tree: TopicTree) -> str | None:
+    """Every topic has a place of its own in the tree, and all points are given out, level by level.
+
+    A topic is written inside its parent, so it always has one. But if two have the same id, one of
+    them would lose its grades to the other.
+    """
+    ids = Counter(id_ for _, topic in tree.walk() for id_ in _ids(topic))
+    if again := [id_ for id_, count in ids.items() if count > 1]:
+        return f"the topic tree has more than one place for: {', '.join(again)}"
+    try:
+        shares = level_shares(tree)
+    except TreeError as error:
+        return f"the points of the topics cannot be worked out: {error}"
+    points = [0.0] * len(shares)
+    for weight in topic_weights(tree):
+        # A topic with no subtopics also has the points of the levels below it (SCORE-3).
+        last = weight.level if weight.topic.subtopics else len(shares)
+        levels = range(weight.level - 1, last)
+        total = math.fsum(shares[level] for level in levels)
+        for level in levels:
+            points[level] += weight.points * shares[level] / total
+    for level, (given, share) in enumerate(zip(points, shares, strict=True), start=1):
+        if not math.isclose(given, share, abs_tol=1e-9):
+            return f"the topics have {given:.10g} points of level {level}, must be {share:.10g}"
+    return None
+
+
+def _ids(topic: Topic) -> Iterable[str]:
+    return topic.id, *(claim.id for claim in topic.claims)
 
 
 def _id_problem(interview: str, topics: dict[str, str], record: ScoringInput) -> str | None:
@@ -197,6 +291,26 @@ def _answers_problem(
         return f"the person said nothing about this claim, so it cannot be {record.grade}"
     if record.evidence:
         return "the person said nothing about this claim, so there can be no quote"
+    return None
+
+
+def _quotes_problem(interview: Interview, record: ScoringInput) -> str | None:
+    if record.answer_turns and not record.evidence:  # whatever the grade (GRADE-2)
+        return f"it is {record.grade}, but no quote shows why"
+    for number, quote in enumerate(record.evidence, start=1):
+        if quote.turn not in record.answer_turns:
+            return (
+                f"quote {number} is from turn {quote.turn}, but the person's turns about this "
+                f"claim are {_listed(record.answer_turns)}"
+            )
+        text = interview.turns[quote.turn - 1].said
+        place = f"characters {quote.start} to {quote.end}"
+        if not 0 <= quote.start < quote.end <= len(text):
+            return f"quote {number}: turn {quote.turn} has no {place}"
+        if text[quote.start : quote.end] != quote.quote:
+            return f"quote {number} is not what turn {quote.turn} has at {place}"
+        if not quote.quote.strip():
+            return f"quote {number} has no words"
     return None
 
 

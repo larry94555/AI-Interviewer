@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, PositiveInt, ValidationError
 
 from interviewer.interview_store import Interview, InterviewError, SavedMove, Turn
 from interviewer.logs import log_event
@@ -61,7 +61,7 @@ class Grading(_Model):
 
     model: str
     prompts: str  # the version of the grader's prompts
-    runs: int
+    runs: PositiveInt
     turns: int  # of the transcript, by then: more can follow if the interview still went on
     sources: bool  # whether Claude had the lines of the content, or only the statements
     version: str  # of the app
