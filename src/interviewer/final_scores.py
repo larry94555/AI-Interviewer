@@ -4,9 +4,11 @@ The runs of the grader are combined into one grade for each claim (GATE-S5), and
 worked out from those (GATE-S6) and compared with what the grader stated (GATE-S7). ``FinalScores``
 is ``scores.json``, with the numbers of every step (GATE-S9). It also flags what makes an interview
 less reliable, which changes no score: claims that the interviewer gave away (GRADE-6) and a pattern
-of claims that were not answered (GRADE-8).
+of claims that were not answered (GRADE-8). How far the runs agreed is reported beside the scores,
+because the Accuracy Score takes the grades as right (ACC-4).
 """
 
+import math
 from collections.abc import Iterable, Sequence
 from dataclasses import astuple
 from statistics import median_low
@@ -52,6 +54,7 @@ class ClaimGrade(_Model):
     grade: Grade
     agreement: float  # the share of the runs that gave this grade
     needs_review: bool  # no grade has a majority, so it is the median
+    by_grader: bool  # False: the person said nothing, so the app wrote Not answered for each run
     value: float  # what the grade counts, from 0 to 1
 
 
@@ -103,6 +106,17 @@ class Evasion(_Model):
     share: float  # of the claims that were asked, from 0 to 1
 
 
+class GradingConfidence(_Model):
+    """How far the runs of the grader agreed (ACC-4). The Accuracy Score has no part in it.
+
+    Only of the claims that the grader graded more than once: the app's own grades always agree.
+    """
+
+    claims: int
+    agreement: float | None  # the average of theirs, from 0 to 1. None: there are no such claims
+    no_majority: float | None  # the share of them that has no majority, from 0 to 1
+
+
 class Problem(_Model):
     """What a check found wrong. The scores are without the claims that this leaves ungraded."""
 
@@ -124,6 +138,7 @@ class FinalScores(_Model):
     mastery: float
     accuracy: float
     weight_reached: float  # the points of the topics that were reached
+    grading_confidence: GradingConfidence
     # Before rounding.
     exact_mastery: float
     exact_accuracy: float
@@ -150,6 +165,7 @@ def combine_runs(records: Iterable[ScoringInput]) -> ClaimGrade:
         grade=grade,
         agreement=count / len(runs),
         needs_review=2 * count <= len(runs),
+        by_grader=bool(ordered[0].answer_turns),  # the gate checks that all runs have the same
         value=GRADE_VALUES[counted(grade)],
     )
 
@@ -181,6 +197,7 @@ def final_scores(
         mastery=mastery,
         accuracy=sure.reported(),
         weight_reached=reported_reach(scores),
+        grading_confidence=grading_confidence(claims),
         exact_mastery=mastery_score(scores),
         exact_accuracy=sure.score,
         left_open=interview.left_open,
@@ -209,6 +226,17 @@ def evasion(claims: Sequence[ClaimGrade]) -> Evasion:
         flagged=len(skipped) >= EVASION_CLAIMS and share >= EVASION_SHARE,
         not_answered=skipped,
         share=share,
+    )
+
+
+def grading_confidence(claims: Iterable[ClaimGrade]) -> GradingConfidence:
+    graded = [claim for claim in claims if claim.by_grader and len(claim.runs) > 1]
+    if not graded:
+        return GradingConfidence(claims=0, agreement=None, no_majority=None)
+    return GradingConfidence(
+        claims=len(graded),
+        agreement=math.fsum(claim.agreement for claim in graded) / len(graded),
+        no_majority=sum(claim.needs_review for claim in graded) / len(graded),
     )
 
 
