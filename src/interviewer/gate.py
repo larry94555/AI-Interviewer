@@ -44,10 +44,27 @@ class Check:
 
 
 @dataclass(frozen=True)
+class ClaimRecords:
+    """The records of a claim that was asked, without the rejected ones."""
+
+    move: int
+    claim_id: str
+    records: tuple[ScoringInput, ...]
+    missing: tuple[int, ...]  # the runs that have none
+    surplus: tuple[int, ...]  # the runs that have more than one, or that there should not be
+
+    @property
+    def complete(self) -> bool:
+        """Whether there is exactly one of each run. Only then can they be combined."""
+        return not self.missing and not self.surplus
+
+
+@dataclass(frozen=True)
 class GateResult:
-    records: tuple[ScoringInput, ...]  # those that passed every check
+    records: tuple[ScoringInput, ...]  # those that no check of a record rejected
     checks: tuple[Check, ...]
     failures: tuple[Failure, ...]
+    claims: tuple[ClaimRecords, ...] = ()  # every one that was asked, from ``check_runs``
 
 
 def run_gate(folder: Path) -> GateResult:
@@ -126,27 +143,41 @@ def check_records(interview: Interview, lines: list[bytes]) -> GateResult:
 
 
 def check_runs(interview: Interview, result: GateResult, runs: int) -> GateResult:
-    """Add the check that every claim that was asked has one record of each run.
+    """Add the check that every claim that was asked has one valid record of each run.
 
-    A record that failed another check counts here, because its reason is given there.
+    A rejected record is none, so its claim fails here too: its grades cannot be combined.
     """
     given = defaultdict(list)
-    for record in (*result.records, *(failure.record for failure in result.failures)):
-        if record:
-            given[record.claim_id].append(record.run)
-    needed = list(range(1, runs + 1))
-    claims = [asked.move.claim_id for asked in asked_claims(interview)]
-    failures = [
-        Failure(
-            "runs",
-            f"claim {claim_id} needs one record for each of the runs {_listed(needed)}, but the "
-            f"runs of its records are {_listed(sorted(given[claim_id]))}",
+    for record in result.records:
+        given[record.move].append(record)
+    needed = range(1, runs + 1)
+    claims = []
+    failures = []
+    for asked in asked_claims(interview):
+        records = given[asked.move.number]
+        counts = Counter(record.run for record in records)
+        claim = ClaimRecords(
+            move=asked.move.number,
+            claim_id=asked.move.claim_id,
+            records=tuple(records),
+            missing=tuple(run for run in needed if run not in counts),
+            surplus=tuple(run for run in sorted(counts) if run not in needed or counts[run] > 1),
         )
-        for claim_id in claims
-        if sorted(given[claim_id]) != needed
-    ]
+        claims.append(claim)
+        if not claim.complete:
+            reason = (
+                f"claim {claim.claim_id} needs one valid record of each of the runs "
+                f"{_listed(needed)}; missing: {_listed(claim.missing)}; too many: "
+                f"{_listed(claim.surplus)}"
+            )
+            failures.append(Failure("runs", reason))
     check = Check("runs", len(claims) - len(failures), len(failures))
-    return replace(result, checks=(*result.checks, check), failures=(*result.failures, *failures))
+    return replace(
+        result,
+        checks=(*result.checks, check),
+        failures=(*result.failures, *failures),
+        claims=tuple(claims),
+    )
 
 
 def _end_problem(interview: Interview) -> str | None:
@@ -264,7 +295,7 @@ def _answers_problem(
 
 
 def _quotes_problem(interview: Interview, record: ScoringInput) -> str | None:
-    if not record.evidence and record.grade in ("Met", "Partially met"):
+    if record.answer_turns and not record.evidence:  # whatever the grade (GRADE-2)
         return f"it is {record.grade}, but no quote shows why"
     for number, quote in enumerate(record.evidence, start=1):
         if quote.turn not in record.answer_turns:
@@ -272,7 +303,7 @@ def _quotes_problem(interview: Interview, record: ScoringInput) -> str | None:
                 f"quote {number} is from turn {quote.turn}, but the person's turns about this "
                 f"claim are {_listed(record.answer_turns)}"
             )
-        text = interview.turns[quote.turn - 1].text
+        text = interview.turns[quote.turn - 1].said
         place = f"characters {quote.start} to {quote.end}"
         if not 0 <= quote.start < quote.end <= len(text):
             return f"quote {number}: turn {quote.turn} has no {place}"

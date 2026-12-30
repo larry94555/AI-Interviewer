@@ -113,6 +113,8 @@ def test_right_records_pass(talk: Interview) -> None:
         (2, {"evidence": [QUOTE]}, "answers", "so there can be no quote"),
         (1, {"evidence": []}, "quotes", "it is Met, but no quote shows why"),
         (1, {"grade": "Partially met", "evidence": []}, "quotes", "it is Partially met, but no"),
+        (1, {"grade": "Not met", "evidence": []}, "quotes", "it is Not met, but no quote"),
+        (1, {"grade": "Not answered", "evidence": []}, "quotes", "it is Not answered, but no"),
         # Shifted, of the other answer, of another claim, of the interviewer and of nobody.
         (1, quoting(start=4, end=13), "quotes", "quote 1 is not what turn 2 has at characters 4"),
         (1, quoting(turn=4), "quotes", "quote 1 is not what turn 4 has at characters 3 to 12"),
@@ -153,18 +155,32 @@ def test_quotes_can_come_from_several_answers(talk: Interview) -> None:
 
 
 @pytest.mark.parametrize(
-    ("runs", "found"),
+    ("end", "reason"), [(12, None), (11, "quote 1: turn 11 has no characters 3 to 12")]
+)
+def test_a_quote_ends_where_the_person_was_interrupted(
+    talk: Interview, end: int, reason: str | None
+) -> None:
+    talk.add_move(Move("B", "B-c1", "test"))
+    say(talk, "interviewer", "What about it?")
+    say(talk, "user", "It caches it, and more.", cut=end)
+    talk.finish("user")
+    result = check(talk, record(talk, 4, **quoting(turn=11)))
+    assert [failure.reason for failure in result.failures] == ([reason] if reason else [])
+
+
+@pytest.mark.parametrize(
+    ("runs", "missing", "surplus"),
     [
-        ((1, 2), "1, 2"),
-        ((), "none"),
-        ((1, 2, 2), "1, 2, 2"),
-        ((1, 2, 3, 3), "1, 2, 3, 3"),
-        ((1, 2, 4), "1, 2, 4"),
-        ((0, 1, 2, 3), "0, 1, 2, 3"),
+        ((1, 2), (3,), ()),
+        ((), (1, 2, 3), ()),
+        ((1, 2, 2), (3,), (2,)),
+        ((1, 2, 3, 3), (), (3,)),
+        ((1, 2, 4), (3,), (4,)),
+        ((0, 1, 2, 3), (), (0,)),
     ],
 )
 def test_every_claim_needs_each_run_once(
-    talk: Interview, runs: tuple[int, ...], found: str
+    talk: Interview, runs: tuple[int, ...], missing: tuple[int, ...], surplus: tuple[int, ...]
 ) -> None:
     ask(talk, "B-c1")  # left open, so it needs none
     talk.finish("user")
@@ -174,19 +190,29 @@ def test_every_claim_needs_each_run_once(
     result = check_runs(talk, result, 3)
     (failure,) = result.failures
     assert (failure.check, failure.line, failure.record) == ("runs", None, None)
-    assert failure.reason == (
-        "claim A-c1 needs one record for each of the runs 1, 2, 3, but the runs of its records "
-        f"are {found}"
-    )
+    assert "claim A-c1 needs one valid record of each of the runs 1, 2, 3; " in failure.reason
     assert counts(result)["runs"] == (2, 1)
+    first, *rest = result.claims
+    assert (first.move, first.claim_id, first.complete) == (1, "A-c1", False)
+    assert (first.missing, first.surplus) == (missing, surplus)
+    assert [entry.run for entry in first.records] == list(runs)
+    assert [(claim.claim_id, claim.complete) for claim in rest] == [("B-c2", True), ("A-c3", True)]
 
 
-def test_a_run_that_was_rejected_is_not_missing_too(talk: Interview) -> None:
+@pytest.mark.parametrize("wrong", [{"interview": "other"}, {"move": 3}, {"evidence": []}])
+def test_a_claim_with_a_rejected_run_cannot_be_combined(
+    talk: Interview, wrong: dict[str, Any]
+) -> None:
     talk.finish("user")
-    others = [record(talk, 2), record(talk, 3)]
-    result = check_runs(talk, check(talk, record(talk, evidence=[]), *others), 1)
-    assert [failure.check for failure in result.failures] == ["quotes"]
-    assert counts(result)["runs"] == (3, 0)
+    others = [record(talk, move, run=run) for move in (2, 3) for run in (1, 2, 3)]
+    third = record(talk, run=3) | wrong
+    result = check(talk, record(talk, run=1), record(talk, run=2), third, *others)
+    result = check_runs(talk, result, 3)
+    assert [failure.check for failure in result.failures][1:] == ["runs"]
+    assert counts(result)["runs"] == (2, 1)
+    first, *rest = result.claims
+    assert (first.complete, first.missing, first.surplus) == (False, (3,), ())
+    assert all(claim.complete for claim in rest)
 
 
 @pytest.mark.parametrize("levels", [1, 2, 3, 4])
@@ -353,8 +379,10 @@ def test_the_command_checks_what_the_grader_wrote(
     ) in output
     assert f"{INPUTS_FILE}, line 2: it is damaged:" in output
     assert "The interview: how it ended is not saved" in output
-    # The damaged line was one of its runs.
-    assert "The interview: claim A-c1 needs one record for each of the runs 1, 2, 3, but" in output
+    assert (
+        "The interview: claim A-c1 needs one valid record of each of the runs 1, 2, 3; "
+        "missing: 1, 2; too many: none\n"
+    ) in output
     assert "has problems in its grades: 4" in error
     logged = [
         (event["name"], event["passed"], event["failed"])
