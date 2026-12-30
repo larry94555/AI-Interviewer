@@ -22,6 +22,7 @@ from interviewer.audit import AUDIT_FILES, CHECKS_FILE, READY, audit_files, chec
 from interviewer.final_scores import Check, FinalScores, Problem, combine_runs, final_scores
 from interviewer.interview_store import Interview, InterviewError, load_info, load_interview
 from interviewer.logs import log_event
+from interviewer.report import REPORT_FILE, no_scores_report, report
 from interviewer.scoring_inputs import (
     AskedClaim,
     Grading,
@@ -98,9 +99,9 @@ def run_gate(folder: Path) -> GateResult:
     """Check the grades of an interview and save its scores, provisional ones if a check failed.
 
     The scores mark the audit files as complete: they are removed before an audit file changes, and
-    saved after all of them. ``transcript.html`` is saved with them. If there can be no scores, only
-    the audit file of the checks is saved, with what is wrong, and ``transcript.html`` if the checks
-    could be made.
+    saved after all of them. ``transcript.html`` and ``report.md`` are saved with them. If there can
+    be no scores, only the audit file of the checks is saved, with what is wrong, and these two if
+    the checks could be made.
 
     ``InterviewError``: there is nothing to check yet, a file that the records are checked against
     is damaged, or this version of the app cannot score the interview.
@@ -128,7 +129,10 @@ def run_gate(folder: Path) -> GateResult:
         if result.scores is None:
             _remove_results(folder)
             _save_only_checks(folder, result.checks, result.failures)
-            _save_page(load_interview(folder))
+            interview = load_interview(folder)
+            _save_page(interview)
+            problems = [_problem(failure) for failure in result.failures]
+            _save_report(folder, no_scores_report(interview, result.checks, problems))
         return result
 
 
@@ -201,11 +205,14 @@ def _run_gate(folder: Path) -> GateResult:
     scores = result.scores
     if scores is None:
         return result
-    _remove(folder / SCORES_FILE)  # so that an interruption leaves none beside newer audit files
+    # So that an interruption leaves none beside newer audit files.
+    _remove(folder / SCORES_FILE)
+    _remove(folder / REPORT_FILE)
     texts = audit_files(interview, scores, result.records, result.checks)
     for name, text in texts.items():
         _save_result(text, folder / name)
     _save_page(interview)
+    _save_report(folder, report(interview, scores, result.checks))
     _save_result(scores.model_dump_json(indent=2), folder / SCORES_FILE)
     log_event(logging.INFO, "audit.written", files=list(texts), topics=len(scores.topics))
     log_event(
@@ -261,6 +268,11 @@ def _save_page(interview: Interview) -> None:
     log_event(logging.INFO, "transcript.written", file=PAGE_FILE, turns=len(interview.turns))
 
 
+def _save_report(folder: Path, text: str) -> None:
+    _save_result(text, folder / REPORT_FILE)
+    log_event(logging.INFO, "report.written", file=folder / REPORT_FILE)
+
+
 def _save_result(text: str, file: Path) -> None:
     try:
         save(text, file)
@@ -272,7 +284,7 @@ def _remove_results(folder: Path) -> None:
     """If the scores cannot be removed, their audit files stay with them."""
     _remove(folder / SCORES_FILE)
     failed = None
-    for name in (*AUDIT_FILES, PAGE_FILE):
+    for name in (*AUDIT_FILES, PAGE_FILE, REPORT_FILE):
         try:
             _remove(folder / name)
         except InterviewError as error:

@@ -14,6 +14,7 @@
     <nav class="row" aria-label="Pages">
       <a href="#topics-page">Topic tree</a>
       <a href="#chat-page">Interview</a>
+      <a href="#results-page">Results</a>
       <a href="#settings-page">Settings</a>
     </nav>
     <main data-page="topics-page">
@@ -80,6 +81,13 @@
           or reloading this page ends the interview.
         </p>
       </form>
+    </main>
+    <main data-page="results-page" hidden>
+      <h2>Results</h2>
+      <p id="no-interviews" hidden>There is no interview yet.</p>
+      <label id="pick-interview" hidden>Interview <select id="interviews"></select></label>
+      <p id="results-message" class="problem" role="alert"></p>
+      <article id="report"></article>
     </main>
     <main data-page="settings-page" hidden>
       <h2>Settings</h2>

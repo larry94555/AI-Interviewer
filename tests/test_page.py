@@ -540,6 +540,77 @@ def test_the_page_says_when_claude_fails_or_the_connection_is_lost(
     expect(note).to_have_count(2)
 
 
+REPORT = r"""# Results: \<b\>docs\</b\>
+
+All that was said: [transcript.html](transcript.html)
+
+|  | Score |
+| --- | --- |
+| **Mastery \| Score** | **37.50** |
+
+- Given away: claim A-c1, in [turn 5](transcript.html#turn-5). `grading.json` has \*\*it\*\*.
+- Second
+
+```
+=SUM(A:A)*2
+```
+"""
+
+
+@pytest.mark.parametrize(
+    "writer", [FakeModelClient({"interviewer": [["Why?"], ["Met\nAnd how?"], ["no grade"] * 99]})]
+)
+def test_the_report_opens_once_the_interview_is_graded(
+    page: Page, file: Path, writer: FakeModelClient, tmp_path: Path
+) -> None:
+    results = page.locator("nav").get_by_role("link", name="Results")
+    results.click()
+    expect(page.locator("#no-interviews")).to_be_visible()
+    set_reviewed(file, True)
+    open_interview(page).click()
+    expect(page.locator(".claude p")).to_have_text("Why?")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="End the interview").click()
+    note = page.locator(".note p")
+    expect(note).to_contain_text("Its report opens here once it is graded")
+    note.get_by_role("link", name="Results").click()
+    [folder] = [found.parent for found in tmp_path.glob("*/interviews/*/interview.json")]
+    report = page.locator("#report")
+    expect(report).to_contain_text(f'interviewer grade "{folder}"')
+
+    page.get_by_role("link", name="Interview").click()
+    expect(report).to_be_hidden()
+    (folder / "transcript.html").write_text("<p id='turn-5'>All of it</p>", "utf-8")
+    (folder / "report.md").write_text(REPORT, "utf-8")
+    expect(report).to_be_visible()  # it opens by itself
+    expect(report.locator("h3")).to_have_text("Results: <b>docs</b>")
+    expect(report.locator("th")).to_have_text(["", "Score"])
+    expect(report.locator("td strong")).to_have_text(["Mastery | Score", "37.50"])
+    expect(report.locator("li")).to_have_text(
+        ["Given away: claim A-c1, in turn 5. grading.json has **it**.", "Second"]
+    )
+    expect(report.locator("pre")).to_have_text("=SUM(A:A)*2")
+    with page.expect_popup() as opened:
+        report.get_by_role("link", name="turn 5").click()
+    expect(opened.value.locator("p")).to_have_text("All of it")
+    assert opened.value.url.endswith("/transcript#turn-5")
+    opened.value.close()
+
+    page.get_by_role("link", name="Interview").click()
+    page.wait_for_timeout(3500)  # longer than the page takes to look again
+    expect(report).to_be_hidden()  # it opens only once
+    results.click()
+    (folder / "report.md").write_text("# Graded again", "utf-8")
+    expect(report).to_have_text("Graded again")
+    second = folder.with_name("2000-01-01-000000-old")
+    second.mkdir()
+    (second / "interview.json").write_text("{}", "utf-8")
+    page.reload()
+    expect(report).to_have_text("Graded again")  # the newest one
+    page.locator("#interviews").select_option(second.name)
+    expect(report).to_contain_text("There is no report yet")
+
+
 def open_settings(page: Page) -> Locator:
     page.get_by_role("link", name="Settings").click()
     topics = page.get_by_label("max_topics")

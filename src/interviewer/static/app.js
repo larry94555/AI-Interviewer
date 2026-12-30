@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 8be12aead9297021485dc667b97678321895dba8103cb151b56819d070d2f276
+// Built from web/*.ts by "npm run build": do not edit. Sources: b2c0e257449447a2757e1d127ff13700f7e49cf72df14d18b686a62dc5675205
 
 // api.ts
 var Refused = class extends Error {
@@ -22,6 +22,118 @@ function element(tag, properties = {}, ...children) {
   made.append(...children);
   return made;
 }
+
+// results.ts
+var REFRESH_MS = 3e3;
+var page = find("[data-page=results-page]");
+var chat = find("[data-page=chat-page]");
+var interviews = find("#interviews");
+var place = find("#report");
+var message = find("#results-message");
+var awaited = "";
+var shown = "";
+var visit = 0;
+function inline(text, name) {
+  const nodes = [];
+  let bold = null;
+  const add2 = (node) => bold ? bold.append(node) : nodes.push(node);
+  let end = 0;
+  const marks = /\\(.)|`([^`]*)`|\[((?:\\.|[^\]\\])*)\]\(([^)]*)\)|\*\*/g;
+  for (const mark of text.matchAll(marks)) {
+    add2(document.createTextNode(text.slice(end, mark.index)));
+    end = mark.index + mark[0].length;
+    const [, plain, code, label, target] = mark;
+    if (plain !== void 0) add2(document.createTextNode(plain));
+    else if (code !== void 0) add2(element("code", {}, code));
+    else if (label !== void 0) {
+      const turn = target.split("#")[1];
+      const href = `/api/interviews/${encodeURIComponent(name)}/transcript${turn ? `#${turn}` : ""}`;
+      add2(element("a", { href, target: "_blank" }, ...inline(label, name)));
+    } else if (bold) bold = null;
+    else nodes.push(bold = element("strong"));
+  }
+  add2(document.createTextNode(text.slice(end)));
+  return nodes;
+}
+function table(lines, name) {
+  const [head, , ...rows] = lines.map((line2) => line2.slice(2, -2).split(" | "));
+  const row = (tag, cells) => element("tr", {}, ...cells.map((cell) => element(tag, {}, ...inline(cell, name))));
+  return element(
+    "table",
+    {},
+    element("thead", {}, row("th", head)),
+    element("tbody", {}, ...rows.map((cells) => row("td", cells)))
+  );
+}
+function block(text, name) {
+  const lines = text.split("\n");
+  if (text.startsWith("# ")) return element("h3", {}, ...inline(text.slice(2), name));
+  if (text.startsWith("## ")) return element("h4", {}, ...inline(text.slice(3), name));
+  if (text.startsWith("```")) return element("pre", {}, element("code", {}, lines.slice(1, -1).join("\n")));
+  if (text.startsWith("| ")) return table(lines, name);
+  if (text.startsWith("- ")) {
+    return element("ul", {}, ...lines.map((line2) => element("li", {}, ...inline(line2.slice(2), name))));
+  }
+  return element("p", {}, ...inline(text, name));
+}
+function waiting(folder) {
+  return [
+    element("p", {}, "There is no report yet. Run these two commands, and it appears here:"),
+    element("pre", {}, element("code", {}, `interviewer grade "${folder}"
+interviewer gate "${folder}"`)),
+    element("p", {}, "The first one uses your Claude plan. If the second one names a problem, it says what to do.")
+  ];
+}
+function show(name, { folder, report }) {
+  const now = JSON.stringify([name, folder, report]);
+  if (now === shown) return;
+  shown = now;
+  const blocks = report?.trim().split("\n\n").map((text) => block(text, name));
+  place.replaceChildren(...blocks ?? waiting(folder));
+}
+async function refresh() {
+  const mine = ++visit;
+  try {
+    const names = await ask("/interviews");
+    if (mine !== visit) return;
+    if (names.join("\n") !== Array.from(interviews.options, (option) => option.value).join("\n")) {
+      const before = interviews.value;
+      interviews.replaceChildren(...names.map((name2) => element("option", {}, name2)));
+      if (names.includes(before)) interviews.value = before;
+    }
+    if (awaited && names.includes(awaited)) interviews.value = awaited;
+    find("#no-interviews").hidden = names.length > 0;
+    find("#pick-interview").hidden = names.length === 0;
+    const name = interviews.value;
+    if (name) {
+      const view2 = await ask(`/interviews/${encodeURIComponent(name)}/report`);
+      if (mine !== visit) return;
+      show(name, view2);
+      if (name === awaited && view2.report !== null) {
+        awaited = "";
+        if (!chat.hidden) location.hash = "results-page";
+      }
+    }
+    message.textContent = "";
+  } catch (error) {
+    if (mine === visit) message.textContent = explain(error);
+  }
+}
+function follow(name) {
+  awaited = name;
+  if (name) void refresh();
+}
+interviews.addEventListener("change", () => {
+  awaited = "";
+  void refresh();
+});
+addEventListener("hashchange", () => {
+  if (location.hash === "#results-page") void refresh();
+});
+void refresh();
+setInterval(() => {
+  if (awaited || !page.hidden) void refresh();
+}, REFRESH_MS);
 
 // chat.ts
 var TYPING_MS = 5e3;
@@ -52,8 +164,8 @@ function add(who, name, text) {
   change(() => turns.append(element("div", { className: `turn ${who}` }, element("h3", {}, name), said)));
   return said;
 }
-var tell = (message3) => socket?.send(JSON.stringify(message3));
-function show(now, what = "") {
+var tell = (message4) => socket?.send(JSON.stringify(message4));
+function show2(now, what = "") {
   state = now;
   if (state === "idle" || state === "busy") {
     speech?.previousElementSibling.append(" (interrupted)");
@@ -103,38 +215,44 @@ function disconnected() {
   if (state !== "idle") {
     add("problem-note", "App", "The connection to the app was lost, so the interview is over. What was said until then is saved.");
   }
-  show("idle");
+  show2("idle");
 }
-function receive(message3) {
-  if (message3.type === "state") {
-    if (message3.state === "listening") {
-      question = message3.question;
-      timeUp = Date.now() + message3.seconds_left * 1e3;
-      grace = message3.grace_seconds;
-      show("listening", timeLeft());
+function receive(message4) {
+  if (message4.type === "state") {
+    if (message4.state === "listening") {
+      question = message4.question;
+      timeUp = Date.now() + message4.seconds_left * 1e3;
+      grace = message4.grace_seconds;
+      show2("listening", timeLeft());
       told = 0;
       typing();
     } else {
-      show(message3.state, message3.state === "busy" ? "Claude is thinking\u2026" : "");
+      show2(message4.state, message4.state === "busy" ? "Claude is thinking\u2026" : "");
     }
-    if (message3.state === "idle") void loadContents();
-  } else if (message3.type === "text") {
+    if (message4.state === "idle") void loadContents();
+  } else if (message4.type === "text") {
     speech ??= add("claude", "Interviewer", "");
-    change(() => speech.append(message3.text));
-  } else if (message3.type === "end") {
+    change(() => speech.append(message4.text));
+  } else if (message4.type === "end") {
     speech = null;
-  } else if (message3.type === "note") {
-    add("note", "App", message3.message);
-  } else if (message3.type === "error") {
-    add("problem-note", "App", message3.message);
+  } else if (message4.type === "note") {
+    const said = add("note", "App", message4.message);
+    if (message4.interview) {
+      const link = element("a", { href: "#results-page" }, "Results");
+      change(() => said.append(". Its report opens here once it is graded: see the page ", link, "."));
+      follow(message4.interview);
+    }
+  } else if (message4.type === "error") {
+    add("problem-note", "App", message4.message);
   }
 }
 begin.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!socket || state !== "idle" || !contents.value) return;
   turns.replaceChildren();
+  follow("");
   tell({ type: "start", content: contents.value });
-  show("busy", "The interview starts\u2026");
+  show2("busy", "The interview starts\u2026");
   input.value = "";
   input.focus();
 });
@@ -145,13 +263,13 @@ form.addEventListener("submit", (event) => {
   add("you", "You", text);
   turns.scrollTop = turns.scrollHeight;
   tell({ type: "answer", text, question });
-  show("busy", "Claude is thinking\u2026");
+  show2("busy", "Claude is thinking\u2026");
   input.value = "";
   input.focus();
 });
 retry.addEventListener("click", () => {
   tell({ type: "retry" });
-  show("busy", "Trying again\u2026");
+  show2("busy", "Trying again\u2026");
 });
 finish.addEventListener("click", () => {
   if (confirm("End the interview now? You cannot go on with it later.")) tell({ type: "finish" });
@@ -170,15 +288,15 @@ addEventListener("beforeunload", (event) => {
 // settings.ts
 var form2 = find("#settings");
 var fields = find("#settings-fields");
-var waiting = find("#waiting");
-var message = find("#settings-message");
+var waiting2 = find("#waiting");
+var message2 = find("#settings-message");
 var state2 = find("#settings-state");
 var save = find("#settings-save");
 var discard = find("#settings-discard");
-var shown = [];
-var visit = 0;
+var shown2 = [];
+var visit2 = 0;
 var changes = () => Object.fromEntries(
-  shown.filter(({ setting, field: field2, before }) => !setting.fixed && field2.value !== before).map(({ setting, field: field2 }) => [setting.name, setting.limits ? Number(field2.value) : field2.value])
+  shown2.filter(({ setting, field: field2, before }) => !setting.fixed && field2.value !== before).map(({ setting, field: field2 }) => [setting.name, setting.limits ? Number(field2.value) : field2.value])
 );
 var changed = () => Object.keys(changes()).length > 0;
 function touch() {
@@ -202,13 +320,13 @@ function origin({ source, fixed, default: usual, limits }) {
   const from = fixed ? `Set by the environment variable ${source}, which wins over the file: change it there.` : source === "default" ? "Not changed." : "Set in the file.";
   return `${from} Default: ${usual}.${limits ? ` From ${limits[0]} to ${limits[1]}.` : ""}`;
 }
-function show2(view2) {
-  shown = view2.settings.map((setting) => {
+function show3(view2) {
+  shown2 = view2.settings.map((setting) => {
     const field2 = makeField(setting);
     return { setting, field: field2, before: field2.value };
   });
   fields.replaceChildren(
-    ...shown.map(
+    ...shown2.map(
       ({ setting, field: field2 }) => element(
         "div",
         { className: "setting" },
@@ -220,23 +338,23 @@ function show2(view2) {
     )
   );
   find("#settings-file").textContent = view2.file;
-  waiting.hidden = view2.waiting.length === 0;
-  waiting.textContent = `The running app still uses the old value of ${view2.waiting.join(", ")}. To use the new one, press Ctrl+C in the console and start interviewer serve again. Other commands use it at once, when run in the same folder.`;
+  waiting2.hidden = view2.waiting.length === 0;
+  waiting2.textContent = `The running app still uses the old value of ${view2.waiting.join(", ")}. To use the new one, press Ctrl+C in the console and start interviewer serve again. Other commands use it at once, when run in the same folder.`;
   touch();
 }
 async function request(work, done) {
-  const mine = ++visit;
+  const mine = ++visit2;
   fields.disabled = save.disabled = discard.disabled = true;
-  message.textContent = "";
+  message2.textContent = "";
   try {
     const view2 = await work();
-    if (mine !== visit) return;
-    show2(view2);
+    if (mine !== visit2) return;
+    show3(view2);
     state2.textContent = done;
   } catch (error) {
-    if (mine !== visit) return;
+    if (mine !== visit2) return;
     touch();
-    message.textContent = explain(error);
+    message2.textContent = explain(error);
   }
   fields.disabled = discard.disabled = false;
 }
@@ -267,14 +385,14 @@ var sharesBox = find("#shares");
 var reviewed = find("#reviewed");
 var topicList = find("#topics");
 var state3 = find("#state");
-var message2 = find("#message");
+var message3 = find("#message");
 var save2 = find("#save");
 var discard2 = find("#discard");
 var retry2 = find("#retry");
 var view;
 var tree;
 var changed2 = false;
-var visit2 = 0;
+var visit3 = 0;
 var open = /* @__PURE__ */ new Set();
 var address = () => `/trees/${encodeURIComponent(picker.value)}`;
 function button(text, label, onclick) {
@@ -343,16 +461,16 @@ function showClaim(topic, claim) {
     claim.difficulty = difficulty.value;
     touch2();
   };
-  const place = () => {
+  const place2 = () => {
     claim.source = {
       file: file.value,
       first_line: Number(first.value),
       last_line: Number(last.value)
     };
   };
-  const file = field(element("input", { value: source.file }), `File of ${id}`, place, blank);
-  const first = number(source.first_line, `First line of ${id}`, place, line);
-  const last = number(source.last_line, `Last line of ${id}`, place, line);
+  const file = field(element("input", { value: source.file }), `File of ${id}`, place2, blank);
+  const first = number(source.first_line, `First line of ${id}`, place2, line);
+  const last = number(source.last_line, `Last line of ${id}`, place2, line);
   return element(
     "li",
     {},
@@ -441,69 +559,69 @@ function redraw() {
   draw();
   touch2();
 }
-function show3(now) {
+function show4(now) {
   view = now;
   tree = structuredClone(now.tree);
   draw();
   touch2(false);
   const problems = view.problems.map((problem) => `
   ${problem}`).join("");
-  message2.textContent = problems && `This topic tree breaks some rules. Correct these first:${problems}`;
+  message3.textContent = problems && `This topic tree breaks some rules. Correct these first:${problems}`;
 }
 async function load2(written) {
-  const mine = ++visit2;
+  const mine = ++visit3;
   fields2.disabled = true;
   retry2.hidden = true;
-  message2.textContent = "";
+  message3.textContent = "";
   touch2(false);
   try {
     const latest = await ask(`${address()}/regeneration`);
     const now = await ask(address());
-    if (mine !== visit2) return;
-    show3(now);
+    if (mine !== visit3) return;
+    show4(now);
     form3.hidden = false;
     if (latest && latest.step in STEPS) {
-      void follow(latest);
+      void follow2(latest);
       return;
     }
     fields2.disabled = false;
     if (latest?.error) {
-      message2.textContent = `Topic ${latest.topic} was not written again: ${latest.error}`;
+      message3.textContent = `Topic ${latest.topic} was not written again: ${latest.error}`;
     } else if (written && !latest) {
-      message2.textContent = `The app was stopped meanwhile, so topic ${written} may be as it was.`;
+      message3.textContent = `The app was stopped meanwhile, so topic ${written} may be as it was.`;
     } else if (written) {
       state3.textContent = `Topic ${written} is written again.`;
     }
   } catch (error) {
-    if (mine !== visit2) return;
+    if (mine !== visit3) return;
     form3.hidden = true;
-    message2.textContent = explain(error);
+    message3.textContent = explain(error);
     retry2.hidden = false;
   }
 }
-async function follow(begun) {
-  const mine = visit2;
+async function follow2(begun) {
+  const mine = visit3;
   let now = begun;
   fields2.disabled = true;
   while (now && now.step in STEPS) {
     state3.textContent = `Topic ${begun.topic} is written again: ${STEPS[now.step]}. This can take minutes.`;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    if (mine !== visit2) return;
+    if (mine !== visit3) return;
     try {
       now = await ask(`${address()}/regeneration`);
     } catch {
     }
-    if (mine !== visit2) return;
+    if (mine !== visit3) return;
   }
   await load2(begun.topic);
 }
 async function locked(work) {
   fields2.disabled = picker.disabled = save2.disabled = discard2.disabled = true;
-  message2.textContent = "";
+  message3.textContent = "";
   try {
     await work();
   } catch (error) {
-    message2.textContent = explain(error);
+    message3.textContent = explain(error);
   }
   fields2.disabled = picker.disabled = false;
   save2.disabled = discard2.disabled = !changed2;
@@ -516,7 +634,7 @@ async function regenerate(topic) {
     const wanted = { version: view.version, topic: topic.id };
     begun = await ask(`${address()}/regeneration`, "POST", wanted);
   });
-  if (begun) await follow(begun);
+  if (begun) await follow2(begun);
 }
 form3.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -527,7 +645,7 @@ form3.addEventListener("submit", (event) => {
     return;
   }
   void locked(async () => {
-    show3(await ask(address(), "PUT", { version: view.version, tree }));
+    show4(await ask(address(), "PUT", { version: view.version, tree }));
     state3.textContent = "Saved.";
   });
 });
@@ -536,14 +654,14 @@ reviewed.addEventListener("change", () => {
   touch2();
 });
 discard2.addEventListener("click", () => void load2());
-retry2.addEventListener("click", () => void (shown2 ? load2() : start2()));
-var shown2 = "";
+retry2.addEventListener("click", () => void (shown3 ? load2() : start2()));
+var shown3 = "";
 picker.addEventListener("change", () => {
   if (changed2 && !confirm("Leave this topic tree without saving your changes?")) {
-    picker.value = shown2;
+    picker.value = shown3;
     return;
   }
-  shown2 = picker.value;
+  shown3 = picker.value;
   open.clear();
   void load2();
 });
@@ -552,16 +670,16 @@ addEventListener("beforeunload", (event) => {
 });
 async function start2() {
   retry2.hidden = true;
-  message2.textContent = "";
+  message3.textContent = "";
   try {
     const names = await ask("/trees");
     picker.replaceChildren(...names.map((name) => element("option", {}, name)));
     find("#none").hidden = names.length > 0;
     find("#pick").hidden = names.length === 0;
-    shown2 = picker.value;
+    shown3 = picker.value;
     if (names.length) await load2();
   } catch (error) {
-    message2.textContent = explain(error);
+    message3.textContent = explain(error);
     retry2.hidden = false;
   }
 }
@@ -572,30 +690,30 @@ var status2 = find("#status");
 var pages = document.querySelectorAll("[data-page]");
 var links = document.querySelectorAll("nav a");
 function showPage() {
-  const names = Array.from(pages, (page) => page.dataset.page);
+  const names = Array.from(pages, (page2) => page2.dataset.page);
   const wanted = location.hash.slice(1);
   const name = names.includes(wanted) ? wanted : names[0];
-  for (const page of pages) page.hidden = page.dataset.page !== name;
+  for (const page2 of pages) page2.hidden = page2.dataset.page !== name;
   for (const link of links) link.ariaCurrent = link.hash === `#${name}` ? "page" : null;
 }
-function show4(text, connected2) {
+function show5(text, connected2) {
   status2.textContent = text;
   status2.classList.toggle("connected", connected2);
 }
 function connect() {
   const socket2 = new WebSocket(`ws://${location.host}/ws`);
   socket2.onmessage = (event) => {
-    const message3 = JSON.parse(event.data);
-    if (message3.type === "hello") {
-      show4(`Connected (version ${message3.version})`, true);
+    const message4 = JSON.parse(event.data);
+    if (message4.type === "hello") {
+      show5(`Connected (version ${message4.version})`, true);
       connected(socket2);
       void load();
     } else {
-      receive(message3);
+      receive(message4);
     }
   };
   socket2.onclose = () => {
-    show4("Not connected. Start the app again with: interviewer serve", false);
+    show5("Not connected. Start the app again with: interviewer serve", false);
     disconnected();
     setTimeout(connect, RECONNECT_MS);
   };

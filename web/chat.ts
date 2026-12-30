@@ -3,6 +3,7 @@
 import { ask, explain } from "./api";
 import { element, find } from "./dom";
 import type { ClientMessage, ServerMessage, State } from "./protocol";
+import { follow } from "./results";
 
 const TYPING_MS = 5000; // well below the silence after which the interview goes on
 
@@ -119,7 +120,12 @@ export function receive(message: ServerMessage): void {
   } else if (message.type === "end") {
     speech = null;
   } else if (message.type === "note") {
-    add("note", "App", message.message);
+    const said = add("note", "App", message.message);
+    if (message.interview) {
+      const link = element("a", { href: "#results-page" }, "Results");
+      change(() => said.append(". Its report opens here once it is graded: see the page ", link, "."));
+      follow(message.interview);
+    }
   } else if (message.type === "error") {
     add("problem-note", "App", message.message);
   }
@@ -129,6 +135,7 @@ begin.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!socket || state !== "idle" || !contents.value) return;
   turns.replaceChildren();
+  follow("");
   tell({ type: "start", content: contents.value });
   show("busy", "The interview starts…");
   input.value = "";

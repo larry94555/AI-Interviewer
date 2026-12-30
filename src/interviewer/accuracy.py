@@ -109,7 +109,7 @@ class TopicAccuracy:
 
     def reported(self, decimals: int = 2) -> float:
         """The chance in percent, as it is shown."""
-        return _reported(100 * self.chance, self.certain, decimals)
+        return reported_chance(100 * self.chance, self.certain, decimals)
 
 
 @dataclass(frozen=True)
@@ -124,7 +124,7 @@ class Accuracy:
 
     def reported(self, decimals: int = 2) -> float:
         """As it is shown."""
-        return _reported(self.score, all(topic.certain for topic in self.topics), decimals)
+        return reported_chance(self.score, all(topic.certain for topic in self.topics), decimals)
 
 
 def average_chance(topics: Iterable[tuple[float, float]]) -> float:
@@ -137,7 +137,7 @@ def average_chance(topics: Iterable[tuple[float, float]]) -> float:
     return 100 * (earned / total)  # in this order, full certainty is exactly 100
 
 
-def _reported(percent: float, certain: bool, decimals: int) -> float:
+def reported_chance(percent: float, certain: bool, decimals: int = 2) -> float:
     """Rounded, but 100 is only for certainty and 0 only for a true 0 (ACC-1)."""
     rounded = reported_points(percent, certain, decimals)
     return 10**-decimals if rounded == 0 and percent > 0 else rounded

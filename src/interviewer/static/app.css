@@ -231,3 +231,35 @@ nav a[aria-current] {
 #turns:empty {
   display: none;
 }
+
+#report h4 {
+  margin-bottom: 0.4rem;
+  font-size: 1.1rem;
+}
+
+#report table {
+  /* So that it can be scrolled sideways if the window is narrow. */
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+#report th,
+#report td {
+  padding: 0.3rem 0.8rem;
+  border-bottom: 1px solid #8886;
+  text-align: right;
+}
+
+#report th:first-child,
+#report td:first-child {
+  text-align: left;
+}
+
+#report pre {
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.4rem;
+  background: #8883;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

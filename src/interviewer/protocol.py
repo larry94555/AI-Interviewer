@@ -118,6 +118,8 @@ class Note(_Message):
 
     type: Literal["note"] = "note"
     message: str
+    # The name of the folder of an interview that is over and saved: its report can follow.
+    interview: str | None = None
 
 
 class Error(_Message):

@@ -74,6 +74,15 @@ ACCURACY_COLUMNS = (
     "p_reason",
 )
 
+# Each in an empty cell to the right of the table in its file, it gives the score as it is shown.
+MASTERY_FORMULA = (
+    "=MIN(IF(COUNTIF(H:H,1)=COUNT(H:H),100,99.99),ROUND(ROUND(100*SUMPRODUCT(C:C,H:H),8),2))"
+)
+ACCURACY_FORMULA = (
+    "=IF(SUMPRODUCT(B:B,O:O)=0,0,MAX(0.01,MIN(IF(SUM(P:P)=COUNT(P:P),100,99.99),"
+    "ROUND(ROUND(100*SUMPRODUCT(B:B,O:O)/SUM(B:B),8),2))))"
+)
+
 # A spreadsheet takes text that starts like this for a formula, whatever the quotes around it.
 _FORMULA = re.compile(r"\s*[=+\-@＝＋－＠]")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")

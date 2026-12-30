@@ -164,6 +164,7 @@ def test_an_interview_is_asked_answered_ended_and_saved(
         [note] = until(websocket, "idle")
         assert note["type"] == "note" and "You ended it." in note["message"]
         assert str(the_interview(settings).folder) in note["message"]
+        assert note["interview"] == the_interview(settings).folder.name
         answer(websocket, "Too late")  # nothing happens
     assert claude.events == ["starting", "closing", "closed"]  # one session for all of it
     assert "Speak English" in claude.system_prompts[0]
