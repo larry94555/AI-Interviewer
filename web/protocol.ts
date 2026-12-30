@@ -28,5 +28,5 @@ export type ServerMessage =
   | { type: "end" }
   | Audio
   | Interrupt
-  | { type: "note"; message: string }
+  | { type: "note"; message: string; interview: string | null }
   | { type: "error"; message: string };

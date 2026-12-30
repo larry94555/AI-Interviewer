@@ -39,6 +39,7 @@ from interviewer.interview_store import (
     Interview,
     InterviewError,
 )
+from interviewer.report import REPORT_FILE
 from interviewer.score import Grade
 from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE, ScoringInput, StatedScores
 from interviewer.tree import TreeError
@@ -336,8 +337,8 @@ def test_a_file_that_is_in_use_is_explained(
     else:
         (folder / INPUTS_FILE).unlink()  # so that there can be no scores
         monkeypatch.setattr(Path, "unlink", in_use)
-    # The audit files are written before the scores.
-    name = "audit_checks.csv" if action == "write" else SCORES_FILE
+    # All are in use, so the first one is named: the report is removed before the scores.
+    name = "audit_checks.csv" if action == "write" else REPORT_FILE
     with pytest.raises(InterviewError, match=f"cannot {action} .*{name}: Permission"):
         run_gate(folder)
     (event,) = events(settings, "gate.file_failed")

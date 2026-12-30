@@ -553,6 +553,5 @@ class _LiveInterview:
             message = f"The interview stopped, but its end is not saved: {problem}"
             await self._send(Error(message=f"{message}\nWhat was saved before is in {folder}"))
             return
-        await self._send(
-            Note(message=f"The interview is over. {_WHY[reason]} It is saved in {folder}")
-        )
+        message = f"The interview is over. {_WHY[reason]} It is saved in {folder}"
+        await self._send(Note(message=message, interview=folder.name))

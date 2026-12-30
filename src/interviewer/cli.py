@@ -43,6 +43,7 @@ from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.policy import POLICIES, PolicyRun
 from interviewer.prior_fit import fit_results, shown
+from interviewer.report import REPORT_FILE
 from interviewer.score import (
     Grade,
     GradesError,
@@ -540,6 +541,7 @@ def _show_final_scores(folder: Path, result: GateResult) -> None:
     elif scores.claims:
         print("There are no scores of Claude to compare with: grading.json has none.")
     print(f"Saved in: {folder / SCORES_FILE}")
+    print(f"To read the results: {REPORT_FILE}, in the same folder, or the page Results of the app")
     print(f"To check it in a spreadsheet: {', '.join(AUDIT_FILES)}, in the same folder")
     print(f"To read all that was said: {PAGE_FILE}, in the same folder")
     if result.only_grades_failed:

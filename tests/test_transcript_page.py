@@ -26,6 +26,7 @@ from interviewer.config import Settings
 from interviewer.gate import SCORES_FILE, run_gate
 from interviewer.interview_store import Interview, InterviewError
 from interviewer.policy import Move
+from interviewer.report import REPORT_FILE
 from interviewer.scoring_inputs import GRADING_FILE
 from interviewer.summaries import save
 from interviewer.transcript_page import PAGE_FILE, transcript_page
@@ -158,7 +159,7 @@ def test_a_page_from_before_goes_with_the_scores(
     assert not (talk.folder / PAGE_FILE).exists()
 
 
-def test_the_scores_are_saved_after_the_page(
+def test_the_scores_are_saved_after_the_page_and_before_the_report(
     talk: Interview,  # noqa: F811
     grade: RunGrader,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
@@ -173,4 +174,4 @@ def test_the_scores_are_saved_after_the_page(
 
     monkeypatch.setattr("interviewer.gate.save", noted)
     run_gate(talk.folder)
-    assert saved == [*AUDIT_FILES, PAGE_FILE, SCORES_FILE]
+    assert saved == [*AUDIT_FILES, PAGE_FILE, SCORES_FILE, REPORT_FILE]

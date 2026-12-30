@@ -3,7 +3,8 @@
 It is for one user on one computer. It listens on 127.0.0.1 only, which other computers cannot
 reach, and it turns away other web sites that are open in the same browser, which could.
 
-The page reads and changes the topic trees and the settings over HTTP, under /api. Claude writes a
+The page reads and changes the topic trees and the settings over HTTP, under /api, and reads the
+results of the interviews there. Claude writes a
 part of a tree again in the background, and the page asks how far it is. The interview goes over
 the WebSocket.
 """
@@ -23,7 +24,7 @@ from typing import Annotated
 import uvicorn
 from fastapi import Depends, FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.requests import HTTPConnection
@@ -45,6 +46,13 @@ from interviewer.protocol import (
     client_message,
 )
 from interviewer.regenerate import Regeneration, RegenerationRequest, Regenerator
+from interviewer.results import (
+    NoResult,
+    ReportView,
+    interview_names,
+    read_report,
+    read_transcript,
+)
 from interviewer.settings_edit import (
     SettingRefused,
     SettingsEdit,
@@ -96,6 +104,7 @@ def create_app(
     app.middleware("http")(_always_check_for_a_new_version)
     for error, status in (
         (NoTree, 404),
+        (NoResult, 404),
         (EditRefused, 422),
         (SettingRefused, 422),
         (TreeError, 409),
@@ -105,6 +114,7 @@ def create_app(
         app.add_exception_handler(error, partial(_explain, status))
     _add_tree_api(app, settings.content_dir, regenerator)
     _add_settings_api(app, settings)
+    _add_results_api(app, settings.interviews_dir)
     new_controller = partial(Controller, settings, models, new_client)
     app.add_api_websocket_route("/ws", partial(_talk, new_controller))
     app.mount("/", StaticFiles(directory=STATIC, html=True))
@@ -146,6 +156,24 @@ def _add_settings_api(app: FastAPI, in_use: Settings) -> None:
     @app.patch("/api/settings")
     def save(edit: Annotated[SettingsEdit, Depends(_settings_edit)]) -> SettingsView:
         return save_settings(in_use, edit)
+
+
+def _add_results_api(app: FastAPI, interviews_dir: Path) -> None:
+    # Not async: they read files.
+    @app.get("/api/interviews")
+    def names() -> list[str]:
+        return interview_names(interviews_dir)
+
+    @app.get("/api/interviews/{name}/report")
+    def read(name: str) -> ReportView:
+        return read_report(interviews_dir, name)
+
+    @app.get("/api/interviews/{name}/transcript")
+    def transcript(name: str) -> Response:
+        # It has only text and a style of its own, so nothing else in it may do anything.
+        policy = "default-src 'none'; style-src 'unsafe-inline'"
+        page = read_transcript(interviews_dir, name)
+        return HTMLResponse(page, headers={"Content-Security-Policy": policy})
 
 
 async def _settings_edit(request: Request) -> SettingsEdit:
