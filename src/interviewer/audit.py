@@ -9,6 +9,7 @@ another way here, only written so that it can be.
 
 import csv
 import io
+import re
 from collections.abc import Iterable, Iterator, Sequence
 
 from interviewer.accuracy import PRIORS
@@ -73,8 +74,16 @@ ACCURACY_COLUMNS = (
     "p_reason",
 )
 
+# A spreadsheet takes text that starts like this for a formula, whatever the quotes around it.
+_FORMULA = re.compile(r"\s*[=+\-@＝＋－＠]")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
+
+# The one check in the file if the others could not be made.
+READY = "ready"
+
 # What each check of the gate looks at, so what its numbers count.
 _CHECKED = {
+    READY: "The files: the interview is graded, and all that the gate needs is there and undamaged",
     "schema": "Lines of scoring_inputs.jsonl: each is a complete record",
     "end": "The interview: it is over, and it is clear which claim was left open",
     "policy": "The policy log: it asks about no claim twice",
@@ -111,6 +120,14 @@ def audit_files(
     }
 
 
+def _inert(cell: str | int | float | None) -> str | int | float | None:
+    """Text only as text: a rejected record or a tree can have anything in it. Numbers stay."""
+    if not isinstance(cell, str):
+        return cell
+    text = _CONTROL.sub(" ", cell)
+    return f"'{text}" if _FORMULA.match(text) else text
+
+
 def checks_file(checks: Iterable[Check], problems: Sequence[Problem]) -> str:
     """The text of ``audit_checks.csv``, which there also is if there are no scores."""
     return _csv(CHECKS_COLUMNS, _check_rows(checks, problems))
@@ -120,7 +137,7 @@ def _csv(columns: Sequence[str], rows: Iterable[_Row]) -> str:
     text = io.StringIO()
     writer = csv.writer(text, lineterminator="\n")
     writer.writerow(columns)
-    writer.writerows(rows)
+    writer.writerows([_inert(cell) for cell in row] for row in rows)
     # Without the byte order mark, Excel does not read the file as UTF-8.
     return "\ufeff" + text.getvalue().removesuffix("\n")
 

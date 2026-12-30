@@ -398,7 +398,7 @@ def test_the_command_checks_what_the_grader_wrote(
         ("schema", 2, None, None),
         ("end", None, None, None),
         ("answers", 1, "A-c1", 1),
-        ("runs", None, None, None),
+        ("runs", None, "A-c1", None),
     ]
     assert scores.problems[2].reason.endswith("are 2, 4, but the record has 2")
     failed = events(settings, "gate.failed_record")

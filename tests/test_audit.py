@@ -5,6 +5,7 @@ import csv
 import math
 import random
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, get_args
 
@@ -40,7 +41,7 @@ from interviewer.cli import main
 from interviewer.config import Settings
 from interviewer.final_scores import Check, FinalScores, final_scores
 from interviewer.gate import SCORES_FILE, run_gate
-from interviewer.interview_store import Interview, InterviewError
+from interviewer.interview_store import TRANSCRIPT_FILE, Interview, InterviewError
 from interviewer.policy import Move
 from interviewer.score import Grade
 from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE, ScoringInput
@@ -398,8 +399,59 @@ def test_the_checks_are_there_with_each_problem(
         "1",
         "Problem: the question of move 1 is turn 1, not 3",
     ]
-    assert (runs["check"], runs["line"]) == ("runs", "")
+    assert [runs[name] for name in ("check", "line", "claim_id", "run")] == ["runs", "", "A-c1", ""]
     assert runs["reason"].startswith("Problem: claim A-c1 needs one valid record of each")
+
+
+@pytest.mark.parametrize("claim_id", ["=1+1", "+1", "-1", "@SUM(A1)", " =1", "\\t=1", "＝1"])
+def test_a_rejected_claim_id_is_never_a_formula(
+    talk: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    claim_id: str,
+) -> None:
+    talk.finish("user")
+    assert grade(Grader()) == 0
+    file = talk.folder / INPUTS_FILE
+    text = file.read_text("utf-8")
+    file.write_text(text.replace('"claim_id":"A-c1"', f'"claim_id":"{claim_id}"', 1), "utf-8")
+    run_gate(talk.folder)
+    problem = next(row for row in rows(talk.folder, CHECKS_FILE) if row["line"])
+    assert problem["check"] == "ids"
+    assert problem["claim_id"] == "'" + claim_id.replace("\\t", " ")
+    assert problem["reason"].startswith("Problem: the topic tree has no claim ")
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda each: (each.folder / INPUTS_FILE).unlink(), INPUTS_FILE),
+        (lambda each: (each.folder / GRADING_FILE).unlink(), "is not graded yet"),
+        (lambda each: (each.folder / GRADING_FILE).write_text("{", "utf-8"), GRADING_FILE),
+        (lambda each: _shorten(each.folder / TRANSCRIPT_FILE), "turns when it was graded"),
+    ],
+)
+def test_what_stops_the_checks_is_in_their_file(
+    talk: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    change: Callable[[Interview], None],
+    reason: str,
+) -> None:
+    talk.finish("user")
+    assert grade(Grader()) == 0
+    run_gate(talk.folder)
+    change(talk)
+    with pytest.raises(InterviewError, match=reason):
+        run_gate(talk.folder)
+    left = [name for name in (SCORES_FILE, *AUDIT_FILES) if (talk.folder / name).exists()]
+    assert left == [CHECKS_FILE]
+    check, problem = rows(talk.folder, CHECKS_FILE)
+    assert (check["check"], check["passed"], check["failed"]) == ("ready", "0", "1")
+    assert problem["reason"].startswith("Problem: ") and reason in problem["reason"]
+
+
+def _shorten(file: Path) -> None:
+    lines = file.read_text("utf-8").splitlines(keepends=True)
+    file.write_text("".join(lines[:-1]), "utf-8")
 
 
 def test_the_checks_are_also_there_without_scores(
@@ -490,7 +542,7 @@ def test_the_files_go_with_the_scores(
     (talk.folder / GRADING_FILE).unlink()
     with pytest.raises(InterviewError, match="is not graded yet"):
         run_gate(talk.folder)
-    assert not any(file.exists() for file in results)
+    assert [file.name for file in results if file.exists()] == [CHECKS_FILE]
 
 
 @pytest.mark.parametrize("name", AUDIT_FILES)
