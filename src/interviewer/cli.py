@@ -28,6 +28,7 @@ from interviewer.calibration import NOT_CALIBRATED
 from interviewer.calibration_fit import fit_calibration
 from interviewer.capacity import capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, Settings, load_config
+from interviewer.final_scores import FinalScores
 from interviewer.gate import SCORES_FILE, GateResult, run_gate
 from interviewer.grader import grade_interview, regrade
 from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
@@ -513,6 +514,7 @@ def _show_final_scores(folder: Path, result: GateResult) -> None:
         f"Weight reached: {scores.weight_reached:.2f} of 100 points "
         f"({reached} of {len(scores.topics)} topics)"
     )
+    _show_grading_confidence(scores)
     if stated := scores.cross_check:
         print("Claude's own calculation, only to compare:")
         for name, score, difference in (
@@ -529,6 +531,18 @@ def _show_final_scores(folder: Path, result: GateResult) -> None:
         raise InterviewError(
             f"The scores of {folder} are provisional. Problems: {len(result.failures)}"
         )
+
+
+def _show_grading_confidence(scores: FinalScores) -> None:
+    sure = scores.grading_confidence
+    if sure.agreement is None:
+        print("Grading confidence: not known, because no claim was graded more than once")
+        return
+    unsure = sum(claim.needs_review for claim in scores.claims)
+    print(
+        f"Grading confidence: {100 * sure.agreement:.2f}% agreement between the runs, "
+        f"no majority for {unsure} of {sure.claims} claims"
+    )
 
 
 def _check_tree(file: Path) -> None:

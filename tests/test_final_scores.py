@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from test_gate import record, talk  # noqa: F401
-from test_grader import SCORES, Grader, ask, grade, graded  # noqa: F401
+from test_grader import SCORES, Grader, ask, grade, graded, silence  # noqa: F401
 from test_grader import Grade as RunGrader
 from test_interview_store import (  # noqa: F401
     START,
@@ -24,7 +24,13 @@ from interviewer import gate
 from interviewer.accuracy import PRIORS, ScoringSnapshot, sample_chance
 from interviewer.cli import main
 from interviewer.config import Settings
-from interviewer.final_scores import ClaimGrade, FinalScores, combine_runs, final_scores
+from interviewer.final_scores import (
+    ClaimGrade,
+    FinalScores,
+    GradingConfidence,
+    combine_runs,
+    final_scores,
+)
 from interviewer.gate import SCORES_FILE, run_gate
 from interviewer.interview_store import (
     INFO_FILE,
@@ -39,7 +45,7 @@ from interviewer.tree import TreeError
 from interviewer.tree_edit import TREE_FILE
 
 
-def combined(claim_id: str, *grades: Grade) -> ClaimGrade:
+def combined(claim_id: str, *grades: Grade, answer_turns: tuple[int, ...] = (2,)) -> ClaimGrade:
     return combine_runs(
         ScoringInput(
             interview="test",
@@ -47,7 +53,7 @@ def combined(claim_id: str, *grades: Grade) -> ClaimGrade:
             topic_id=claim_id.partition("-")[0],
             claim_id=claim_id,
             question_turn=1,
-            answer_turns=(2,),
+            answer_turns=answer_turns,
             run=run,
             grade=given,
             evidence=(),
@@ -139,6 +145,61 @@ def test_every_step_of_the_calculation_is_there(interview: Interview) -> None:  
     assert result.weight_reached == pytest.approx(a.points + b.points, abs=0.005001)
 
 
+def test_split_runs_lower_the_grading_confidence_and_no_score(
+    interview: Interview,  # noqa: F811
+) -> None:
+    other = combined("B-c1", "Met", "Met", "Met")
+    sure = scores_of(
+        interview, combined("A-c1", "Partially met", "Partially met", "Partially met"), other
+    )
+    assert sure.grading_confidence == GradingConfidence(claims=2, agreement=1, no_majority=0)
+    split = scores_of(interview, combined("A-c1", "Partially met", "Partially met", "Met"), other)
+    confidence = split.grading_confidence
+    assert confidence.agreement == pytest.approx(5 / 6) and confidence.no_majority == 0
+    none = scores_of(interview, combined("A-c1", "Not met", "Partially met", "Met"), other)
+    confidence = none.grading_confidence
+    assert confidence.agreement == pytest.approx(2 / 3) and confidence.no_majority == 0.5
+    # The grade that counts is the same in all three, so the scores are too.
+    assert sure.accuracy < 100
+    for result in (split, none):
+        assert (result.exact_mastery, result.exact_accuracy) == (
+            sure.exact_mastery,
+            sure.exact_accuracy,
+        )
+
+
+def test_grades_that_nothing_can_disagree_with_say_nothing_about_the_grader(
+    interview: Interview,  # noqa: F811
+) -> None:
+    silent = combined("A-c1", "Not answered", "Not answered", "Not answered", answer_turns=())
+    assert not silent.by_grader
+    unknown = GradingConfidence(claims=0, agreement=None, no_majority=None)
+    for claims in ([], [silent], [combined("A-c2", "Met")]):
+        assert scores_of(interview, *claims).grading_confidence == unknown
+    split = combined("A-c2", "Met", "Partially met", "Not met")
+    assert split.by_grader
+    confidence = scores_of(interview, silent, split).grading_confidence
+    assert confidence == GradingConfidence(claims=1, agreement=1 / 3, no_majority=1)
+    # Claude can also grade something that was said as Not answered.
+    dodged = combined("A-c1", "Not answered", "Not answered", "Not answered")
+    assert scores_of(interview, dodged).grading_confidence.claims == 1
+
+
+def test_the_gate_does_not_count_a_silence_as_agreement(
+    interview: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ask(interview, "A-c1")
+    silence(interview)
+    interview.finish("user")
+    assert grade(Grader()) == 0
+    assert main(["gate", str(interview.folder)]) == 0
+    scores = FinalScores.model_validate_json((interview.folder / SCORES_FILE).read_bytes())
+    assert len(scores.claims) == 1 and scores.grading_confidence.claims == 0
+    assert "Grading confidence: not known, " in capsys.readouterr().out
+
+
 def test_with_no_claim_asked_both_scores_are_0(
     interview: Interview,  # noqa: F811
     grade: RunGrader,  # noqa: F811
@@ -216,13 +277,17 @@ def test_the_command_saves_the_same_scores_each_time(
     assert "It counts as Partially met, the middle one." in output
     assert f"Mastery Score: {scores.mastery:.2f}\nAccuracy Score: {scores.accuracy:.2f}\n" in output
     assert f"(1 of {len(scores.topics)} topics)\n" in output
+    assert scores.grading_confidence == GradingConfidence(claims=1, agreement=1 / 3, no_majority=1)
+    assert (
+        "Grading confidence: 33.33% agreement between the runs, no majority for 1 of 1 claims\n"
+    ) in output
     difference = SCORES["mastery"] - scores.mastery  # type: ignore[operator]
     assert f"  Mastery    5.00, difference {difference:+.2f}\n" in output
     assert "  Accuracy  40.00, difference " in output
 
     event = events(settings, "gate.scores")[0]
     assert (event["mastery"], event["accuracy"]) == (scores.mastery, scores.accuracy)
-    assert (event["claims"], event["needs_review"]) == (1, 1)
+    assert (event["claims"], event["needs_review"], event["agreement"]) == (1, 1, 1 / 3)
     check = scores.cross_check
     logged = events(settings, "gate.cross_check_diff")[0]
     assert check

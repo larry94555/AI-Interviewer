@@ -188,6 +188,7 @@ def _run_gate(folder: Path, file: Path) -> GateResult:
         weight_reached=scores.weight_reached,
         claims=len(scores.claims),
         needs_review=sum(claim.needs_review for claim in scores.claims),
+        agreement=scores.grading_confidence.agreement,
         seconds=round(time.perf_counter() - start, 3),
     )
     if scores.leaks:
