@@ -45,7 +45,9 @@ class App:
         self.http = TestClient(fake_app(client), base_url=URL, headers={"origin": URL})
 
     def view(self, folder: Path) -> View:
-        view: View = self.http.get(f"/api/interviews/{folder.name}/report").json()
+        answer = self.http.get(f"/api/interviews/{folder.name}/report")
+        assert answer.status_code == 200, answer.text
+        view: View = answer.json()
         return view
 
     def start(self, folder: Path) -> None:
@@ -106,6 +108,41 @@ def test_all_results_are_made(app: App, folder: Path, settings: Settings) -> Non
     assert steps(settings) == ["grading", "scoring"]
     (done,) = events(settings, "pipeline.done")
     assert (done["interview"], done["state"]) == (folder.name, "done")
+
+
+@pytest.mark.parametrize("action", ["replace", "unlink", "read_text", "read_bytes"])
+def test_a_file_that_is_in_use_for_a_moment_stops_nothing(
+    app: App,
+    folder: Path,
+    settings: Settings,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+) -> None:
+    # As on Windows, when the page reads a result while the app writes it.
+    real = getattr(Path, action)
+    results = {REPORT_FILE, SCORES_FILE, GRADING_FILE}
+    refused: set[str] = set()
+
+    def busy(self: Path, *args: Any, **kwargs: Any) -> Any:
+        used = {self.name, *(Path(arg).name for arg in args if isinstance(arg, Path))}
+        if new := (used & results) - refused:
+            refused.update(new)
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *args, **kwargs)
+
+    assert app.grade(folder)["state"] == "done"  # so that all files are there
+    with (folder / GRADING_FILE).open("r+", encoding="utf-8") as file:
+        changed = json.load(file) | {"leaks": None}  # so that all three are written again
+        file.seek(0)
+        file.truncate()
+        json.dump(changed, file)
+    monkeypatch.setattr(Path, action, busy)
+    # The grader also uses read_bytes, but the page reads none of its files during a grading.
+    view = app.view(folder) if action == "read_bytes" else app.grade(folder)
+    assert refused
+    assert (view["state"], view["error"]) == ("done", None)
+    assert events(settings, "results.read_failed") == []
+    assert events(settings, "pipeline.failed") == []
 
 
 def test_a_rejected_grade_is_made_again(

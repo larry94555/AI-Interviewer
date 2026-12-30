@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from interviewer.ingest import ContentError, copy_content
 from interviewer.jobs import work_through
+from interviewer.locks import when_free
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ALL_MODELS, ModelConfig
@@ -324,6 +325,6 @@ def save(text: str, file: Path) -> None:
     unfinished = file.with_name(f"{file.stem}-{secrets.token_hex(4)}.tmp")
     try:
         unfinished.write_text(text + "\n", "utf-8")
-        unfinished.replace(file)
+        when_free(lambda: unfinished.replace(file))
     finally:
         unfinished.unlink(missing_ok=True)

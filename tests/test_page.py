@@ -529,6 +529,8 @@ def test_the_page_says_when_claude_fails_or_the_connection_is_lost(
     expect(question).to_have_text("Why?")
     box = page.get_by_label("Your answer")
     box.fill("Because")
+    # The question is there a moment before the app listens, and Enter does nothing until then.
+    expect(page.get_by_role("button", name="Send")).to_be_enabled()
     box.press("Enter")
     note = page.locator(".problem-note p")
     expect(note).to_contain_text("Claude did not answer: <b>overloaded</b>")
@@ -685,6 +687,8 @@ def test_the_results_appear_by_themselves_and_a_failed_grading_can_be_resumed(
     expect(page.locator(".claude p")).to_have_text("Why?")
     box = page.get_by_label("Your answer")
     box.fill("It caches it.")
+    # The question is there a moment before the app listens, and Enter does nothing until then.
+    expect(page.get_by_role("button", name="Send")).to_be_enabled()
     box.press("Enter")
     expect(page.locator(".claude p").last).to_have_text("And how?")
     page.once("dialog", lambda dialog: dialog.accept())

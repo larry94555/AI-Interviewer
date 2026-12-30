@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 
 from interviewer.gate import SCORES_FILE
 from interviewer.interview_store import END_FILE, INFO_FILE
+from interviewer.locks import when_free
 from interviewer.logs import log_event
 from interviewer.report import REPORT_FILE
 from interviewer.scoring_inputs import GRADING_FILE
@@ -92,7 +93,7 @@ def saved_state(folder: Path) -> SavedState:
 def _fields(file: Path) -> dict[str, Any] | None:
     """None if there is no such file, and nothing in it if it is damaged: a new try says why."""
     try:
-        data = json.loads(file.read_bytes())
+        data = json.loads(when_free(file.read_bytes))
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
@@ -115,7 +116,7 @@ def interview_folder(interviews_dir: Path, name: str) -> Path:
 
 def _read(file: Path) -> str | None:
     try:
-        return file.read_text("utf-8")
+        return when_free(lambda: file.read_text("utf-8"))
     except FileNotFoundError:
         return None
     except (OSError, UnicodeDecodeError) as error:
