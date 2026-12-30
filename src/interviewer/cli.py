@@ -70,6 +70,7 @@ from interviewer.tree import (
     topic_weights,
 )
 from interviewer.usage import CappedModelClient, CapReached, calls_today
+from interviewer.verify import verify_scores
 
 ASK_SYSTEM_PROMPT = "Answer the user's question in plain text."
 
@@ -160,6 +161,13 @@ def build_parser() -> argparse.ArgumentParser:
         "grade is rejected: 1 to make it again, and 1 for the scores)",
     )
     gate.add_argument("interview", type=Path, help="the folder of the interview")
+    audit = commands.add_parser("audit", help="check the saved scores of an interview")
+    audit_commands = audit.add_subparsers(dest="audit_command", required=True)
+    verify = audit_commands.add_parser(
+        "verify",
+        help="work out the scores again from the saved grades and report any difference",
+    )
+    verify.add_argument("interview", type=Path, help="the folder of the interview")
     end = commands.add_parser(
         "end", help="confirm that an interview is over, if the app crashed during it"
     )
@@ -297,6 +305,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _check_tree(args.file)
         elif args.command == "score":
             _show_score(args.tree, args.grades)
+        elif args.command == "audit":
+            _verify(args.interview)
         elif args.command == "end":
             _end(args.interview)
         elif args.command == "harness":
@@ -536,6 +546,45 @@ def _show_final_scores(folder: Path, result: GateResult) -> None:
         raise InterviewError(
             f"The scores of {folder} are provisional. Problems: {len(result.failures)}"
         )
+
+
+def _verify(folder: Path) -> None:
+    result = verify_scores(folder)
+    saved, now = result.saved, result.now
+    snapshot = now.snapshot
+    print(
+        f"Worked out again from {INPUTS_FILE}: {len(now.claims)} claims with a grade, "
+        f"{len(now.topics)} topics"
+    )
+    print(
+        f"Settings of the interview: scoring rule {snapshot.rule}, method {snapshot.method}, "
+        f"priors {snapshot.priors}, calibration {snapshot.calibration}, delta {snapshot.delta:g}"
+    )
+    if saved.version != now.version:
+        print(f"{SCORES_FILE} is from version {saved.version} of the app, this is {now.version}")
+    if not result.same_runtime:
+        print(
+            f"Another runtime: {SCORES_FILE} is from {saved.runtime or 'one that it does not name'}"
+        )
+        print(f"  This is {now.runtime}. The last digits of a number can differ because of that.")
+    if saved.provisional:
+        print(f"The scores in {SCORES_FILE} are provisional.")
+    for difference in result.differences:
+        print(f"{difference.name}: saved {difference.saved}, worked out {difference.now}")
+    if result.differences:
+        message = (
+            f"The files of the interview do not give what {folder / SCORES_FILE} has. "
+            f"Differences: {len(result.differences)}"
+        )
+        if not result.same_runtime:
+            message += (
+                ". Those only in the last digits can come from the other runtime: to be sure, "
+                "verify it with the one that the scores are from"
+            )
+        raise InterviewError(message)
+    print(f"Mastery Score: {now.mastery:.2f}")
+    print(f"Accuracy Score: {now.accuracy:.2f}")
+    print(f"identical: {SCORES_FILE} has the same scores, and the same numbers for every step")
 
 
 def _show_grading_confidence(scores: FinalScores) -> None:

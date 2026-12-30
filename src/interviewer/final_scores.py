@@ -9,6 +9,7 @@ because the Accuracy Score takes the grades as right (ACC-4).
 """
 
 import math
+import platform
 from collections.abc import Iterable, Sequence
 from dataclasses import astuple, dataclass
 from statistics import median_low
@@ -141,6 +142,9 @@ class FinalScores(_Model):
     provisional: bool  # there are problems, so the scores can still change (GATE-S8)
     problems: tuple[Problem, ...]
     version: str  # of the app that worked them out
+    # The Python and the computer that they were worked out with, because the last digit of a sum
+    # can depend on them. None: from before this was saved.
+    runtime: str | None = None
     graded: AwareDatetime | None  # when the grading that they are from was finished. None: not yet
     snapshot: SavedSnapshot
     # As they are shown.
@@ -157,6 +161,12 @@ class FinalScores(_Model):
     cross_check: CrossCheck | None  # None: the grader stated no scores
     leaks: tuple[LeakFlag, ...] | None  # None: not checked, or not usable
     evasion: Evasion
+
+
+def current_runtime() -> str:
+    """Such as "CPython 3.12.3 64bit, Windows AMD64"."""
+    python = f"{platform.python_implementation()} {platform.python_version()}"
+    return f"{python} {platform.architecture()[0]}, {platform.system()} {platform.machine()}"
 
 
 def combine_runs(records: Iterable[ScoringInput]) -> ClaimGrade:
@@ -189,7 +199,7 @@ def final_scores(
 ) -> FinalScores:
     """``claims``: every one that was asked, or if there are ``problems``, those with a grade.
 
-    Always the same for the same input.
+    Always the same for the same input and ``current_runtime``.
     """
     snapshot = scoring_snapshot(interview.folder, interview.info)
     scores = topic_scores(interview.tree, {claim.claim_id: claim.grade for claim in claims})
@@ -201,6 +211,7 @@ def final_scores(
         provisional=bool(problems),
         problems=tuple(problems),
         version=__version__,
+        runtime=current_runtime(),
         graded=graded,
         snapshot=interview.info.snapshot,
         mastery=mastery,

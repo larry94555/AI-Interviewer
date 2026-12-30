@@ -24,6 +24,7 @@ from interviewer.interview_store import Interview, InterviewError, load_info, lo
 from interviewer.logs import log_event
 from interviewer.scoring_inputs import (
     AskedClaim,
+    Grading,
     ScoringInput,
     asked_claims,
     load_grading,
@@ -128,8 +129,11 @@ def run_gate(folder: Path) -> GateResult:
         return result
 
 
-def _run_gate(folder: Path) -> GateResult:
-    start = time.perf_counter()
+def check_interview(folder: Path) -> tuple[Interview, Grading, GateResult]:
+    """All checks of the files as they are now, without the scores. Changes nothing.
+
+    To be called within ``one_grading``. ``InterviewError`` as in ``run_gate``.
+    """
     interview = load_interview(folder)
     grading = load_grading(folder)
     if grading is None:
@@ -147,26 +151,12 @@ def _run_gate(folder: Path) -> GateResult:
     result = check_records(interview, inputs.split(b"\n"))
     result = check_runs(interview, result, grading.runs)
     result = _check_finished(result, grading.ended is not None)
-    result = replace(result, graded=grading.ended, inputs=inputs)
-    for check in result.checks:
-        log_event(
-            logging.WARNING if check.failed else logging.INFO,
-            "gate.check",
-            name=check.name,
-            passed=check.passed,
-            failed=check.failed,
-        )
+    return interview, grading, replace(result, graded=grading.ended, inputs=inputs)
+
+
+def add_scores(interview: Interview, grading: Grading, result: GateResult) -> GateResult:
+    """The scores for the result of ``check_interview``, or none if they cannot be made."""
     problems = [_problem(failure) for failure in result.failures]
-    for problem in problems:
-        # Without the reason, which can have words of a damaged file.
-        log_event(
-            logging.WARNING,
-            "gate.failed_record",
-            check=problem.check,
-            line=problem.line,
-            claim=problem.claim_id,
-            run=problem.run,
-        )
     if any(problem.check in _NEEDED for problem in problems):
         return result
     grades = [combine_runs(claim.records) for claim in result.claims if claim.complete]
@@ -177,8 +167,37 @@ def _run_gate(folder: Path) -> GateResult:
     if asked and wrong:
         leaks = None
         result = replace(result, leaks_problem=wrong)
-        log_event(logging.WARNING, "gate.leaks_unusable")
     scores = final_scores(interview, grades, grading.ended, grading.stated, problems, leaks)
+    return replace(result, scores=scores)
+
+
+def _run_gate(folder: Path) -> GateResult:
+    start = time.perf_counter()
+    interview, grading, result = check_interview(folder)
+    for check in result.checks:
+        log_event(
+            logging.WARNING if check.failed else logging.INFO,
+            "gate.check",
+            name=check.name,
+            passed=check.passed,
+            failed=check.failed,
+        )
+    for problem in map(_problem, result.failures):
+        # Without the reason, which can have words of a damaged file.
+        log_event(
+            logging.WARNING,
+            "gate.failed_record",
+            check=problem.check,
+            line=problem.line,
+            claim=problem.claim_id,
+            run=problem.run,
+        )
+    result = add_scores(interview, grading, result)
+    if result.leaks_problem:
+        log_event(logging.WARNING, "gate.leaks_unusable")
+    scores = result.scores
+    if scores is None:
+        return result
     _remove(folder / SCORES_FILE)  # so that an interruption leaves none beside newer audit files
     texts = audit_files(interview, scores, result.records, result.checks)
     for name, text in (texts | {SCORES_FILE: scores.model_dump_json(indent=2)}).items():
@@ -212,7 +231,7 @@ def _run_gate(folder: Path) -> GateResult:
         )
     elif scores.claims:
         log_event(logging.WARNING, "gate.no_cross_check")
-    return replace(result, scores=scores)
+    return result
 
 
 def _problem(failure: Failure) -> Problem:
