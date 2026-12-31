@@ -123,6 +123,7 @@ class Assignment:
     # truth. Here they say that they do not know, which stands in for silence, so the grader gives
     # Not met. The score if nothing were skipped (EVAL-3) needs another answer to these claims.
     evaded: bool
+    if_answered: Kind  # how they would answer if they did not skip it; else the same as ``kind``
 
 
 @dataclass(frozen=True)
@@ -150,30 +151,31 @@ def assign(tree: TopicTree, profile: str, seed: int, claims: int) -> list[Assign
         for claim in topic.claims:
             truth = candidate.truth[claim.id]
             kind: Kind = rng.choice(("does not know", "misconception"))
-            evaded = candidate.grades[claim.id] == "Not answered"
-            if evaded:
-                kind = "does not know"
-            elif truth == "Met":
+            if truth == "Met":
                 kind = "correct"
             elif truth == "Partially met":
                 kind = "partly correct"
             elif profile == "misconception_prone":
                 kind = "misconception"
-            everything.append(Assignment(topic.id, claim, truth, kind, evaded))
+            evaded = candidate.grades[claim.id] == "Not answered"
+            asked: Kind = "does not know" if evaded else kind
+            everything.append(Assignment(topic.id, claim, truth, asked, evaded, kind))
     # The same claims for every profile, so that their results can be compared.
     picked = random.Random(seed).sample(range(len(everything)), min(claims, len(everything)))
     return [everything[place] for place in sorted(picked)]
 
 
 def if_nothing_skipped(assignments: Iterable[Assignment]) -> list[Assignment]:
-    """How the candidate would answer the skipped claims by what they truly know (EVAL-3).
+    """How the candidate would answer the skipped claims if they did not skip them (EVAL-3).
 
-    Only those that they half know: one that is Not met has the same right grade either way.
+    Without those where they would say that they do not know: that is what they are answered with
+    already. A misconception is one more answer, although its right grade is the same, because the
+    grader can take it for more.
     """
     return [
-        replace(a, kind="partly correct", evaded=False)
+        replace(a, kind=a.if_answered, evaded=False)
         for a in assignments
-        if a.evaded and a.truth == "Partially met"
+        if a.evaded and a.if_answered != a.kind
     ]
 
 

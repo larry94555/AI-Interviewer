@@ -12,8 +12,9 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from interviewer import ask, grader, tier1
 from interviewer.ask import claim_sources
@@ -74,14 +75,25 @@ class Entry(_Model):
     quotes: tuple[str, ...]  # the words that the grader gives as the reason
     refused: tuple[str, ...]  # what the check found wrong in each try
 
+    @model_validator(mode="after")
+    def _fits_together(self) -> Self:
+        if self.right_grade != RIGHT_GRADE[self.kind]:
+            raise ValueError("right_grade does not follow from kind")
+        dropped = len(self.refused) >= TRIES
+        if dropped != (self.grade is None) or dropped != (not self.quotes):
+            raise ValueError("a claim has a grade and quotes unless every try was refused")
+        if any(quote not in self.answer for quote in self.quotes):
+            raise ValueError("a quote is not in the answer")
+        return self
+
 
 class Reference(_Model):
     made_with: MadeWith
     claims: int  # in the whole tree
     complete: bool  # whether every claim has a grade, in both lists
     entries: tuple[Entry, ...]  # in the order of the tree
-    # Skipped claims once more, answered by what the candidate truly knows: these grades in place
-    # of those above give the score if nothing were skipped (EVAL-3).
+    # Skipped claims once more, as the candidate would answer if they did not skip them: these
+    # grades in place of those above give the score if nothing were skipped (EVAL-3).
     if_answered: tuple[Entry, ...]
 
 
@@ -149,7 +161,8 @@ class _Run:
         self._made_with = made_with
         self._asked = everything
         self._if_answered = if_nothing_skipped(everything)
-        self._entries = {(entry.claim_id, entry.kind): entry for entry in self._load()}
+        self._entries: dict[tuple[str, Kind], Entry] = {}
+        self._load()
 
     def has_grade(self, assignment: Assignment) -> bool:
         entry = self._entries.get((assignment.claim.id, assignment.kind))
@@ -265,16 +278,14 @@ class _Run:
                 seconds=round(time.perf_counter() - start, 3),
             )
 
-    def _load(self) -> tuple[Entry, ...]:
+    def _load(self) -> None:
         """What earlier runs saved. It cost many calls, so what cannot be used is not replaced."""
         try:
             saved = Reference.model_validate_json(self._file.read_bytes())
         except FileNotFoundError:
-            return ()
+            return
         except ValidationError as error:
-            raise HarnessError(
-                f"{self._file} is damaged:{explain(error)}\nMove it away to make a new one"
-            ) from error
+            raise self._damaged(explain(error)) from error
         entries = saved.entries + saved.if_answered
         assigned = {
             (a.claim.id, a.topic_id, a.claim.text, a.truth, a.kind, a.evaded)
@@ -288,4 +299,10 @@ class _Run:
                 f"{self._file} was made with another topic tree, model or version of the prompts. "
                 "Move it away to make a new one"
             )
-        return entries
+        self._entries = {(entry.claim_id, entry.kind): entry for entry in entries}
+        # Not so if one is there twice or in the wrong list, or if the numbers do not fit.
+        if self.reference() != saved:
+            raise self._damaged(" its parts do not fit together")
+
+    def _damaged(self, problem: str) -> HarnessError:
+        return HarnessError(f"{self._file} is damaged:{problem}\nMove it away to make a new one")

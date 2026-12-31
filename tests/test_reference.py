@@ -118,33 +118,46 @@ def test_every_claim_has_its_grade_beside_the_right_one(
     assert len(client.prompts) == 4 * len(everything)
 
     shown = capsys.readouterr().out
-    partly = sum(a.kind == "partly correct" for a in everything)
-    right = len(everything) - partly
-    assert f"Claude calls that follow: {4 * right + 4 * partly} to {10 * len(everything)}" in shown
-    assert re.search(rf"^partly correct +{partly} +0 +0 +0   Partially met$", shown, re.MULTILINE)
-    assert (
-        f"Graded right: {right} of {len(everything)} ({100 * right / len(everything):.1f}%)\n"
-        in (shown)
-    )
+    assert f"Claude calls that follow: {4 * len(everything)} to {10 * len(everything)}" in shown
+    for part, answers in zip(
+        shown.split("Skipped claims once more"), (asked, skipped), strict=False
+    ):
+        partly = sum(a.kind == "partly correct" for a in answers)
+        right = len(answers) - partly
+        row = rf"^partly correct +{partly} +0 +0 +0   Partially met$"
+        assert re.search(row, part, re.MULTILINE)
+        share = f"({100 * right / len(answers):.1f}%)"
+        assert f"Graded right: {right} of {len(answers)} {share}\n" in part
+    assert ("Skipped claims once more" in shown) == bool(skipped)
     assert "The reference is complete.\n" in shown
-    another = f"Skipped claims with another grade, as if they were not skipped: {len(skipped)}\n"
-    assert (another in shown) == bool(skipped)
 
 
-def test_a_skipped_claim_is_also_answered_by_what_the_candidate_knows(
-    content: tuple[Path, TopicTree], make: Make
+def test_a_skipped_claim_is_also_graded_by_how_it_would_be_answered(
+    content: tuple[Path, TopicTree], make: Make, capsys: pytest.CaptureFixture[str]
 ) -> None:
     workspace, tree = content
-    asked = assign(tree, "evasive", 1, 10_000)
-    assert make(Claude(), profile="evasive") == 0
+    evaded = {a.claim.id: a for a in assign(tree, "evasive", 1, 10_000) if a.evaded}
+    # The grader takes misconceptions for more than they are, but not "I don't know".
+    assert make(Claude(wrong={"misconception": "Met"}), profile="evasive") == 0
     reference = saved(workspace, "evasive")
-    grades = {entry.claim_id: entry.grade for entry in reference.entries}
-    for a in asked:
-        if a.evaded:
-            assert grades[a.claim.id] == "Not met"
-    # In place of those, the grades are what the candidate truly knows of every claim.
-    grades |= {entry.claim_id: entry.grade for entry in reference.if_answered}
-    assert grades == {a.claim.id: a.truth for a in asked}
+    assert {e.grade for e in reference.entries if e.evaded} == {"Not met"}
+    again = {entry.claim_id: entry for entry in reference.if_answered}
+    for id_, a in evaded.items():
+        if a.if_answered == "does not know":  # the answer is the same, and so is its grade
+            assert id_ not in again
+        else:
+            assert again[id_].kind == a.if_answered
+            wrong = a.if_answered == "misconception"
+            assert again[id_].grade == ("Met" if wrong else "Partially met")
+    assert {e.kind for e in again.values()} == {"partly correct", "misconception"}
+
+    # The wrong grades of the answers that this candidate never gave are counted apart.
+    own, _, other = capsys.readouterr().out.partition("Skipped claims once more")
+    wrong_own = sum(entry.kind == "misconception" for entry in reference.entries)
+    wrong_other = sum(entry.kind == "misconception" for entry in again.values())
+    size = len(reference.entries)
+    assert f"Graded right: {size - wrong_own} of {size} " in own
+    assert f"Graded right: {len(again) - wrong_other} of {len(again)} " in other
 
     client = Claude()
     assert make(client, profile="evasive") == 0
@@ -287,6 +300,52 @@ def test_a_damaged_reference_is_not_replaced(
     assert make(Claude()) == 1
     assert "is damaged:" in capsys.readouterr().err
     assert file.read_text("utf-8") == "{}"
+
+
+def twice(reference: dict[str, Any]) -> None:
+    reference["entries"].append(reference["entries"][0])
+
+
+def in_the_wrong_list(reference: dict[str, Any]) -> None:
+    reference["if_answered"].append(reference["entries"].pop())
+
+
+def change(**values: Any) -> Callable[[dict[str, Any]], None]:
+    return lambda reference: reference["entries"][0].update(values)
+
+
+@pytest.mark.parametrize(
+    ("damage", "problem"),
+    [
+        (change(right_grade="Not answered"), "right_grade does not follow from kind"),
+        (change(refused=["the answer reads as unclear"] * TRIES), "unless every try was refused"),
+        (change(grade=None), "unless every try was refused"),
+        (change(quotes=[]), "unless every try was refused"),
+        (change(quotes=["never said"]), "a quote is not in the answer"),
+        (twice, "do not fit together"),
+        (in_the_wrong_list, "do not fit together"),
+        (lambda reference: reference.update(complete=True), "do not fit together"),
+        (lambda reference: reference.update(claims=2), "do not fit together"),
+    ],
+)
+def test_a_reference_that_contradicts_itself_is_refused(
+    content: tuple[Path, TopicTree],
+    make: Make,
+    capsys: pytest.CaptureFixture[str],
+    damage: Callable[[dict[str, Any]], None],
+    problem: str,
+) -> None:
+    file = file_of(content[0])
+    assert make(Claude(), "--claims", "2") == 0
+    reference = json.loads(file.read_text("utf-8"))
+    damage(reference)
+    file.write_text(json.dumps(reference), "utf-8")
+    before = file.read_bytes()
+    client = Claude()
+    assert make(client, "--claims", "2") == 1
+    error = capsys.readouterr().err
+    assert "is damaged:" in error and problem in error and "Move it away" in error
+    assert client.prompts == [] and file.read_bytes() == before
 
 
 def test_two_runs_cannot_make_the_same_reference(

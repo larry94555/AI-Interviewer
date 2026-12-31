@@ -45,7 +45,7 @@ from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.policy import POLICIES, PolicyRun
 from interviewer.prior_fit import fit_results, shown
-from interviewer.reference import Reference, make_reference
+from interviewer.reference import Entry, Reference, make_reference
 from interviewer.report import REPORT_FILE
 from interviewer.score import (
     Grade,
@@ -833,10 +833,26 @@ async def _show_answers(
 
 
 def _show_reference(file: Path, reference: Reference) -> None:
+    print("\nThe answers of this candidate:")
+    _show_grades(reference.entries)
+    if reference.if_answered:
+        print(
+            "\nSkipped claims once more, as if the candidate did not skip them (not in the above):"
+        )
+        _show_grades(reference.if_answered)
+    claims = sum(entry.grade is not None for entry in reference.entries)
+    print(f"\nClaims of the tree with a grade: {claims} of {reference.claims}")
+    if reference.complete:
+        print("The reference is complete.")
+    else:
+        print("Not complete: run it again without --claims for the rest, dropped ones included.")
+    print(f"Saved in: {file}")
+
+
+def _show_grades(entries: Sequence[Entry]) -> None:
     grades = get_args(Grade)
-    entries = reference.entries + reference.if_answered
     given = Counter((entry.kind, entry.grade) for entry in entries)
-    print("\nHow it was answered" + "".join(f"{grade:>15}" for grade in grades) + "   Right grade")
+    print("How it was answered" + "".join(f"{grade:>15}" for grade in grades) + "   Right grade")
     for kind, right in RIGHT_GRADE.items():
         print(f"{kind:<19}{''.join(f'{given[kind, grade]:15}' for grade in grades)}   {right}")
     graded = [entry for entry in entries if entry.grade]
@@ -844,16 +860,6 @@ def _show_reference(file: Path, reference: Reference) -> None:
     share = f" ({100 * correct / len(graded):.1f}%)" if graded else ""
     print(f"Graded right: {correct} of {len(graded)}{share}")
     print(f"Dropped, without a grade: {len(entries) - len(graded)}")
-    claims = sum(entry.grade is not None for entry in reference.entries)
-    print(f"Claims of the tree with a grade: {claims} of {reference.claims}")
-    if reference.if_answered:
-        again = sum(entry.grade is not None for entry in reference.if_answered)
-        print(f"Skipped claims with another grade, as if they were not skipped: {again}")
-    if reference.complete:
-        print("The reference is complete.")
-    else:
-        print("Not complete: run it again without --claims for the rest, dropped ones included.")
-    print(f"Saved in: {file}")
 
 
 def _run_harness(
