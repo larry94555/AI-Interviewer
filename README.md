@@ -455,7 +455,7 @@ With the virtual environment active, run every check (tests with coverage, lint,
 scripts\check.bat
 ```
 
-It ends with `CHECK PASSED` or `CHECK FAILED`. Tests marked `manual` (they need Claude or a microphone) are left out; they are run by hand. The tests of the page run it in Microsoft Edge, which is part of Windows, without showing a window.
+It ends with `CHECK PASSED` or `CHECK FAILED`. A test that needs Claude or a microphone would be marked `manual`, left out and run by hand; there is none so far. Three tests use the real Whisper, which is downloaded the first time, about 150 MB. The tests of the page run it in Microsoft Edge, which is part of Windows, without showing a window.
 
 ## Changing the page
 

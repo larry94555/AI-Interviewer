@@ -397,7 +397,6 @@ def test_a_file_that_cannot_be_used_is_explained(
     assert str(file) in err and ("cannot read" in err or "16-bit" in err)
 
 
-@pytest.mark.manual
 def test_whisper_hears_the_recording(monkeypatch: pytest.MonkeyPatch) -> None:
     """The real model, which is downloaded the first time."""
     monkeypatch.setenv("HF_HOME", MODELS)
@@ -416,7 +415,6 @@ def test_whisper_hears_the_recording(monkeypatch: pytest.MonkeyPatch) -> None:
         assert words in heard.text.lower()
 
 
-@pytest.mark.manual
 @pytest.mark.parametrize("terms", ["", "Work queue, nullable column, " * 20])
 def test_whisper_tells_when_it_was_cut_short(terms: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """The real model: its limit depends on the key terms, and here they are as many as can be."""

@@ -51,7 +51,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 **Testing without paid services or special hardware.**
 
 - Unit tests never call Claude. A `FakeModelClient` (R4) returns scripted, streamed responses, including structured grade and topic JSON and mid stream interrupts.
-- Speech tests use recorded WAV fixtures and a fake speech engine; the real models run in manual checks and in the spike and measurement PRs.
+- Speech tests use recorded WAV fixtures and a fake speech engine; the real models run in manual checks and in the spike and measurement PRs. A few tests of `scripts\check.bat` use the real Whisper and Silero VAD too, so that no test is left out of it (Larry, 2026-12-31).
 - The scoring gate, the mastery model and the harness are plain Python with fixed seeds, so they are fully covered by tests.
 - Tests that need Claude or a microphone are marked `manual` and are run by hand on Larry's laptop; their results go in the PR's proof.
 - Everything runs on Larry's laptop, tests included. GitHub is for version control only: no CI there (Larry, 2026-12-14). A single command, `scripts\check.bat`, runs the tests, lint and type checks, and each PR's proof shows its output.
