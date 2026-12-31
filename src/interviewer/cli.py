@@ -48,6 +48,7 @@ from interviewer.harness_results import FitError, Source, save_fit
 from interviewer.ingest import TEXT_SUFFIXES, ContentError, ingest
 from interviewer.interview_store import InterviewError, load_interview
 from interviewer.logs import log_event, setup_logging
+from interviewer.measure import measure_interview
 from interviewer.metrics import MAX_BIAS, MAX_ERROR, T2_QUESTIONS, GroupedMetrics, Metrics
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
@@ -55,6 +56,7 @@ from interviewer.policy import POLICIES, PolicyRun
 from interviewer.prior_fit import fit_results, shown
 from interviewer.reference import Entry, Reference, make_reference
 from interviewer.report import REPORT_FILE
+from interviewer.results import interview_names
 from interviewer.role_check import CHECKED_ROLES, check_roles, with_candidates
 from interviewer.score import (
     Grade,
@@ -185,6 +187,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="work out the scores again from the saved grades and report any difference",
     )
     verify.add_argument("interview", type=Path, help="the folder of the interview")
+    measure = commands.add_parser("measure", help="measure the app against its targets")
+    measure_commands = measure.add_subparsers(dest="measure_command", required=True)
+    measured = measure_commands.add_parser(
+        "interview", help="print what an interview shows about the exit criteria of milestone M1"
+    )
+    measured.add_argument(
+        "interview", type=Path, nargs="?", help="its folder (default: the newest interview)"
+    )
     end = commands.add_parser(
         "end", help="confirm that an interview is over, if the app crashed during it"
     )
@@ -393,6 +403,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             _show_score(args.tree, args.grades)
         elif args.command == "audit":
             _verify(args.interview)
+        elif args.command == "measure":
+            _measure(config.settings, args.interview)
         elif args.command == "end":
             _end(args.interview)
         elif args.command == "harness":
@@ -694,6 +706,21 @@ def _verify(folder: Path) -> None:
     print(f"Mastery Score: {now.mastery:.2f}")
     print(f"Accuracy Score: {now.accuracy:.2f}")
     print(f"identical: {SCORES_FILE} has the same scores, and the same numbers for every step")
+
+
+def _measure(settings: Settings, folder: Path | None) -> None:
+    """As a table in Markdown, to be pasted into the results of the milestone."""
+    if folder is None:
+        names = interview_names(settings.interviews_dir)
+        if not names:
+            raise InterviewError(f"There is no interview in {settings.interviews_dir}")
+        folder = settings.interviews_dir / names[0]
+    interview, criteria = measure_interview(settings, folder)
+    print(f"Interview: {interview.folder}")
+    print(f"Content: {interview.info.content}\n")
+    print("| Criterion | Target | Measured | Result |\n|---|---|---|---|")
+    for item in criteria:
+        print(f"| {item.name} | {item.target} | {item.measured} | {item.result} |")
 
 
 def _show_grading_confidence(scores: FinalScores) -> None:
