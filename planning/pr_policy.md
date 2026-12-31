@@ -153,7 +153,8 @@ The rules are in [planning.md](planning.md) sections 5.4 and 6.4. In short:
 
 ## 13. Review and comments on GitHub
 
-- **Label your posts.** Every comment, review and reply the assistant posts starts with its prefix from the profile.
+- **Label your posts.** Every comment, review and reply the assistant posts starts with its prefix from the profile, without exception. The assistant posts under the owner's account, so nothing else shows who wrote it. It checks the first line before posting and looks at the post afterwards; a post without the prefix is corrected at once.
+- **The assistant's instructions repeat this.** `CLAUDE.md` in the root of the repository, which Claude reads by itself, has the prefix rule and points to this policy. Change both together.
 - **Never resolve.** The assistant never marks a thread or issue resolved or settled and never closes an issue. It replies, and writes a recommendation where it thinks a point is settled.
 - **Answer every review comment**: what changed (with the commit), or why a suggestion can't or shouldn't be done. Do this before asking for another review; keep fixes in the same PR unless they are new scope.
 - **Don't comment otherwise** unless the owner asks, a suggestion can't be done, or these rules require it.
