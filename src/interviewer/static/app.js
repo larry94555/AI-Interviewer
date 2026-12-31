@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: a4c5746b71a8d23b02d2797c3d719ab05a5911f177f5a1c17d0d9196871f3f91
+// Built from web/*.ts by "npm run build": do not edit. Sources: de99065975b9cbf4d7b596c45b5e12c2988f21e2e73367c142e7b5df16426e18
 
 // api.ts
 var Refused = class extends Error {
@@ -32,6 +32,10 @@ var WORKING = {
   regrading: `Claude is giving those grades again that did not pass the checks. ${MINUTES}`
 };
 var OPEN = {
+  incomplete: [
+    "This interview is not graded, because the last thing said could not be saved. An answer that is missing is not graded, so the scores can be wrong. The report will say so too.",
+    "Grade it as it is"
+  ],
   "not graded": ["This interview is not graded yet.", "Grade it now"],
   "grading failed": ["Grading failed: it is not finished. The grades so far are saved.", "Go on with the grading"],
   "scoring failed": ["Scoring failed: the grades are saved, but there are no scores of them yet.", "Try again"],

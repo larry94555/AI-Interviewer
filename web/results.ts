@@ -10,6 +10,7 @@ type State =
   | "scoring"
   | "regrading"
   | "not over"
+  | "incomplete"
   | "not graded"
   | "grading failed"
   | "scoring failed"
@@ -28,6 +29,10 @@ const WORKING: Partial<Record<State, string>> = {
 };
 /** What is not done, and the name of the button that goes on with it. */
 const OPEN: Partial<Record<State, [string, string]>> = {
+  incomplete: [
+    "This interview is not graded, because the last thing said could not be saved. An answer that is missing is not graded, so the scores can be wrong. The report will say so too.",
+    "Grade it as it is",
+  ],
   "not graded": ["This interview is not graded yet.", "Grade it now"],
   "grading failed": ["Grading failed: it is not finished. The grades so far are saved.", "Go on with the grading"],
   "scoring failed": ["Scoring failed: the grades are saved, but there are no scores of them yet.", "Try again"],

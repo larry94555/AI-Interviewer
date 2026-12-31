@@ -13,7 +13,7 @@ import pytest
 from fake_model import FakeModelClient, fake_app
 from fastapi.testclient import TestClient
 from test_gate import talk  # noqa: F401
-from test_grader import Grader, graded
+from test_grader import Grader, ask, graded
 from test_interview_store import (  # noqa: F401
     events,
     interview,
@@ -312,7 +312,7 @@ def _change(file: Path, **values: Any) -> None:
         (lambda folder: (folder / REPORT_FILE).unlink(), "scoring failed"),
         # It was graded again, but the scores are from before.
         (lambda folder: _change(folder / GRADING_FILE, ended="2027"), "scoring failed"),
-        (lambda folder: (folder / SCORES_FILE).unlink(), "no scores"),
+        (lambda folder: (folder / SCORES_FILE).unlink(), "scoring failed"),
     ],
 )
 def test_the_state_follows_the_files(
@@ -320,7 +320,33 @@ def test_the_state_follows_the_files(
 ) -> None:
     assert app.grade(folder)["state"] == "done"
     change(folder)
-    assert app.view(folder)["state"] == state
+    view = app.view(folder)
+    assert view["state"] == state
+    # The results are still right only if nothing but the end of the interview is missing.
+    assert (view["report"] is None) == (state != "not over")
+
+
+def test_an_interview_with_two_moves_for_a_claim_has_no_scores(
+    app: App,
+    talk: Interview,  # noqa: F811
+) -> None:
+    ask(talk, "A-c1", "It caches it.")
+    talk.finish("user")
+    view = app.grade(talk.folder)
+    assert view["state"] == "no scores" and "There are no scores" in view["report"]
+
+
+def test_what_could_not_be_saved_is_named(app: App, talk: Interview) -> None:  # noqa: F811
+    talk.finish("user", incomplete=True)
+    assert app.view(talk.folder)["state"] == "incomplete"
+    view = app.grade(talk.folder)  # the user wants it all the same
+    assert view["state"] == "done"
+    assert "**The transcript is incomplete:**" in view["report"]
+
+
+def test_the_report_after_a_crash_says_what_may_be_missing(app: App, talk: Interview) -> None:  # noqa: F811
+    talk.finish("crash")
+    assert "**The transcript can be incomplete:**" in app.grade(talk.folder)["report"]
 
 
 def test_scores_stay_provisional_if_a_grade_is_rejected_twice(

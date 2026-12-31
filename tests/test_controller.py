@@ -462,6 +462,7 @@ def test_ending_after_a_failed_save_tries_it_once_more(
     settings: Settings,  # noqa: F811
     workspace: Path,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
+    graded: list[Path],
     still_full: bool,
 ) -> None:
     def full(_: int) -> None:
@@ -486,9 +487,15 @@ def test_ending_after_a_failed_save_tries_it_once_more(
         assert "The last thing said is not saved" in messages[0]["message"]
         assert texts == ["Well. Question 1?"]  # and the end agrees with it
         assert interview.end.left_open == interview.left_open is not None
+        assert interview.end.incomplete
+        assert graded == []  # the answer is missing, so not without asking
+        assert "not graded by itself" in messages[1]["message"]
+        assert messages[1]["interview"] is None
     else:
         assert texts == ["Well. Question 1?", "My answer"]
         assert interview.end.left_open is None
+        assert not interview.end.incomplete
+        assert graded == [interview.folder]
 
 
 def test_an_end_that_is_not_saved_is_not_reported_as_saved(

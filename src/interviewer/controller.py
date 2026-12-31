@@ -543,7 +543,7 @@ class _LiveInterview:
     async def _finish(self, reason: EndReason, start: float) -> None:
         problem = None
         try:
-            await asyncio.to_thread(self._interview.finish, reason, self._live)
+            await asyncio.to_thread(self._interview.finish, reason, self._live, bool(self._unsaved))
         except InterviewError as error:
             problem = error
         end = self._interview.end
@@ -557,7 +557,7 @@ class _LiveInterview:
             seconds=round(time.perf_counter() - start, 3),
         )
         folder = self._interview.folder
-        if not problem:
+        if not problem and not self._unsaved:  # else the user must first say that they want it
             self._grade(folder)  # before the page is told, which then asks how far that is
         if reason == "closed":
             return
@@ -568,4 +568,11 @@ class _LiveInterview:
             await self._send(Error(message=f"{message}\nWhat was saved before is in {folder}"))
             return
         message = f"The interview is over. {_WHY[reason]} It is saved in {folder}"
+        if self._unsaved:
+            message += (
+                "\nIt is not graded by itself, because the last thing said is missing. You can "
+                "have it graded as it is on the page Results."
+            )
+            await self._send(Note(message=message))
+            return
         await self._send(Note(message=message, interview=folder.name))

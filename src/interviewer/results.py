@@ -11,7 +11,7 @@ from interviewer.gate import SCORES_FILE
 from interviewer.interview_store import END_FILE, INFO_FILE
 from interviewer.locks import when_free
 from interviewer.logs import log_event
-from interviewer.report import REPORT_FILE
+from interviewer.report import NO_SCORES, REPORT_FILE
 from interviewer.scoring_inputs import GRADING_FILE
 from interviewer.transcript_page import PAGE_FILE
 
@@ -21,6 +21,7 @@ Step = Literal["waiting", "grading", "scoring", "regrading"]
 # what each one means: change both together.
 SavedState = Literal[
     "not over",
+    "incomplete",  # not graded, as something said is missing: the user must want it
     "not graded",
     "grading failed",  # or stopped
     "scoring failed",  # or not done since the last grading
@@ -29,6 +30,7 @@ SavedState = Literal[
     "leaks unchecked",
     "done",
 ]
+_WITH_REPORT = ("no scores", "provisional", "leaks unchecked", "done")
 
 
 class NoResult(Exception):
@@ -41,7 +43,7 @@ class ReportView(BaseModel):
     folder: str
     state: Step | SavedState
     error: str | None  # why the last try failed, if the app knows
-    report: str | None  # Markdown. None: not written yet, so the results are not complete
+    report: str | None  # Markdown. None: there is none of the grades as they are now
 
 
 def interview_names(interviews_dir: Path) -> list[str]:
@@ -56,34 +58,44 @@ def interview_names(interviews_dir: Path) -> list[str]:
 def read_report(
     interviews_dir: Path, name: str, step: Step | None = None, error: str | None = None
 ) -> ReportView:
-    """``step`` and ``error``: what the app does for this interview now, and why it failed."""
+    """``step`` and ``error``: what the app does for this interview now, and why it failed.
+
+    A report is only given if it is of the grades and scores that are there now.
+    """
     folder = interview_folder(interviews_dir, name)
     # Before the report, so that nobody is told that all is done without getting the report.
+    results = _results_state(folder)
     state = step or saved_state(folder)
     if state == "done":
         error = None  # it was mended somewhere else
     elif state == "not graded" and error:
         state = "grading failed"
-    return ReportView(
-        folder=str(folder), state=state, error=error, report=_read(folder / REPORT_FILE)
-    )
+    report = _read(folder / REPORT_FILE) if results in _WITH_REPORT else None
+    return ReportView(folder=str(folder), state=state, error=error, report=report)
 
 
 def saved_state(folder: Path) -> SavedState:
-    if not (folder / END_FILE).exists():
+    end = _fields(folder / END_FILE)
+    if end is None:
         return "not over"
+    state = _results_state(folder)
+    return "incomplete" if state == "not graded" and end.get("incomplete") else state
+
+
+def _results_state(folder: Path) -> SavedState:
+    """That of the grades, the scores and the report, however the interview ended."""
     grading = _fields(folder / GRADING_FILE)
     if grading is None:
         return "not graded"
     ended = grading.get("ended")
     if ended is None and not grading.get("regraded"):
         return "grading failed"
-    if not (folder / REPORT_FILE).exists():
-        return "scoring failed"
     scores = _fields(folder / SCORES_FILE)
     if scores is None:
-        return "no scores"  # and the report says why
-    if scores.get("graded") != ended:
+        # Else the report has scores of before, or there is none.
+        why = NO_SCORES in (_read(folder / REPORT_FILE) or "")
+        return "no scores" if why else "scoring failed"
+    if scores.get("graded") != ended or not (folder / REPORT_FILE).exists():
         return "scoring failed"
     if scores.get("provisional"):
         return "provisional"

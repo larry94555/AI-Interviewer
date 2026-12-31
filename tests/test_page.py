@@ -27,6 +27,7 @@ from playwright.sync_api import (
 from test_grader import Grader
 from test_pipeline import reject_once
 from test_regenerate import Writer, below, content_dir, workspace  # noqa: F401 (fixtures)
+from test_results import write_results
 from test_tree_edit import Json
 
 from interviewer.model import ModelError
@@ -595,7 +596,7 @@ def test_a_new_report_is_shown_and_never_under_another_name(
     page.get_by_role("link", name="Interview").click()
     expect(report).to_be_hidden()
     (folder / "transcript.html").write_text("<p id='turn-5'>All of it</p>", "utf-8")
-    (folder / "report.md").write_text(REPORT, "utf-8")
+    write_results(folder, REPORT)
     steps[folder.name] = "regrading"  # so this report is not the last one
     page.wait_for_timeout(3500)  # longer than the page takes to look again
     expect(report).to_be_hidden()
@@ -629,6 +630,7 @@ def test_a_new_report_is_shown_and_never_under_another_name(
     expect(progress).to_contain_text(f'interviewer end "{second}"')
     expect(report).to_be_empty()
 
+    write_results(second, "")
     (second / "report.md").write_bytes(b"\xff\xfe")
     page.locator("#interviews").select_option(folder.name)
     expect(report).to_have_text("Graded again")

@@ -145,6 +145,8 @@ class InterviewEnd(_Model):
     left_open: str | None  # see ``Interview.left_open``
     # Only if no saved move has them, so that each grade is in the folder once.
     live: LiveScores | None = None
+    # Something that was said, or the move after it, could not be saved. The grades cannot show it.
+    incomplete: bool = False
 
 
 class Interview:
@@ -202,7 +204,9 @@ class Interview:
         followed = self._turns.saved[last.turn :]
         return last.claim_id if all(t.speaker == "interviewer" for t in followed) else None
 
-    def finish(self, reason: EndReason, live: LiveScores | None = None) -> InterviewEnd:
+    def finish(
+        self, reason: EndReason, live: LiveScores | None = None, incomplete: bool = False
+    ) -> InterviewEnd:
         """Save that the interview is over. Nothing can be added after that.
 
         ``live``: after the last answer that got a grade, also if the last move has it already.
@@ -212,7 +216,11 @@ class Interview:
             if self._moves.saved and self._moves.saved[-1].live == live:
                 live = None
             end = InterviewEnd(
-                time=datetime.now(UTC), reason=reason, left_open=self.left_open, live=live
+                time=datetime.now(UTC),
+                reason=reason,
+                left_open=self.left_open,
+                live=live,
+                incomplete=incomplete,
             )
             try:
                 save(end.model_dump_json(indent=2), file)

@@ -23,6 +23,9 @@ from interviewer.transcript_page import PAGE_FILE
 
 REPORT_FILE = "report.md"
 
+# In the report if there are no scores, and in no other: text from elsewhere has its * escaped.
+NO_SCORES = "**There are no scores**"
+
 _SPECIAL = re.compile(r"([\\`*_\[\]<>|#~&])")
 
 
@@ -42,7 +45,7 @@ def no_scores_report(
     interview: Interview, checks: Iterable[Check], problems: Sequence[Problem]
 ) -> str:
     """If something is wrong with the interview itself, so that there can be no scores."""
-    why = "**There are no scores**, because of the problems below."
+    why = f"{NO_SCORES}, because of the problems below."
     return _joined(_top(interview), [why], _checks(checks, problems))
 
 
@@ -76,6 +79,17 @@ def _top(interview: Interview) -> Iterator[str]:
         f"Interview of {info.created.astimezone():%Y-%m-%d %H:%M}. "
         f"All that was said: [{_text(PAGE_FILE)}]({PAGE_FILE})"
     )
+    end = interview.end
+    if end and end.incomplete:
+        yield (
+            "**The transcript is incomplete:** the last thing said could not be saved. An answer "
+            "that is missing is not graded, so the scores can be wrong."
+        )
+    elif end and end.reason == "crash":
+        yield (
+            "**The transcript can be incomplete:** the app stopped during the interview, so the "
+            "last thing said may be missing."
+        )
 
 
 def _provisional(scores: FinalScores) -> Iterator[str]:
