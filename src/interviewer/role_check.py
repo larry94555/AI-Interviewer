@@ -1,7 +1,7 @@
 """The model role check (MODEL-4): is the cheapest model of a role good enough?
 
 Each role does the same work with its own model and with the next stronger one that is allowed. The
-grader and the interviewer grade answers whose right grade is known (see ``reference``), and the
+grader and the interviewer grade answers whose right grade is known (see ``role_answers``), and the
 topic modeler builds a topic tree of the content.
 """
 
@@ -28,17 +28,16 @@ from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelSession, Reply, UnusableAnswer
 from interviewer.model_config import ModelConfig
 from interviewer.policy import Move
-from interviewer.reference import BATCH, SIDE_BY_SIDE, Entry, as_turns, make_reference
+from interviewer.reference import BATCH, SIDE_BY_SIDE, as_turns, tree_version
+from interviewer.role_answers import KnownAnswer, make_answers
 from interviewer.score import Grade
 from interviewer.summaries import summarize
-from interviewer.tier1 import assign
+from interviewer.tier1 import RIGHT_GRADE
 from interviewer.topic_build import build_topics
 from interviewer.tree import TopicTree
 from interviewer.tree_edit import read_usable_tree
 
-PROFILE = "uniform_partial"  # its answers are of every kind
-
-# The share that must be right or usable. Below it, a stronger model that does better is chosen.
+# The share that must be right or usable. A model below it is never chosen.
 # Tier 0 assumes a grader that is right 9 times in 10. A topic modeler's unusable answer only costs
 # another call, and until about 1 in 4 that is cheaper than a stronger model for every call.
 ENOUGH = {ask.ROLE: 0.9, grader.ROLE: 0.9, topic_plan.ROLE: 0.75}
@@ -56,7 +55,7 @@ class Result:
     prompts: int = 0
     questions: int = 0  # prompts without those that ask again after an unusable answer
     calls: int = 0  # prompts, and each time Claude went on after a lookup
-    usage: Counter[str] = field(default_factory=Counter)  # without that of calls that failed
+    usage: Counter[str] = field(default_factory=Counter)  # also of calls without a usable answer
 
     @property
     def quality(self) -> tuple[bool, float]:
@@ -72,12 +71,17 @@ def candidate(role: str, model: str) -> str:
 
 
 def with_candidates(models: ModelConfig) -> ModelConfig:
-    """With a role for each model to check, so that one client, with its caps, can use them all."""
+    """With a role for each model to check, so that one client, with its caps, can use them all.
+
+    And one for the model that asks the questions of the answers to grade.
+    """
     added = {
         candidate(role, model): (model, models.sources[role])
         for role in CHECKED_ROLES
         for model in _models_of(models, role)
     }
+    strongest = models.strongest()
+    added[candidate(ask.ROLE, strongest)] = (strongest, "allowed_models")
     return replace(
         models,
         models=models.models | {name: model for name, (model, _) in added.items()},
@@ -90,13 +94,12 @@ def _models_of(models: ModelConfig, role: str) -> list[str]:
     return [models.model_for(role), *([stronger] if stronger else [])]
 
 
-def choose(role: str, results: Sequence[Result]) -> Result:
-    """The first one is the role's own model. It stays unless it falls short and another is better.
+def choose(role: str, results: Sequence[Result]) -> Result | None:
+    """The cheapest model that is good enough. None: none is, so the check settles nothing.
 
-    ``results``: from the cheapest model to the strongest.
+    ``results``: from the cheapest model, which is the role's own, to the strongest.
     """
-    own = results[0]
-    return own if own.enough(role) else max(results, key=lambda result: result.quality)
+    return next((result for result in results if result.enough(role)), None)
 
 
 async def check_roles(
@@ -115,15 +118,37 @@ async def check_roles(
     folder = workspace.resolve()
     tree = read_usable_tree(folder.parent, folder.name).tree
     sources = claim_sources(folder, tree)
-    entries: list[Entry] = []
+    entries: list[KnownAnswer] = []
+    # What the numbers in the log are about.
+    setup: dict[str, object] = {
+        "workspace": folder.name,
+        "tree": tree_version(tree),
+        "configured": models.models,
+    }
+    about_answers: dict[str, object] = {}
     if set(roles) - {topic_plan.ROLE}:
-        print("The answers to grade, from `harness reference`:", flush=True)
-        _, reference = await make_reference(client, models, folder, PROFILE, seed, claims)
-        picked = {a.claim.id for a in assign(tree, PROFILE, seed, claims)}
-        entries = [e for e in reference.entries if e.claim_id in picked and e.grade]
+        # Not from the interviewer's own model: if that fails, the check must still go on.
+        questions_from = models.strongest()
+        writer = _Measured(client, ask.ROLE, Result(questions_from))
+        everything = await make_answers(
+            writer, models, questions_from, folder, tree, sources, claims, seed
+        )
+        entries = [entry for entry in everything if not entry.problem]
+        without = Counter(entry.problem for entry in everything if entry.problem)
+        print(f"Answers to grade: {len(entries)} of {len(everything)}")
+        for problem, count in without.items():
+            print(f"  Left out for every model, {problem}: {count}")
         if not entries:
             raise HarnessError("No answer passed the check, so there is nothing to grade")
+        about_answers = {
+            "seed": seed,
+            "claims": claims,
+            "answers": len(entries),
+            "left_out": sum(without.values()),
+            "questions_from": questions_from,
+        }
     for role in roles:
+        of_role = setup | ({} if role == topic_plan.ROLE else about_answers)
         results = []
         for model in _models_of(models, role):
             print(f"\n{role} with {model} ...", flush=True)
@@ -131,7 +156,7 @@ async def check_roles(
             measured = _Measured(client, role, result)
             start = time.perf_counter()
             finished = False
-            log_event(logging.INFO, "tier1.models.start", role=role, model=model)
+            log_event(logging.INFO, "tier1.models.start", role=role, model=model, **of_role)
             try:
                 if role == topic_plan.ROLE:
                     own = replace(models, models=models.models | {role: model})
@@ -156,6 +181,7 @@ async def check_roles(
                     usage=dict(result.usage),
                     seconds=round(time.perf_counter() - start, 3),
                     finished=finished,
+                    **of_role,
                 )
             results.append(result)
         _show(role, results)
@@ -165,9 +191,10 @@ async def _grade_finally(
     client: ModelClient,
     tree: TopicTree,
     sources: dict[str, str],
-    entries: Sequence[Entry],
+    entries: Sequence[KnownAnswer],
     result: Result,
 ) -> None:
+    claims = {claim.id: claim.text for _, topic in tree.walk() for claim in topic.claims}
     async with open_grader(client) as session:
         for entry in entries:
             result.total += 1
@@ -176,18 +203,18 @@ async def _grade_finally(
             source = sources[entry.claim_id]
             try:
                 grade, _ = await grade_answers(
-                    session, entry.claim_id, entry.claim, source, turns, lambda _: None
+                    session, entry.claim_id, claims[entry.claim_id], source, turns, lambda _: None
                 )
             except UnusableAnswer:
                 continue
-            result.good += grade == entry.right_grade
+            result.good += grade == RIGHT_GRADE[entry.kind]
 
 
 async def _grade_provisionally(
     client: ModelClient,
     tree: TopicTree,
     sources: dict[str, str],
-    entries: Sequence[Entry],
+    entries: Sequence[KnownAnswer],
     result: Result,
 ) -> None:
     """As in an interview, with the next question, but the answer must be graded at once."""
@@ -204,7 +231,7 @@ async def _grade_provisionally(
             try:
                 async for item in interviewer.next_question([exchange], moves, steps=False):
                     if isinstance(item, Asked):
-                        result.good += item.grade == entry.right_grade
+                        result.good += item.grade == RIGHT_GRADE[entry.kind]
             except UnusableAnswer:
                 continue
 
@@ -286,10 +313,14 @@ class _MeasuredSession:
         self.prompts += 1
         self._result.prompts += 1
         self._result.calls += 1
-        async for item in self._session.send(prompt):
-            if isinstance(item, Reply):
-                self._result.usage.update(item.usage)
-            yield item
+        try:
+            async for item in self._session.send(prompt):
+                if isinstance(item, Reply):
+                    self._result.usage.update(item.usage)
+                yield item
+        except UnusableAnswer as error:
+            self._result.usage.update(error.usage)
+            raise
 
     async def interrupt(self) -> None:
         await self._session.interrupt()
@@ -312,14 +343,15 @@ def _show(role: str, results: Sequence[Result]) -> None:
         )
         if not result.finished:
             print("  It did not get a topic tree done.")
-    chosen = choose(role, results)
-    own = results[0]
-    if own.enough(role):
-        why = "the cheaper one is good enough"
-    elif chosen is not own:
-        why = f"{own.model} falls short, and this one does better"
-    elif len(results) == 1:
-        why = "it falls short, but no stronger model is allowed"
+    own, chosen = results[0], choose(role, results)
+    if chosen is own:
+        print(f"Chosen: {own.model}, because the cheaper one is good enough", flush=True)
+    elif chosen:
+        print(f"Chosen: {chosen.model}, because {own.model} falls short", flush=True)
     else:
-        why = f"it falls short, but {results[1].model} does no better"
-    print(f"Chosen: {chosen.model}, because {why}", flush=True)
+        print("Not settled: no model that was tried is good enough, so none is chosen.")
+        if len(results) == 1:
+            print("No stronger model is allowed.")
+        best = max(results, key=lambda result: result.quality)
+        if best.finished and best.good:
+            print(f"The best for further tests, but not as a default: {best.model}", flush=True)

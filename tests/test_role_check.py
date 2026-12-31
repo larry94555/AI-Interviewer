@@ -21,10 +21,12 @@ from test_topic_build import workspace as docs  # noqa: F401
 from interviewer import cli
 from interviewer.cli import main
 from interviewer.config import Settings
-from interviewer.model import ModelError, Reply
+from interviewer.locks import one_at_a_time
+from interviewer.model import ModelError, Reply, UnusableAnswer
 from interviewer.model_config import HAIKU, SONNET, ModelConfig, load_model_config
-from interviewer.role_check import CHECKED_ROLES, Result, choose, with_candidates
-from interviewer.tier1 import RIGHT_GRADE
+from interviewer.role_answers import PROFILE
+from interviewer.role_check import CHECKED_ROLES, ENOUGH, Result, choose, with_candidates
+from interviewer.tier1 import RIGHT_GRADE, assign
 
 OPUS = "claude-opus-5-6"
 USAGE = Counter(
@@ -36,7 +38,11 @@ USAGE = Counter(
 
 
 class Session(FakeModelSession):
+    no_form = False  # fails as the Agent SDK does when Claude never keeps to the form
+
     async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
+        if self.no_form:
+            raise UnusableAnswer("not in the form", USAGE)
         async for item in super().send(prompt):
             yield replace(item, usage=USAGE) if isinstance(item, Reply) else item
 
@@ -48,9 +54,11 @@ class Claude(FakeModelClient):
         super().__init__({})
         self.bad = bad
         self.fails = fails
+        self.no_form = ""  # the model that fails so as a grader
         self.models = models
         self.tier1 = Tier1()
         self.modeler = Modeler()
+        self.made: list[str] = []  # the role of each call for the answers to grade
         self.asked: list[tuple[str, str]] = []  # (role, prompt) of the work that is compared
 
     @asynccontextmanager
@@ -66,6 +74,7 @@ class Claude(FakeModelClient):
         session = Session(self, role, structured=schema is not None)
         session.lookups = 1 if role.startswith("topic_modeler") else 0
         session.before_call = before_call
+        session.no_form = role == f"grader ({self.no_form})"
         yield session
 
     def next_answer(self, role: str, prompt: str) -> ScriptedAnswer:
@@ -76,8 +85,10 @@ class Claude(FakeModelClient):
             if model:
                 self.asked.append((role, prompt))
             return {} if bad else answer
-        if not model:
-            return self.tier1.next_answer(role, prompt)
+        if name == "tier1_answerer" or "The interview starts now" in prompt:
+            self.made.append(role)
+            return self.tier1.next_answer(name, prompt)
+        assert model, f"{role} is checked, so nothing may depend on it"
         self.asked.append((role, prompt))
         if model == self.fails:
             raise ModelError("Claude is gone")
@@ -95,11 +106,18 @@ Check = Callable[..., tuple[int, Claude]]
 
 @pytest.fixture
 def check(monkeypatch: pytest.MonkeyPatch) -> Check:
-    def check(workspace: Path, *options: str, bad: tuple[str, ...] = (), fails: str = "") -> Any:
+    def check(
+        workspace: Path,
+        *options: str,
+        bad: tuple[str, ...] = (),
+        fails: str = "",
+        no_form: str = "",
+    ) -> Any:
         made: list[Claude] = []
 
         def client(models: ModelConfig) -> Claude:
             made.append(Claude(*bad, models=models, fails=fails))
+            made[-1].no_form = no_form
             return made[-1]
 
         monkeypatch.setattr(cli, "AgentSdkClient", client)
@@ -125,8 +143,20 @@ def test_both_models_grade_the_same_answers(
     stronger: str,
 ) -> None:
     options = ("--role", role, "--claims", "4")
+    # At first with a model of its own that does not work at all: the check must still go on. A
+    # model that gives no usable answer counts as wrong.
+    code, client = check(content, *options, bad=(own,))
+    assert code == 0 and client.tier1.graded == (4 if role == "grader" else 0)
+    assert set(client.made) == {f"interviewer ({OPUS})", "tier1_answerer"}
+    shown = capsys.readouterr().out
+    assert "Answers to grade: 4 of 4\n" in shown
+    again = 8 if role == "grader" else 4  # 3 tries in all, or 2
+    assert re.search(rf"^{own} +0 of 4 \(0.0%\) +{again} +{again + 4} ", shown, re.MULTILINE)
+    assert f"Chosen: {stronger}, because {own} falls short\n" in shown
+
+    # The answers are there now.
     code, client = check(content, *options)
-    assert code == 0
+    assert code == 0 and not client.made
     prompts = {
         model: [
             re.findall(r"My answer is .+", prompt)
@@ -144,17 +174,65 @@ def test_both_models_grade_the_same_answers(
         )
     assert f"Chosen: {own}, because the cheaper one is good enough\n" in shown
 
-    # The answers are there now. A model that gives no usable answer counts as wrong.
-    code, client = check(content, *options, bad=(own,))
-    assert code == 0 and client.tier1.graded == (4 if role == "grader" else 0)
-    shown = capsys.readouterr().out
-    again = 8 if role == "grader" else 4  # 3 tries in all, or 2
-    assert re.search(rf"^{own} +0 of 4 \(0.0%\) +{again} +{again + 4} ", shown, re.MULTILINE)
-    assert f"Chosen: {stronger}, because {own} falls short, and this one does better\n" in shown
-
     assert check(content, *options, bad=(own, stronger))[0] == 0
     shown = capsys.readouterr().out
-    assert f"Chosen: {own}, because it falls short, but {stronger} does no better\n" in shown
+    assert "Not settled: no model that was tried is good enough" in shown
+    assert "Chosen" not in shown and "The best" not in shown
+
+
+def test_a_better_model_that_falls_short_is_not_chosen(
+    content: Path, check: Check, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setitem(ENOUGH, "grader", 1.01)
+    assert check(content, "--role", "grader", "--claims", "4", bad=(SONNET,))[0] == 0
+    shown = capsys.readouterr().out
+    assert "Not settled" in shown and "Chosen" not in shown
+    assert f"The best for further tests, but not as a default: {OPUS}\n" in shown
+
+
+def test_calls_that_fail_count_with_their_tokens(
+    content: Path, check: Check, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert check(content, "--role", "grader", "--claims", "4", no_form=SONNET)[0] == 0
+    row = rf"^{SONNET} +0 of 4 \(0.0%\) +0 +4 +2,000 +4,000 +120$"
+    assert re.search(row, capsys.readouterr().out, re.MULTILINE)
+
+
+def test_answers_that_cannot_be_used_are_counted_and_kept(
+    content: Path, check: Check, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dropped, none, *_ = [a.claim.id for a in assign(TREE, PROFILE, 1, 4)]
+
+    class Some(Tier1):
+        def next_answer(self, role: str, prompt: str) -> ScriptedAnswer:
+            if role == "tier1_answerer" and f"Statement {none}\n" in prompt:
+                self.last_bad = True
+            elif not prompt.startswith("That answer cannot be used:"):
+                self.last_bad = False
+            return {} if self.last_bad else super().next_answer(role, prompt)
+
+    monkeypatch.setattr(sys.modules[__name__], "Tier1", partial(Some, unclear=(dropped,)))
+    options = ("--role", "grader", "--claims", "4")
+    for first in (True, False):
+        code, client = check(content, *options)
+        assert code == 0 and bool(client.made) == first
+        shown = capsys.readouterr().out
+        assert "Answers to grade: 2 of 4\n" in shown
+        assert "  Left out for every model, no answer passed the check: 1\n" in shown
+        assert "  Left out for every model, Claude gave none: 1\n" in shown
+        assert shown.count(" 2 of 2 (100.0%)") == 2
+
+    file = content / "tier1" / "models-1.json"
+    made = file.read_text("utf-8")
+    for changed, problem in ((made.replace(OPUS, HAIKU), "another topic tree"), ("{", "damaged")):
+        file.write_text(changed, "utf-8")
+        assert check(content, *options)[0] == 1
+        assert problem in capsys.readouterr().err
+        assert file.read_text("utf-8") == changed
+    with one_at_a_time(file.with_suffix(".lock")):
+        monkeypatch.setattr("interviewer.locks.LOCK_SECONDS", 0.1)
+        assert check(content, *options)[0] == 1
+    assert "Another run makes these answers" in capsys.readouterr().err
 
 
 def test_topic_modelers_build_a_tree_each_and_keep_the_real_one(
@@ -180,6 +258,11 @@ def test_topic_modelers_build_a_tree_each_and_keep_the_real_one(
     assert re.search(rf"^{OPUS} +4 of 4 \(100.0%\) +0 +8 ", shown, re.MULTILINE)
     assert f"Chosen: {OPUS}, because {SONNET} falls short" in shown
 
+    assert check(docs, "--role", "topic_modeler", bad=(SONNET, OPUS))[0] == 0
+    shown = capsys.readouterr().out
+    assert shown.count("  It did not get a topic tree done.\n") == 2
+    assert "Not settled" in shown and "Chosen" not in shown and "The best" not in shown
+
 
 def test_other_errors_stop_the_check(
     content: Path,
@@ -194,6 +277,11 @@ def test_other_errors_stop_the_check(
     ends = [line for line in lines if line["event"] == "tier1.models.end"]
     assert [(end["model"], end["finished"]) for end in ends] == [(SONNET, True), (OPUS, False)]
     assert (ends[0]["good"], ends[0]["total"], ends[0]["calls"]) == (3, 3, 3)
+    # Which comparison these numbers are from.
+    about = {"workspace": content.name, "seed": 1, "claims": 3, "answers": 3, "left_out": 0}
+    assert ends[0].items() >= about.items()
+    assert ends[0]["questions_from"] == OPUS and ends[0]["configured"]["grader"] == SONNET
+    assert len(ends[0]["tree"]) == 64
 
 
 def test_no_answer_to_grade(
@@ -209,18 +297,18 @@ def test_the_choice() -> None:
     def result(good: int, finished: bool = True) -> Result:
         return Result("", good, 100, finished)
 
-    for own, stronger, first in [
-        (90, 100, True),  # good enough
-        (89, 90, False),
-        (89, 89, True),  # no better
-        (89, 80, True),
+    for own, stronger, place in [
+        (90, 100, 0),
+        (89, 90, 1),
+        (89, 89, None),
+        (0, 1, None),
     ]:
         pair = [result(own), result(stronger)]
-        assert choose("grader", pair) is pair[0 if first else 1]
-    alone = [result(10)]
-    assert choose("grader", alone) is alone[0]
-    pair = [result(80, finished=False), result(70)]  # a tree beats none
+        assert choose("grader", pair) is (None if place is None else pair[place])
+    assert choose("grader", [result(10)]) is None
+    pair = [result(80, finished=False), result(80)]  # a tree beats none
     assert choose("topic_modeler", pair) is pair[1]
+    assert choose("topic_modeler", [result(80, finished=False)]) is None
     assert Result("").enough("grader") is False
 
 
@@ -250,5 +338,6 @@ def test_the_next_stronger_model(
     assert models.next_stronger("grader") == stronger
     checked = with_candidates(models)
     names_added = {f"grader ({name})" for name in (model, stronger) if name}
+    assert checked.model_for(f"interviewer ({models.strongest()})") == models.strongest()
     assert {role for role in checked.models if role.startswith("grader (")} == names_added
     assert all(checked.model_for(role) in checked.allowed for role in checked.models)

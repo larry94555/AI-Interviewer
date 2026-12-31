@@ -85,6 +85,10 @@ class ModelConfig:
         stronger = [name for name in newest.values() if _strength(name) > now]
         return min(stronger, key=_strength) if now[0] >= 0 and stronger else None
 
+    def strongest(self) -> str:
+        """The strongest allowed model."""
+        return max(self.allowed, key=_strength)
+
 
 def _strength(model: str) -> tuple[int, tuple[int, ...]]:
     """Its place in FAMILIES, or -1 for another family, and its version without a date."""

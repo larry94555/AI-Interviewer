@@ -225,8 +225,10 @@ def test_missing_structured_output_is_an_error(tmp_path: Path, fake: FakeSdk) ->
     gave_up = result(subtype="error_max_structured_output_retries", is_error=True)
     for ending, message in ((result(), "in the form"), (gave_up, "structured_output_retries")):
         fake.answers = [[ending]]
-        with pytest.raises(UnusableAnswer, match=message):
+        ending.usage = {"output_tokens": 7}
+        with pytest.raises(UnusableAnswer, match=message) as error:
             ask(tmp_path, "Grade it", schema={"type": "object"})
+        assert error.value.usage["output_tokens"] == 7
 
 
 def test_interrupt_ends_the_answer_and_the_session_goes_on(tmp_path: Path, fake: FakeSdk) -> None:

@@ -249,10 +249,11 @@ class _AgentSdkSession:
             yield Reply(text, interrupted=True, usage=usage)
         elif result.is_error:
             reason = result.result or "; ".join(result.errors or []) or result.subtype
-            no_form = result.subtype == "error_max_structured_output_retries"
-            raise (UnusableAnswer if no_form else ModelError)(f"Claude did not answer: {reason}")
+            if result.subtype == "error_max_structured_output_retries":
+                raise UnusableAnswer(f"Claude did not answer: {reason}", usage)
+            raise ModelError(f"Claude did not answer: {reason}")
         elif self._structured and not isinstance(result.structured_output, dict):
-            raise UnusableAnswer("Claude did not answer in the form that was asked for")
+            raise UnusableAnswer("Claude did not answer in the form that was asked for", usage)
         else:
             data = result.structured_output if self._structured else None
             lookups = self._guard.lookups if self._guard else 0
