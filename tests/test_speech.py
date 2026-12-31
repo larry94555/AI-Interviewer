@@ -176,7 +176,8 @@ def hear(sound, terms):
 
 speech.LIMIT = 0.1
 cli.load_speech = lambda: speech.Recognizer(hear)
-code = cli.main(["transcribe", sys.argv[1]])
+cli.load_vad = lambda: lambda: lambda frame: float(any(frame))
+code = cli.main(["transcribe", sys.argv[1], "--pause-ms", "300"])
 print("The command is done")
 sys.exit(code)
 """
@@ -358,6 +359,8 @@ def test_the_command_shows_the_text_while_the_recording_plays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("interviewer.cli.load_speech", lambda: Recognizer(length))
+    monkeypatch.setattr("interviewer.cli.load_vad", lambda: lambda: lambda frame: float(any(frame)))
+    monkeypatch.setenv("INTERVIEWER_TURN_PAUSE_MS", "300")
     tree = tmp_path / "topics.json"
     tree.write_text(TopicTree(topics=(topic("A", "Queues"),)).model_dump_json())
     file = write_wav(tmp_path / "a.wav", speech.SAMPLE_RATE, LOUD + LOUD[: SECOND // 5])
@@ -365,8 +368,9 @@ def test_the_command_shows_the_text_while_the_recording_plays(
     assert main(["transcribe", str(file), "--tree", str(tree)]) == 0
     assert time.perf_counter() - start >= 1.2  # as long as it was spoken
     out = capsys.readouterr().out
-    assert "Key terms: Queues\n" in out and " s  10\n" in out
-    assert "after the end: 12\n" in out and "missing" not in out
+    assert "Key terms: Queues\n" in out and " s  11\n" in out  # whole frames only
+    assert " s  Answer 1 is over\n" in out and "missing" not in out
+    assert out.endswith(" s later: 15\n")  # with 0.3 s of the silence after it
 
     late = Heard("cut", complete=False)
     monkeypatch.setattr(Transcription, "finish", lambda self: asyncio.sleep(0, late))
@@ -393,19 +397,24 @@ def test_a_file_that_cannot_be_used_is_explained(
     assert str(file) in err and ("cannot read" in err or "16-bit" in err)
 
 
-@pytest.mark.manual
 def test_whisper_hears_the_recording(monkeypatch: pytest.MonkeyPatch) -> None:
     """The real model, which is downloaded the first time."""
     monkeypatch.setenv("HF_HOME", MODELS)
     shown: list[str] = []
     sound = speech.read_recording(ANSWER)
-    heard = asyncio.run(speech.play(sound, Transcription(speech.load_speech(), "", shown.append)))
+
+    async def run() -> Heard:
+        transcription = Transcription(speech.load_speech(), "", shown.append)
+        async for piece in speech.as_spoken(sound):
+            transcription.feed(piece)
+        return await transcription.finish()
+
+    heard = asyncio.run(run())
     assert heard.complete and len(shown) > 3
     for words in ("each job from a queue", "main thread", "with a delay", "nullable column"):
         assert words in heard.text.lower()
 
 
-@pytest.mark.manual
 @pytest.mark.parametrize("terms", ["", "Work queue, nullable column, " * 20])
 def test_whisper_tells_when_it_was_cut_short(terms: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """The real model: its limit depends on the key terms, and here they are as many as can be."""

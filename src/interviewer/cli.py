@@ -84,9 +84,9 @@ from interviewer.speech import (
     SECOND,
     SpeechError,
     Transcription,
+    as_spoken,
     key_terms,
     load_speech,
-    play,
     read_recording,
 )
 from interviewer.spike import questions_spike, session_spike
@@ -107,6 +107,7 @@ from interviewer.tree import (
     topic_weights,
 )
 from interviewer.tree_edit import TREE_FILE, read_usable_tree
+from interviewer.turns import SpokenTurn, load_vad
 from interviewer.usage import CappedModelClient, CapReached, calls_today
 from interviewer.verify import verify_scores
 
@@ -214,6 +215,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     transcribe.add_argument(
         "--tree", type=Path, help="a topics.json file, whose terms Whisper should expect"
+    )
+    transcribe.add_argument(
+        "--pause-ms",
+        type=_count,
+        help="milliseconds of silence that end an answer (default: the setting turn_pause_ms)",
+    )
+    transcribe.add_argument(
+        "--hold",
+        type=_seconds,
+        nargs=2,
+        metavar=("FROM", "TO"),
+        default=(0.0, 0.0),
+        help="as if you held the key to keep talking between these seconds of the recording",
+    )
+    transcribe.add_argument(
+        "--end-at",
+        type=_seconds,
+        metavar="SECOND",
+        default=math.inf,
+        help="as if you pressed the key that ends the answer at this second of the recording",
     )
     measure = commands.add_parser("measure", help="measure the app against its targets")
     measure_commands = measure.add_subparsers(dest="measure_command", required=True)
@@ -382,6 +403,16 @@ def _runs(text: str) -> int:
     return runs
 
 
+def _seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not 0 <= value < math.inf:
+        raise argparse.ArgumentTypeError(f"must be a number of seconds, not {text!r}")
+    return value
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -432,7 +463,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "audit":
             _verify(args.interview)
         elif args.command == "transcribe":
-            asyncio.run(_transcribe(args.recording, args.tree))
+            pause = (args.pause_ms or config.settings.turn_pause_ms) / 1000
+            asyncio.run(_transcribe(args.recording, args.tree, pause, args.hold, args.end_at))
         elif args.command == "measure":
             _measure(config.settings, args.interview)
         elif args.command == "end":
@@ -739,24 +771,54 @@ def _verify(folder: Path) -> None:
     print(f"identical: {SCORES_FILE} has the same scores, and the same numbers for every step")
 
 
-async def _transcribe(recording: Path, tree: Path | None) -> None:
+async def _transcribe(
+    recording: Path, tree: Path | None, pause: float, hold: Sequence[float], end_at: float
+) -> None:
     sound = read_recording(recording)
     terms = key_terms(load_tree(tree)) if tree else ""
     if terms:
         print(f"Key terms: {terms}")
     print(f"Loading Whisper {MODEL} (the first time it is downloaded, about 150 MB)", flush=True)
     recognizer = load_speech()
-    print(f"Playing {len(sound) / SECOND:.1f} s without sound", flush=True)
+    fresh_vad = load_vad()
+    length = len(sound) / SECOND
+    print(f"Playing {length:.1f} s without sound", flush=True)
     start = time.perf_counter()
 
     def show(text: str) -> None:
         print(f"{time.perf_counter() - start:5.1f} s  {text}", flush=True)
 
-    heard = await play(sound, Transcription(recognizer, terms, show))
-    late = time.perf_counter() - start - len(sound) / SECOND
-    print(f"Final text, {late:.2f} s after the end: {heard.text}")
-    if not heard.complete:
-        print("Some of the text can be missing: Whisper took too long or reached its word limit.")
+    def begin() -> tuple[SpokenTurn, Transcription]:
+        return SpokenTurn(fresh_vad(), pause), Transcription(recognizer, terms, show)
+
+    turn, transcription = begin()
+    answers, at = 0, 0.0
+    # A microphone goes on after the last word, so silence follows until that answer is over too.
+    silence = bytes(SECOND) * math.ceil(max(0.0, hold[1] - length) + pause + 1)
+    async for piece in as_spoken(sound + silence):
+        if at >= length and not turn.began:
+            break
+        last, at = at, at + len(piece) / SECOND
+        turn.hold(hold[0] <= at < hold[1])
+        transcription.feed(turn.feed(piece))
+        if last < end_at <= at:
+            transcription.feed(turn.end())
+        if not turn.over:
+            continue
+        rest = turn.rest
+        answers += 1
+        show(f"Answer {answers} is over")
+        ended = time.perf_counter()
+        heard = await transcription.finish()
+        print(f"Final text, {time.perf_counter() - ended:.2f} s later: {heard.text}", flush=True)
+        if not heard.complete:
+            print(
+                "Some of the text can be missing: Whisper took too long or reached its word limit."
+            )
+        turn, transcription = begin()
+        transcription.feed(turn.feed(rest))
+    if not answers:
+        print("No speech was found in the recording.")
 
 
 def _measure(settings: Settings, folder: Path | None) -> None:
