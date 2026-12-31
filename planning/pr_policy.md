@@ -139,9 +139,14 @@ Give a separate command block for each shell in the profile whenever the command
 
 The same applies to setup steps in the README and guides.
 
-## 11. Action Needed
+## 11. Action Required
 
-When a PR needs the owner to do anything **outside the code** (create an account, sign in to a service, set config values or environment variables, install a program or model, change an outside service), the description **must** have an **Action Needed** section listing those steps in order, with where to click or what to type, and how to check each one worked.
+When the owner must do anything before a PR can be reviewed, the description **must** have an **Action Required** section, directly below Intent. The owner does everything in it **before starting the review** (Larry, 2026-12-31), so nothing that the review or the PR's result depends on may stand only elsewhere, such as in the test steps or in the chat. It covers:
+
+- anything **outside the code**: create an account, sign in to a service, set config values or environment variables, install a program or model, change an outside service;
+- **runs whose results the PR needs**, such as a measurement with the real Claude, and what to paste back.
+
+It lists the steps in order, with where to click or what to type, and how to check that each one worked. Commands follow section 10: they can be pasted as they are. Ordinary manual test steps that the review can do without stay in **How to test manually**.
 
 ## 12. Roadmap and features updates
 
@@ -175,6 +180,10 @@ Planning only: <files>, no code.        <!-- only for planning PRs -->
 ## Intent
 What this change is for, in one or two sentences. For a roadmap item: "Roadmap R12 (Milestone 3)".
 
+## Action Required             <!-- only when the owner must do something before the review -->
+1. Steps in order, with where to click or what to type.
+2. How to check each one worked.
+
 ## Problem solved / feature added
 - What was wrong or missing, and what now works, one bullet per part.
 - Files beyond the job, and why (only when there are any).
@@ -197,10 +206,6 @@ Planning or docs only: "No code changes." and the document checks run.
 3. Make or find what the test needs; start the app if needed.
 4. Steps to exercise the change.
 5. What to see in the UI, or the exact log line.
-
-## Action Needed               <!-- only when the owner must act outside the code -->
-1. Steps in order, with where to click or what to type.
-2. How to check each one worked.
 ```
 
 ## 15. Checklist before a PR is reported ready for review
@@ -213,7 +218,7 @@ Planning or docs only: "No code changes." and the document checks run.
 - [ ] Code: tests added, coverage reported (shortfall explained), check command passes (or a documented baseline failure), logging in place
 - [ ] Proof: checks run separated from pending manual checks; nothing claimed that wasn't run
 - [ ] Code: manual test steps that can be pasted as they are, without placeholders, for each shell; the full check command is one of them; each says what to expect
-- [ ] Action Needed section if the owner must act outside the code
+- [ ] Action Required section below Intent if the owner must do anything before the review
 - [ ] Roadmap and `features.md` updated as in section 12; arithmetic checked and stated
 - [ ] Every GitHub post starts with the assistant's prefix; every review comment answered; nothing resolved by the assistant
 - [ ] PR link given to the owner; the PR is left for the owner to merge
