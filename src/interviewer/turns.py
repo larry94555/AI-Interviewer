@@ -61,7 +61,9 @@ class SpokenTurn:
     def __init__(self, chance: SpeechChance, pause: float) -> None:
         self._chance = chance
         self._pause = pause  # seconds of silence that end the turn
-        self._rest = b""  # less than a frame
+        # Sound that was not looked at yet: less than a frame, or what came after the end of the
+        # turn in the same piece. The next turn begins with it.
+        self.rest = b""
         # The end of the silence, which only counts if speech follows.
         self._before: deque[bytes] = deque(maxlen=round(KEPT_BEFORE / FRAME_SECONDS))
         self._talking = False
@@ -76,12 +78,12 @@ class SpokenTurn:
     def feed(self, sound: bytes) -> bytes:
         """Take the next sound, and give the part of it, and of the silence before it, to be heard.
 
-        What comes after the end of the turn is ignored.
+        What comes after the end of the turn stays in ``rest``.
         """
-        self._rest += sound
+        self.rest += sound
         heard = b""
-        while len(self._rest) >= FRAME_BYTES and not self.over:
-            frame, self._rest = self._rest[:FRAME_BYTES], self._rest[FRAME_BYTES:]
+        while len(self.rest) >= FRAME_BYTES and not self.over:
+            frame, self.rest = self.rest[:FRAME_BYTES], self.rest[FRAME_BYTES:]
             heard += self._frame(frame)
         return heard
 
@@ -96,7 +98,9 @@ class SpokenTurn:
         """
         if not self.began or self.over:
             return b""
-        heard = self._rest if self._talking else b""
+        heard = b""
+        if self._talking:
+            heard, self.rest = self.rest, b""
         self._finish("key")
         return heard
 

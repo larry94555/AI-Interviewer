@@ -805,6 +805,7 @@ async def _transcribe(
             transcription.feed(turn.end())
         if not turn.over:
             continue
+        rest = turn.rest
         answers += 1
         show(f"Answer {answers} is over")
         ended = time.perf_counter()
@@ -815,6 +816,7 @@ async def _transcribe(
                 "Some of the text can be missing: Whisper took too long or reached its word limit."
             )
         turn, transcription = begin()
+        transcription.feed(turn.feed(rest))
     if not answers:
         print("No speech was found in the recording.")
 

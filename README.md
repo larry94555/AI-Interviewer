@@ -306,7 +306,7 @@ Whisper may take at most 3 seconds for the end of an answer, or longer if more t
 
 ### When an answer is over
 
-An answer ends after 2.5 seconds of silence, so a shorter pause to think does not end it. The setting `turn_pause_ms` changes that: a lower value gives faster replies, a higher one more time to think. There will also be a key that ends the answer at once, and one to hold for as long as you want to keep talking; they come with the microphone (roadmap R59). All of it can be tried on a recording in which the voice is silent for 2 seconds:
+An answer ends after 2.5 seconds of silence, so a shorter pause to think does not end it. The setting `turn_pause_ms` changes that: a lower value gives faster replies, a higher one more time to think. The 2.5 seconds are only for now: the default is decided when the microphone comes. There will also be a key that ends the answer at once, and one to hold for as long as you want to keep talking; they come with the microphone (roadmap R59). All of it can be tried on a recording in which the voice is silent for 2 seconds:
 
 ```
 interviewer transcribe tests\fixtures\thinking_pause.wav

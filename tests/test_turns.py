@@ -45,7 +45,6 @@ def test_a_pause_to_think_does_not_end_the_turn_and_a_longer_silence_does(
     assert not turn.over
     turn.feed(frames(0, 0.2))
     assert turn.over
-    assert turn.feed(frames(90, 1)) == b""
     assert turn.end() == b""
     assert len(log_fields(events, "vad.speech_start")) == 1
     (end,) = log_fields(events, "vad.turn_end")
@@ -72,6 +71,34 @@ def test_the_pieces_may_have_any_size() -> None:
     turn = made_up()
     heard = b"".join(turn.feed(sound[at : at + 700]) for at in range(0, len(sound), 700))
     assert turn.over and heard == made_up().feed(sound)
+
+
+def answers(sound: bytes, size: int) -> list[bytes]:
+    """What is heard of each turn, if the sound comes in pieces of this many bytes."""
+    turn, heard = made_up(), [b""]
+    for at in range(0, len(sound), size):
+        heard[-1] += turn.feed(sound[at : at + size])
+        while turn.over:
+            rest, turn = turn.rest, made_up()
+            heard.append(turn.feed(rest))
+    return heard
+
+
+def test_speech_right_after_the_end_of_a_turn_belongs_to_the_next_one() -> None:
+    turn = made_up()
+    turn.feed(frames(90, 1) + frames(0, 2.4))
+    turn.feed(frames(0, 0.2) + frames(80, 1) + b"\x50" * 10)  # the end and new speech in one piece
+    assert turn.over and turn.rest.endswith(frames(80, 1) + b"\x50" * 10)
+    following = made_up()
+    assert following.feed(turn.rest).endswith(frames(80, 1)) and following.began
+
+
+def test_the_size_of_the_pieces_does_not_change_the_turns() -> None:
+    sound = (frames(90, 1) + frames(0, 2.6) + frames(80, 0.1) + frames(0, 2.6)) * 2
+    by_frame = answers(sound, FRAME_BYTES)
+    assert len(by_frame) == 5 and all(by_frame[:4])  # four answers, and then nothing more
+    for size in (700, SECOND // 10, 3 * SECOND, len(sound)):
+        assert answers(sound, size) == by_frame
 
 
 def test_speech_needs_a_clear_beginning_and_may_get_softer() -> None:
@@ -172,6 +199,18 @@ def test_the_command_tells_when_nobody_spoke(
     monkeypatch.setattr("interviewer.cli.read_recording", lambda file: bytes(SECOND))
     assert main(["transcribe", "a.wav"]) == 0
     assert capsys.readouterr().out.endswith("No speech was found in the recording.\n")
+
+
+def test_the_command_loses_no_speech_between_two_answers(
+    at_once: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The first answer ends after 11264 bytes, in the middle of the piece of 0.1 s that ends at
+    # 12800, and all of the second answer is in the rest of that piece.
+    sound = b"\1" * FRAME_BYTES + bytes(10 * FRAME_BYTES) + b"\1" * FRAME_BYTES
+    monkeypatch.setattr("interviewer.cli.read_recording", lambda file: sound)
+    monkeypatch.setattr("interviewer.cli.load_vad", lambda: lambda: lambda frame: float(any(frame)))
+    assert main(["transcribe", "a.wav", "--pause-ms", "300"]) == 0
+    assert "Answer 2 is over" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("wrong", ["-1", "inf", "nan", "soon"])
