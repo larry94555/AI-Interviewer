@@ -141,12 +141,10 @@ The same applies to setup steps in the README and guides.
 
 ## 11. Action Required
 
-When the owner must do anything before a PR can be reviewed, the description **must** have an **Action Required** section, directly below Intent. The owner does everything in it **before starting the review** (Larry, 2026-12-31), so nothing that the review or the PR's result depends on may stand only elsewhere, such as in the test steps or in the chat. It covers:
+Most PRs do not have this section. It is there **only when the assistant needs the owner to collect information** that it cannot get itself, such as the result of a run with the real Claude or a measurement on the owner's laptop (Larry, 2026-12-31). Otherwise it is left out completely, also as an empty section or one that says "None".
 
-- anything **outside the code**: create an account, sign in to a service, set config values or environment variables, install a program or model, change an outside service;
-- **runs whose results the PR needs**, such as a measurement with the real Claude, and what to paste back.
-
-It lists the steps in order, with where to click or what to type, and how to check that each one worked. Commands follow section 10: they can be pasted as they are. Ordinary manual test steps that the review can do without stay in **How to test manually**.
+- **What does not belong in it:** getting the branch, installing packages or a model, settings, and running the checks. Those are steps in **How to test manually** (section 10), also when they are outside the code, such as an account or a sign-in.
+- **When it is there**, it stands directly below Intent, and the owner does it before starting the review. It says what information is needed and why, the steps in order as commands that can be pasted as they are (section 10), and what to paste back.
 
 ## 12. Roadmap and features updates
 
@@ -180,9 +178,9 @@ Planning only: <files>, no code.        <!-- only for planning PRs -->
 ## Intent
 What this change is for, in one or two sentences. For a roadmap item: "Roadmap R12 (Milestone 3)".
 
-## Action Required             <!-- only when the owner must do something before the review -->
-1. Steps in order, with where to click or what to type.
-2. How to check each one worked.
+## Action Required             <!-- only when the owner must collect information for the assistant; else leave it out -->
+1. What information is needed, and the steps to get it, in order.
+2. What to paste back.
 
 ## Problem solved / feature added
 - What was wrong or missing, and what now works, one bullet per part.
@@ -218,7 +216,7 @@ Planning or docs only: "No code changes." and the document checks run.
 - [ ] Code: tests added, coverage reported (shortfall explained), check command passes (or a documented baseline failure), logging in place
 - [ ] Proof: checks run separated from pending manual checks; nothing claimed that wasn't run
 - [ ] Code: manual test steps that can be pasted as they are, without placeholders, for each shell; the full check command is one of them; each says what to expect
-- [ ] Action Required section below Intent if the owner must do anything before the review
+- [ ] Action Required section only if the owner must collect information for the assistant; setup is in the manual test steps
 - [ ] Roadmap and `features.md` updated as in section 12; arithmetic checked and stated
 - [ ] Every GitHub post starts with the assistant's prefix; every review comment answered; nothing resolved by the assistant
 - [ ] PR link given to the owner; the PR is left for the owner to merge
