@@ -8,7 +8,7 @@ can go on later.
 import hashlib
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -97,21 +97,10 @@ class Reference(_Model):
     if_answered: tuple[Entry, ...]
 
 
-async def make_reference(
-    client: ModelClient,
-    models: ModelConfig,
-    workspace: Path,
-    profile: str,
-    seed: int,
-    claims: int | None = None,
-) -> tuple[Path, Reference]:
-    """Answer and grade every claim that has no grade yet, or only this many random claims."""
-    folder = workspace.resolve()
-    tree = read_usable_tree(folder.parent, folder.name).tree
-    sources = claim_sources(folder, tree)
+def what_with(models: ModelConfig, tree: TopicTree, profile: str, seed: int) -> MadeWith:
     # Looking the tree over (``needs_review``) changes nothing that Claude gets.
     same = tree.model_copy(update={"needs_review": False}).model_dump_json()
-    made_with = MadeWith(
+    return MadeWith(
         tree=hashlib.sha256(same.encode()).hexdigest(),
         profile=profile,
         seed=seed,
@@ -122,6 +111,25 @@ async def make_reference(
             grader.ROLE: grader.PROMPTS_VERSION,
         },
     )
+
+
+async def make_reference(
+    client: ModelClient,
+    models: ModelConfig,
+    workspace: Path,
+    profile: str,
+    seed: int,
+    claims: int | None = None,
+    only: Collection[tuple[str, Kind]] | None = None,
+) -> tuple[Path, Reference]:
+    """Answer and grade every claim that has no grade yet, or only this many random claims.
+
+    ``only``: no other answers than these, each a claim and how it is answered.
+    """
+    folder = workspace.resolve()
+    tree = read_usable_tree(folder.parent, folder.name).tree
+    sources = claim_sources(folder, tree)
+    made_with = what_with(models, tree, profile, seed)
     file = folder / FOLDER / f"{profile}-{seed}.json"
     everything = assign(tree, profile, seed, len(sources))
     picked = assign(tree, profile, seed, claims or len(sources))
@@ -129,8 +137,12 @@ async def make_reference(
         file.parent.mkdir(exist_ok=True)
         with one_at_a_time(file.with_suffix(".lock")):
             run = _Run(client, tree, sources, file, made_with, everything)
-            missing = [a for a in picked + if_nothing_skipped(picked) if not run.has_grade(a)]
-            print(f"Claims: {len(picked)} of {len(sources)}, answers to do: {len(missing)}")
+            wanted = picked + if_nothing_skipped(picked)
+            if only is not None:
+                wanted = [a for a in wanted if (a.claim.id, a.kind) in only]
+            missing = [a for a in wanted if not run.has_grade(a)]
+            count = len({a.claim.id for a in wanted})
+            print(f"Claims: {count} of {len(sources)}, answers to do: {len(missing)}")
             if missing:
                 fewest, most = 4 * len(missing), (3 * TRIES + 1) * len(missing)
                 print(f"Claude calls that follow: {fewest} to {most}, more if one is unusable")

@@ -24,7 +24,7 @@ from interviewer import controller
 from interviewer.accuracy import accuracy
 from interviewer.ask import PROMPTS_VERSION, SILENCE_PROMPT
 from interviewer.config import SETTINGS, Settings
-from interviewer.controller import Controller, _LiveInterview
+from interviewer.controller import Controller, LiveInterview
 from interviewer.interview_store import Interview, InterviewError, LiveScores, load_interview
 from interviewer.model import ModelError
 from interviewer.pipeline import Pipeline
@@ -356,14 +356,14 @@ def test_an_answer_with_typing_right_after_it_does_not_block_the_app(
     workspace: Path,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    hear = _LiveInterview.hear
+    hear = LiveInterview.hear
 
-    def hear_and_type(self: _LiveInterview, text: str, question: int) -> bool:
+    def hear_and_type(self: LiveInterview, text: str, question: int) -> bool:
         taken = hear(self, text, question)
         self._said.put_nowait(None)  # Codex's example: a message of the typing comes after it
         return taken
 
-    monkeypatch.setattr(_LiveInterview, "hear", hear_and_type)
+    monkeypatch.setattr(LiveInterview, "hear", hear_and_type)
     with page(Claude()) as websocket:
         begin(websocket, workspace)
         old = asked[id(websocket)]
@@ -384,14 +384,14 @@ def test_an_answer_that_was_sent_is_saved_although_the_interview_is_ended(
     monkeypatch: pytest.MonkeyPatch,
     by: str,
 ) -> None:
-    hear = _LiveInterview.hear
+    hear = LiveInterview.hear
 
-    def hear_and_stop(self: _LiveInterview, text: str, question: int) -> bool:
+    def hear_and_stop(self: LiveInterview, text: str, question: int) -> bool:
         taken = hear(self, text, question)
         self.stop("user" if by == "finish" else "closed")  # before the answer can be read
         return taken
 
-    monkeypatch.setattr(_LiveInterview, "hear", hear_and_stop)
+    monkeypatch.setattr(LiveInterview, "hear", hear_and_stop)
     with page(Claude()) as websocket:
         begin(websocket, workspace)
         answer(websocket, "My answer")

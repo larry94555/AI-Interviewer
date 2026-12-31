@@ -96,7 +96,7 @@ class Controller:
         self._grade = grade
         self._send_now = send
         self._starts: asyncio.Queue[str] = asyncio.Queue()  # the content of each interview
-        self._live: _LiveInterview | None = None
+        self._live: LiveInterview | None = None
         self._idle = False  # a new interview can start
         self._finish_wanted = False  # already while the interview is prepared
         self._gone = False  # the page: begin nothing more
@@ -120,7 +120,7 @@ class Controller:
                 log_event(logging.ERROR, "interview.start_failed", error=type(error).__name__)
                 await self._send(Error(message=str(error)))
                 continue
-            self._live = _LiveInterview(
+            self._live = LiveInterview(
                 interview, sources, self._new_client(), self._grade, self._send
             )
             if self._gone:
@@ -189,7 +189,9 @@ class _Spoken:
         return self.asked.text
 
 
-class _LiveInterview:
+class LiveInterview:
+    """One interview, from its first question to its saved end. Its messages go to ``send``."""
+
     def __init__(
         self,
         interview: Interview,

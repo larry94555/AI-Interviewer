@@ -1,6 +1,7 @@
 """The HTML report of ``interviewer harness run`` (EVAL-6): one file that needs nothing else."""
 
 from collections.abc import Sequence
+from html import escape
 from itertools import groupby
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from interviewer.metrics import (
     average_gap,
 )
 from interviewer.policy import TARGET_ACCURACY
+from interviewer.summaries import save
 
 _STYLE = """
 :root { color-scheme: light dark; --page: #f9f9f9; --card: #ffffff; --ink: #191919;
@@ -46,6 +48,11 @@ svg text { fill: var(--soft); font: 11px system-ui, sans-serif; }
 """
 
 
+# Around the part about Tier 1, which has its own command, so that each command can write its part
+# and keep the other's.
+_TIER1_START, _TIER1_END = "<!-- Tier 1 -->\n", "<!-- End of Tier 1 -->\n"
+
+
 def write_report(
     file: Path,
     groups: Sequence[Metrics],
@@ -63,18 +70,95 @@ def write_report(
         )
     else:
         body = "<p>Nothing to report: no interview was held out. It takes at least 8 runs.</p>"
-    file.write_text(
-        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>Harness report</title>\n<style>{_STYLE}</style>\n</head>\n<body>\n"
-        "<h1>Harness report</h1>\n"
+    page = _page(
         f"<p>{runs} simulated interviews of up to {questions} questions for each policy and "
         f"kind of candidate, seed {seed}, scored with priors {snapshot.priors} "
         f"and calibration {snapshot.calibration}. Only the held out ones are measured here.</p>\n"
         f'<p class="note">SHA-256 of the results.jsonl it is about: {results_sha256}</p>\n'
-        f"{body}</body>\n</html>\n",
-        encoding="utf-8",
+        f"{body}"
     )
+    file.write_text(page, encoding="utf-8")
+
+
+def _page(body: str) -> str:
+    return (
+        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>Harness report</title>\n<style>{_STYLE}</style>\n</head>\n<body>\n"
+        f"<h1>Harness report</h1>\n{body}</body>\n</html>\n"
+    )
+
+
+def tier1_part(report_file: Path) -> str:
+    """What a report has about Tier 1. Empty if there is none."""
+    _, start, rest = _read(report_file).partition(_TIER1_START)
+    part, end, _ = rest.partition(_TIER1_END)
+    return start + part + end if end else ""
+
+
+def keep_tier1(old_report: Path, new_report: Path) -> None:
+    """Put what the old one has about Tier 1 in the new one. To be called in the lock that a change
+    of the old one needs too, else it could be lost."""
+    if part := tier1_part(old_report):
+        new_report.write_text(_with_tier1(_read(new_report), part), "utf-8")
+
+
+def write_tier1(
+    report_file: Path,
+    verified: Sequence[Metrics],
+    others: Sequence[Metrics],
+    questions: int,
+    content: str,
+    setup: str,
+) -> None:
+    """Put these groups in the report, in place of what it had about Tier 1. The rest stays.
+
+    ``others``: of interviews with something that the check did not pass. They are not judged.
+    ``setup``: what all of them were made with.
+    """
+    judged = "<p>None yet.</p>"
+    if verified:
+        table = _summary_table(verified, questions in T2_QUESTIONS)
+        judged = f'<div class="scroll">{table}</div>'
+    part = f"""{_TIER1_START}<section>
+<h2>Tier 1: interviews with Claude as the candidate</h2>
+<p>Interviews of up to {questions} questions about {escape(content)}, with the real interviewer,
+grader and scoring gate. Claude answers as a candidate of each kind would, whose knowledge is known.
+The columns are those of the simulated interviews. M* takes the claims that were not asked from the
+Tier 1 reference, with one grade of the real grader for each.</p>
+<p class="note">All with {escape(setup)}.</p>
+<h3>Fully checked</h3>
+<p class="note">With few interviews of a kind, its bias and error are mostly luck: the marks for T-2
+are then only a first look.</p>
+{judged}
+"""
+    if others:
+        table = _summary_table(others, judge_t2=False, judge_t3=False)
+        part += f"""<h3>Not fully checked, so not judged</h3>
+<p class="note">In each of these an answer did not read as this candidate should answer, a question
+was not fair, or a right grade stands in for one that the grader could not give. They are only an
+indication, and no evidence for a target.</p>
+<div class="scroll">{table}</div>
+"""
+    part += f"</section>\n{_TIER1_END}"
+    page = _read(report_file) or _page(
+        "<p>No simulated interviews yet: <code>interviewer harness run</code>.</p>\n"
+    )
+    page = page.replace(tier1_part(report_file) or _TIER1_START, "")
+    save(_with_tier1(page, part).rstrip("\n"), report_file)
+
+
+def _with_tier1(page: str, part: str) -> str:
+    body, end, rest = page.rpartition("</body>")
+    return f"{body}{part}{end}{rest}"
+
+
+def _read(report_file: Path) -> str:
+    """Empty if there is none."""
+    try:
+        return report_file.read_text("utf-8")
+    except FileNotFoundError:
+        return ""
 
 
 def _guide(questions: int) -> str:
@@ -190,7 +274,7 @@ def _verdict(text: str, meets_target: bool | None) -> str:
     return _cell(f"{text} ✓") if meets_target else f'<td class="miss">{text} ✗ misses</td>'
 
 
-def _summary_table(groups: Sequence[Metrics], judge_t2: bool) -> str:
+def _summary_table(groups: Sequence[Metrics], judge_t2: bool, judge_t3: bool = True) -> str:
     rows = []
     for group in groups:
         reached = 100 * group.reached_target / group.interviews
@@ -208,7 +292,9 @@ def _summary_table(groups: Sequence[Metrics], judge_t2: bool) -> str:
                 _cell("–" if median is None else median),
                 _cell(f"{reached:.0f}%"),
                 _cell(_on_target(group.uncalibrated_bands)),
-                _verdict(_on_target(group.bands), group.bands_meet_target),
+                _verdict(_on_target(group.bands), group.bands_meet_target)
+                if judge_t3
+                else _cell("–"),
                 _cell(len(group.bands) - len(group.judged_bands)),
                 _cell(_gap(group.uniform_bands)),
                 _cell(_gap(group.uncalibrated_bands)),

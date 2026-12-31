@@ -34,13 +34,21 @@ from interviewer.config import ConfigError, LoadedConfig, Settings, load_config
 from interviewer.final_scores import FinalScores
 from interviewer.gate import SCORES_FILE, GateResult, run_gate
 from interviewer.grader import NotRegraded, grade_interview, regrade
-from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
-from interviewer.harness_report import write_report
+from interviewer.harness import (
+    MAX_RUNS,
+    HarnessError,
+    RunResult,
+    changing_report,
+    publishing,
+    save_batches,
+    split_of,
+)
+from interviewer.harness_report import keep_tier1, write_report, write_tier1
 from interviewer.harness_results import FitError, Source, save_fit
 from interviewer.ingest import TEXT_SUFFIXES, ContentError, ingest
 from interviewer.interview_store import InterviewError, load_interview
 from interviewer.logs import log_event, setup_logging
-from interviewer.metrics import GroupedMetrics
+from interviewer.metrics import MAX_BIAS, MAX_ERROR, T2_QUESTIONS, GroupedMetrics, Metrics
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.policy import POLICIES, PolicyRun
@@ -62,6 +70,7 @@ from interviewer.simulate import PROFILES, simulate
 from interviewer.spike import questions_spike, session_spike
 from interviewer.summaries import summarize
 from interviewer.tier1 import RIGHT_GRADE, assign, open_answerer
+from interviewer.tier1_interview import SavedInterview, comparable, run_interview
 from interviewer.topic_build import build_topics
 from interviewer.topic_plan import Plan, plan_topics
 from interviewer.transcript_page import PAGE_FILE
@@ -269,6 +278,24 @@ def build_parser() -> argparse.ArgumentParser:
     reference.add_argument(
         "--seed", type=int, default=1, help="another number gives another candidate"
     )
+    interview = harness_commands.add_parser(
+        "interview",
+        help="have Claude take a whole interview as a made up candidate of one kind, grade and "
+        "score it, and report how good the scores are (hundreds of Claude calls)",
+    )
+    interview.add_argument("workspace", type=Path, help="the workspace folder, with a topic tree")
+    interview.add_argument(
+        "--profile", required=True, choices=PROFILES, help="the kind of candidate"
+    )
+    interview.add_argument(
+        "--questions",
+        type=_count,
+        default=25,
+        help="the most claims to ask about (default: 25, as in 30 minutes)",
+    )
+    interview.add_argument(
+        "--seed", type=int, default=1, help="another number gives another candidate"
+    )
     harness_commands.add_parser(
         "fit", help="fit new priors for the Accuracy Score on the training runs of the last run"
     )
@@ -357,6 +384,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 pick = (args.profile, args.seed, args.claims)
                 made = asyncio.run(make_reference(new_client(), models, args.workspace, *pick))
                 _show_reference(*made)
+            elif args.harness_command == "interview":
+                who = (args.workspace, args.profile, args.seed, args.questions)
+                done = asyncio.run(run_interview(new_client(), models, config.settings, *who))
+                _show_interview(*done, config.settings.harness_report_file)
             elif args.harness_command == "replay":
                 snapshot = _snapshot(args.priors, args.calibration)
                 _show_replay(args.policy, args.profile, args.questions, args.seed, snapshot)
@@ -862,6 +893,75 @@ def _show_grades(entries: Sequence[Entry]) -> None:
     print(f"Dropped, without a grade: {len(entries) - len(graded)}")
 
 
+def _show_interview(folder: Path, saved: SavedInterview, report_file: Path) -> None:
+    """``folder``: with all such interviews about this content."""
+    result = saved.result
+    assert result
+    print(f"\nThe interview with {result.profile}, seed {result.seed}:")
+    print(f"Claims asked: {result.asked} of at most {result.questions}")
+    print(f"Mastery Score: {result.mastery:.2f}")
+    print(
+        f"M*, if every claim of the topics reached had been asked: {result.sampling_reference:.2f}"
+    )
+    print(f"The same if nothing were skipped: {result.answered_reference:.2f}")
+    print(f"True mastery, over all topics: {result.true_mastery:.2f}")
+    print(f"Accuracy Score: {result.accuracy:.2f}")
+    if saved.misread:
+        print(f"Answers that did not pass the check, but were given: {', '.join(saved.misread)}")
+    if saved.unfair:
+        print(f"Questions that were not fair, but were asked: {', '.join(saved.unfair)}")
+    if saved.assumed:
+        print(f"Right grade assumed, as no answer passed the check: {', '.join(saved.assumed)}")
+    print(f"Files of the interview: {folder / saved.folder}")
+
+    setup = saved.setup
+    shares = _shown_shares(setup.level_shares)
+    made_with = (
+        f"policy {setup.policy}, priors {setup.snapshot.priors}, calibration "
+        f"{setup.snapshot.calibration}, margin {setup.snapshot.delta:g}, target "
+        f"{setup.target_accuracy}, level shares {shares}, "
+    ) + ", ".join(f"{role} {model}" for role, model in saved.made_with.models.items())
+    with changing_report(report_file):  # so that no run replaces newer results by older ones
+        found = comparable(folder, saved)
+        verified, others = _metrics_of(found.verified), _metrics_of(found.others)
+        content = folder.parents[1].name
+        write_tier1(report_file, verified, others, result.questions, content, made_with)
+    log_event(
+        logging.INFO, "harness.report.written", file=report_file, groups=len(verified + others)
+    )
+
+    print(f"\nAll interviews about this content of up to {result.questions} questions,")
+    print(f"with {made_with}")
+    target = (
+        f"Target T-2 for each profile: a bias within {MAX_BIAS}, an error of at most {MAX_ERROR}"
+    )
+    if result.questions not in T2_QUESTIONS:
+        target += (
+            f". Not judged: it is for {T2_QUESTIONS.start} to {T2_QUESTIONS.stop - 1} questions"
+        )
+    _show_bias("Fully checked", verified)
+    print(target)
+    if others:
+        _show_bias("Not fully checked, so no evidence for the target", others)
+    if found.left_out:
+        print(f"Left out, as not finished or made with something else: {found.left_out}")
+    print(f"Report: {report_file}")
+
+
+def _metrics_of(results: Sequence[RunResult]) -> list[Metrics]:
+    metrics = GroupedMetrics()
+    metrics.add(results)
+    return metrics.groups()
+
+
+def _show_bias(title: str, groups: Sequence[Metrics]) -> None:
+    print(f"{title}:{'' if groups else ' none yet'}")
+    if groups:
+        print("Profile               Interviews    Bias   Error")
+    for group in groups:
+        print(f"{group.profile:<22}{group.interviews:10}{group.bias:+8.2f}{group.error:8.2f}")
+
+
 def _run_harness(
     file: Path,
     report_file: Path,
@@ -881,7 +981,7 @@ def _run_harness(
         "Policy        Profile               Asked  Mastery      M*  M_true  Accuracy", flush=True
     )
     metrics = GroupedMetrics()
-    with publishing(file, report_file) as (new_results, new_report):
+    with publishing(file, report_file, keep_tier1) as (new_results, new_report):
         with new_results.open("w", encoding="utf-8", newline="\n") as lines:
             batches = save_batches(lines, policies, profiles, runs, questions, seed, snapshot)
             for results in batches:

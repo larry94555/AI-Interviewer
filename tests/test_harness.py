@@ -11,6 +11,7 @@ import pytest
 from interviewer.accuracy import LATEST_PRIORS, ScoringSnapshot, accuracy
 from interviewer.cli import main
 from interviewer.harness import HarnessError, RunResult, publishing, run_batch, split_of
+from interviewer.harness_report import keep_tier1
 from interviewer.policy import POLICIES, PolicyRun
 from interviewer.score import Grade, mastery_score, topic_scores
 from interviewer.simulate import PROFILES, SimulatedCandidate, simulate
@@ -247,7 +248,7 @@ def test_an_unfinished_run_keeps_the_earlier_results(
 
 def test_overlapping_runs_publish_complete_pairs(tmp_path: Path) -> None:
     files = (tmp_path / "results.jsonl", tmp_path / "report.html")
-    first, second = publishing(*files), publishing(*files)
+    first, second = publishing(*files, keep_tier1), publishing(*files, keep_tier1)
     for run, name in ((first, "first"), (second, "second")):
         for file in run.__enter__():
             file.write_text(name)
@@ -260,7 +261,7 @@ def test_overlapping_runs_publish_complete_pairs(tmp_path: Path) -> None:
 
 
 def _publish(files: tuple[Path, Path], text: str) -> None:
-    with publishing(*files) as new_files:
+    with publishing(*files, keep_tier1) as new_files:
         for file in new_files:
             file.write_text(text)
 
@@ -315,7 +316,7 @@ def test_a_report_that_cannot_be_published_leaves_no_earlier_one(
 
     monkeypatch.setattr(Path, "replace", fail_on_report)
     with pytest.raises(HarnessError, match="report.html: Permission denied"):
-        with publishing(results_file, report_file) as files:
+        with publishing(results_file, report_file, keep_tier1) as files:
             for file in files:
                 file.write_text("new")
     assert results_file.read_text() == "new"
