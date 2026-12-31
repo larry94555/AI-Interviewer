@@ -3,6 +3,7 @@
 import asyncio
 import re
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from datetime import datetime, timedelta, tzinfo
 from itertools import count
 from pathlib import Path
@@ -16,10 +17,11 @@ from test_interview_store import events
 from test_tier1 import reads, text
 
 from interviewer import cli, grader, tier1_interview
+from interviewer.accuracy import ScoringSnapshot
 from interviewer.cli import main
 from interviewer.config import Settings
-from interviewer.harness import PUBLISHING_LOCK
-from interviewer.harness_report import tier1_part
+from interviewer.harness import PUBLISHING_LOCK, changing_report
+from interviewer.harness_report import tier1_part, write_report
 from interviewer.interview_store import load_interview
 from interviewer.locks import one_at_a_time
 from interviewer.metrics import MAX_BIAS
@@ -38,7 +40,8 @@ class Claude(FakeModelClient):
     """Interviews, answers as it is told, and reads and grades each answer right.
 
     ``follow_up``: the interviewer asks once more about each claim. ``unclear``: the ids of the
-    claims whose answers never pass the check. ``interview``, ``reference``: the grade it gives an
+    claims whose answers never pass the check. ``unfair``: those whose question gives it away.
+    ``interview``, ``reference``: the grade it gives an
     answer of a kind there instead. ``fails``: raises an error at the first prompt with this text.
     ``resumed``: the interview is over already.
     """
@@ -48,6 +51,7 @@ class Claude(FakeModelClient):
         *,
         follow_up: bool = False,
         unclear: tuple[str, ...] = (),
+        unfair: tuple[str, ...] = (),
         interview: Mapping[Kind, str] | None = None,
         reference: Mapping[Kind, str] | None = None,
         fails: str = "",
@@ -56,6 +60,7 @@ class Claude(FakeModelClient):
         super().__init__({})
         self.follow_up = follow_up
         self.unclear = unclear
+        self.unfair = unfair
         self.wrong = {True: interview or {}, False: reference or {}}
         self.fails = fails
         self.resumed = resumed
@@ -72,7 +77,9 @@ class Claude(FakeModelClient):
             return text(f"My answer is {kind.lower()}.")
         if role == "tier1_answerer":
             dropped = any(f"Statement {id_}\n" in prompt for id_ in self.unclear)
-            return reads("unclear") if dropped else reads(kinds[-1])
+            told = any(f"Statement {id_}\n" in prompt for id_ in self.unfair)
+            question = "gives it away" if told else "fair"
+            return reads("unclear" if dropped else kinds[-1], question=question)
         if prompt.startswith("The margin is"):
             return SCORES
         if prompt.startswith("The statements:"):
@@ -249,7 +256,10 @@ def test_after_a_follow_up_all_answers_about_the_claim_are_read_together(
 
 
 def test_answers_that_never_pass_the_check_are_named(
-    content: tuple[Path, TopicTree], run: Run, capsys: pytest.CaptureFixture[str]
+    content: tuple[Path, TopicTree],
+    run: Run,
+    settings: Settings,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     workspace, tree = content
     assert run(Claude()) == 0
@@ -269,6 +279,50 @@ def test_answers_that_never_pass_the_check_are_named(
     shown = capsys.readouterr().out
     assert f"were given: {asked[0]}\n" in shown
     assert f"no answer passed the check: {other}\n" in shown
+    assert_not_judged(shown, settings)
+
+
+def assert_not_judged(shown: str, settings: Settings) -> None:  # noqa: F811
+    """The one interview there is counts for no target, in the console or in the report."""
+    assert "Fully checked: none yet\n" in shown
+    assert "Not fully checked, so no evidence for the target:\n" in shown
+    part = tier1_part(settings.harness_report_file)
+    judged, _, others = part.partition("Not fully checked, so not judged")
+    assert "None yet." in judged and "uniform_partial" not in judged
+    assert "<td>uniform_partial</td><td>1</td>" in others
+    assert not any(mark in part for mark in ("✓", "✗", "open"))
+
+
+@pytest.mark.parametrize("problem", ["misread", "assumed", "unfair"])
+def test_one_thing_that_was_not_checked_keeps_an_interview_from_being_judged(
+    content: tuple[Path, TopicTree],
+    run: Run,
+    settings: Settings,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    problem: str,
+) -> None:
+    workspace, tree = content
+    assert run(Claude(), questions=25) == 0
+    asked = asked_in(workspace, saved(workspace, questions=25))
+    other = next(id_ for id_ in pool(tree, asked) if id_ not in asked)
+    assert "✓" in tier1_part(settings.harness_report_file)
+    file_of(workspace, questions=25).unlink()
+    (workspace / "tier1" / "uniform_partial-1.json").unlink()
+    capsys.readouterr()
+    clients = {
+        "misread": Claude(unclear=(asked[3],)),
+        "assumed": Claude(unclear=(other,)),
+        "unfair": Claude(unfair=(asked[3],)),
+    }
+    assert run(clients[problem], questions=25) == 0
+    interview = saved(workspace, questions=25)
+    named = {name: getattr(interview, name) for name in clients}
+    claim = other if problem == "assumed" else asked[3]
+    assert named == {name: (claim,) if name == problem else () for name in clients}
+    shown = capsys.readouterr().out
+    assert_not_judged(shown, settings)
+    if problem == "unfair":
+        assert "checked; the question gives it away\n" in shown
 
 
 @pytest.mark.parametrize("role", ["the interviewer", "the candidate"])
@@ -354,6 +408,33 @@ def test_interviews_that_cannot_be_compared_are_left_out(
     assert "<td>evasive</td><td>1</td>" in part and "uniform_partial" not in part
 
 
+def test_interviews_with_other_settings_of_the_scores_are_not_compared(
+    content: tuple[Path, TopicTree],
+    run: Run,
+    settings: Settings,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert run(Claude()) == 0
+    before = file_of(content[0]).read_bytes()
+    # As after an update of the app with other priors.
+    for module in ("tier1_interview", "interview_store"):
+        monkeypatch.setattr(
+            f"interviewer.{module}.snapshot_with", lambda _: ScoringSnapshot(priors="uniform")
+        )
+    client = Claude()
+    assert run(client) == 1  # not shown as if it were of the new ones
+    assert "question policy or settings of the scores" in capsys.readouterr().err
+    assert client.prompts == [] and file_of(content[0]).read_bytes() == before
+    assert run(Claude(), seed=2) == 0
+    shown = capsys.readouterr().out
+    assert re.search(r"^uniform_partial +1 ", shown, re.MULTILINE)
+    assert "made with something else: 1\n" in shown
+    assert "policy adaptive, priors uniform, calibration none" in tier1_part(
+        settings.harness_report_file
+    )
+
+
 def test_a_length_that_the_target_is_about_is_judged(
     run: Run,
     settings: Settings,  # noqa: F811
@@ -379,6 +460,42 @@ def test_a_harness_run_keeps_the_interviews_in_the_report(
 
     assert run(Claude()) == 0  # the other way round, and its part is there once
     assert report.read_text("utf-8") == page
+
+
+def test_an_interview_that_ends_during_a_harness_run_stays_in_the_report(
+    run: Run,
+    settings: Settings,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert run(Claude()) == 0
+    real = write_report
+
+    def meanwhile(*args: Any) -> None:
+        real(*args)
+        assert run(Claude(), seed=2) == 0
+
+    monkeypatch.setattr(cli, "write_report", meanwhile)
+    simulated = ["harness", "run", "--policy", "adaptive", "--profile", "core_only"]
+    assert main([*simulated, "--runs", "8", "--questions", "3"]) == 0
+    assert "<td>uniform_partial</td><td>2</td>" in tier1_part(settings.harness_report_file)
+    assert "Policy: adaptive" in settings.harness_report_file.read_text("utf-8")
+
+
+def test_of_two_interviews_that_end_together_both_are_in_the_report(
+    run: Run,
+    settings: Settings,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = changing_report
+
+    def after_another(report_file: Path) -> AbstractContextManager[None]:
+        monkeypatch.setattr(cli, "changing_report", real)
+        assert run(Claude(), seed=2) == 0
+        return real(report_file)
+
+    monkeypatch.setattr(cli, "changing_report", after_another)
+    assert run(Claude()) == 0
+    assert "<td>uniform_partial</td><td>2</td>" in tier1_part(settings.harness_report_file)
 
 
 def test_a_report_that_cannot_be_changed_loses_no_interview(

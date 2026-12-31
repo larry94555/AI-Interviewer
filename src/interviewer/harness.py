@@ -7,7 +7,7 @@ import json
 import logging
 import tempfile
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import cache
@@ -284,12 +284,15 @@ def changing_report(report_file: Path) -> Iterator[None]:
 
 
 @contextmanager
-def publishing(results_file: Path, report_file: Path) -> Iterator[tuple[Path, Path]]:
+def publishing(
+    results_file: Path, report_file: Path, keep: Callable[[Path, Path], None]
+) -> Iterator[tuple[Path, Path]]:
     """Gives two paths to write to. Their files replace the earlier two once both are complete.
 
     So an unfinished run changes nothing, and two at the same time cannot mix their rows. The
     earlier report goes first: if publishing fails halfway, there is none, never a wrong one.
-    Both files are in the same folder.
+    Both files are in the same folder. ``keep`` gets the earlier report and the new one, to take
+    over what another command wrote, while no other run changes them.
     """
     folder = results_file.parent
     try:
@@ -299,6 +302,7 @@ def publishing(results_file: Path, report_file: Path) -> Iterator[tuple[Path, Pa
             report = Path(unfinished, report_file.name)
             yield results, report
             with one_at_a_time(folder / PUBLISHING_LOCK):
+                keep(report_file, report)
                 report_file.unlink(missing_ok=True)
                 results.replace(results_file)
                 report.replace(report_file)
@@ -307,3 +311,5 @@ def publishing(results_file: Path, report_file: Path) -> Iterator[tuple[Path, Pa
     except OSError as error:
         where = error.filename2 or error.filename or folder
         raise HarnessError(f"cannot write {where}: {error.strerror}") from error
+    except UnicodeDecodeError as error:
+        raise HarnessError(f"{report_file} is damaged: move it away and try again") from error
