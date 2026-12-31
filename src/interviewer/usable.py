@@ -29,18 +29,22 @@ async def ask_usable[Answer: BaseModel, Result](
 
     ``read`` raises ``Unusable``. ``what`` Claude gives, for the message if no attempt is usable.
     ``retry`` is told the number of each attempt that another one follows, and ``replied`` gets
-    every reply, also an unusable one.
+    every reply, also an unusable one, and one without data for a call that ended with an
+    ``UnusableAnswer``. Any other error is not caught.
     """
     problem = ""
     for attempt in range(1, ATTEMPTS + 1):
         data: Any = None
-        async for item in session.send(prompt):
-            if isinstance(item, Reply):
-                data = item.data
-                replied(item)
         try:
+            async for item in session.send(prompt):
+                if isinstance(item, Reply):
+                    data = item.data
+                    replied(item)
             answer = form.model_validate(data)
             return answer, read(answer)
+        except UnusableAnswer as error:
+            replied(Reply(lookups=error.lookups, usage=error.usage))
+            problem = f"\n  {error}"
         except ValidationError as error:
             problem = explain(error)
         except Unusable as error:

@@ -245,18 +245,19 @@ class _AgentSdkSession:
         self._log_result(result, start, error_kind)
         # What this call used; the session's running total is in model_usage.
         usage = Counter({name: (result.usage or {}).get(name) or 0 for name in _USAGE})
+        lookups = self._guard.lookups if self._guard else 0
         if self._interrupted_at is not None:
             yield Reply(text, interrupted=True, usage=usage)
         elif result.is_error:
             reason = result.result or "; ".join(result.errors or []) or result.subtype
             if result.subtype == "error_max_structured_output_retries":
-                raise UnusableAnswer(f"Claude did not answer: {reason}", usage)
+                raise UnusableAnswer(f"Claude did not answer: {reason}", usage, lookups)
             raise ModelError(f"Claude did not answer: {reason}")
         elif self._structured and not isinstance(result.structured_output, dict):
-            raise UnusableAnswer("Claude did not answer in the form that was asked for", usage)
+            problem = "Claude did not answer in the form that was asked for"
+            raise UnusableAnswer(problem, usage, lookups)
         else:
             data = result.structured_output if self._structured else None
-            lookups = self._guard.lookups if self._guard else 0
             yield Reply(text, data=data, lookups=lookups, usage=usage)
 
     async def interrupt(self) -> None:

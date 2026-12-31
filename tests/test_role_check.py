@@ -229,8 +229,9 @@ def test_calls_that_fail_count_with_their_tokens(
     content: Path, check: Check, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert check(content, "--role", "grader", "--claims", "4", no_form=SONNET)[0] == 0
-    row = rf"^{SONNET} +0 of 4 \(0.0%\) +0 +4 +2,000 +4,000 +120$"
-    assert re.search(row, capsys.readouterr().out, re.MULTILINE)
+    row = rf"^{SONNET} +0 of 4 \(0.0%\) +8 +12 +6,000 +12,000 +360$"  # each asked 3 times
+    shown = capsys.readouterr().out
+    assert re.search(row, shown, re.MULTILINE), shown
 
 
 def test_answers_that_cannot_be_used_are_counted_and_kept(

@@ -9,13 +9,14 @@ from typing import Any
 from fastapi import FastAPI
 
 from interviewer.config import load_config
-from interviewer.model import Reply
+from interviewer.model import Reply, UnusableAnswer
 from interviewer.model_config import load_model_config
 from interviewer.server import create_app
 from interviewer.usage import CappedModelClient
 
-# A list is text, streamed piece by piece; a dict is structured output.
-ScriptedAnswer = list[str] | dict[str, Any]
+# A list is text, streamed piece by piece; a dict is structured output. The error is raised after
+# the lookups, as when Claude Code gives up on the form of an answer.
+ScriptedAnswer = list[str] | dict[str, Any] | UnusableAnswer
 
 
 class FakeModelClient:
@@ -75,7 +76,7 @@ class FakeModelSession:
         assert not self.closed, "the session is closed"
         assert not self._running, "the previous answer was not read to its end"
         answer = self._client.next_answer(self._role, prompt)
-        assert isinstance(answer, dict) == self._structured, (
+        assert isinstance(answer, dict | UnusableAnswer) == self._structured, (
             f"{self._role}: script a dict for a session with a schema, a list of text without"
         )
         self._running, self._interrupted = True, False
@@ -83,6 +84,10 @@ class FakeModelSession:
             await self._wait()
             if self.before_call:
                 await self.before_call(False)
+        if isinstance(answer, UnusableAnswer):
+            await self._wait()
+            self._running = False
+            raise UnusableAnswer(str(answer), answer.usage, self.lookups)
         text = ""
         for piece in answer if isinstance(answer, list) else []:
             await self._wait()

@@ -257,7 +257,8 @@ async def _ask(
         return points
 
     def replied(reply: Reply) -> None:
-        nonlocal lookups
+        nonlocal points, wrong, lookups
+        points, wrong = [], 0  # of an earlier attempt
         lookups += reply.lookups
 
     def retry(attempt: int) -> None:
