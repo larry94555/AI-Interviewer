@@ -20,12 +20,12 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 100% | 5 of 5 | 5.2% |
 | 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 100% | 7 of 7 | 7.3% |
 | 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 100% | 6 of 6 | 6.3% |
-| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 20% | 1 of 5 | 5.2% |
+| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 40% | 2 of 5 | 5.2% |
 | 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65a | 10 | 0% | 0 of 10 | 10.4% |
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.2% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.3% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.3% |
-| | **Total** | | **96** | **64.6%** | **62 of 96** | **100%** |
+| | **Total** | | **96** | **65.6%** | **63 of 96** | **100%** |
 
 Sizes: 27 Simple, 69 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -593,6 +593,7 @@ Realistic answers with known outcomes test the real grader and the whole scoring
 ### R55. Tier 1 complete graded reference (Medium) · item EVAL-2 (part 2)
 - Every claim in a tree is answered by the answerer and graded once by the real grader, giving the complete graded reference that M\* needs.
 - **Can show:** a reference file for a small tree, with every claim's assigned outcome and its real grade side by side.
+- **Built:** `src/interviewer/reference.py`, with the command `interviewer harness reference <workspace> --profile <kind>`. It makes the answers with R54, and `grade_answers` of `src/interviewer/grader.py`, which `interviewer grade` uses too, grades each one once. `tier1/<kind>-<seed>.json` in the workspace has for each claim the truth, the kind of answer, the right grade and the real grade, with the question, the answer and the quotes, and names the tree, the models and the versions of the prompts. Each claim is saved at once, and a later run does those without a grade, dropped ones included; `--claims` does only some *(default)*. A file that was made with something else is refused and never replaced, because it cost many calls *(default)*. Up to 3 groups of 10 claims work side by side, each in sessions of its own *(default)*. The command prints which grades each kind of answer got and the share that is right, which Tier 0 assumes to be 9 in 10. Log lines: `tier1.grade`, `tier1.reference.start`, `tier1.reference.end`. Not tried with the real Claude yet. For R55a: a claim that was dropped in every run has no grade, so `complete` is then false; `if_answered` has the skipped claims that the candidate half knows once more, answered by their `truth`, for the score if nothing were skipped (EVAL-3).
 
 ### R55a. Tier 1 interviews and metrics (Medium) · item EVAL-3 (Tier 1)
 - Added from Codex's review, 2026-12-14.

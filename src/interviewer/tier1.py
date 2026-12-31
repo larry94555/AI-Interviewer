@@ -8,9 +8,9 @@ gives the answer away. So the real grader can be tested on answers whose right g
 import logging
 import random
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -30,8 +30,19 @@ from interviewer.tree import Claim, TopicTree
 ROLE = "tier1_answerer"
 TRIES = 3  # for one claim, each with a new answer or a new question; then it is dropped
 
-# How to answer about a claim. The right grade of the last two is Not met.
+# Change it with any change to what Claude is told below.
+PROMPTS_VERSION = "tier1-1"
+
+# How to answer about a claim.
 Kind = Literal["correct", "partly correct", "does not know", "misconception"]
+
+# The grade that the grader should give an answer of each kind.
+RIGHT_GRADE: dict[Kind, Grade] = {
+    "correct": "Met",
+    "partly correct": "Partially met",
+    "does not know": "Not met",
+    "misconception": "Not met",
+}
 
 _HOW: dict[Kind, str] = {
     "correct": "Correct: say in your own words what the statement says, as far as the question "
@@ -152,6 +163,18 @@ def assign(tree: TopicTree, profile: str, seed: int, claims: int) -> list[Assign
     # The same claims for every profile, so that their results can be compared.
     picked = random.Random(seed).sample(range(len(everything)), min(claims, len(everything)))
     return [everything[place] for place in sorted(picked)]
+
+
+def if_nothing_skipped(assignments: Iterable[Assignment]) -> list[Assignment]:
+    """How the candidate would answer the skipped claims by what they truly know (EVAL-3).
+
+    Only those that they half know: one that is Not met has the same right grade either way.
+    """
+    return [
+        replace(a, kind="partly correct", evaded=False)
+        for a in assignments
+        if a.evaded and a.truth == "Partially met"
+    ]
 
 
 class Answerer:

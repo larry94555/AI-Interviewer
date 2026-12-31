@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
+from typing import get_args
 
 from interviewer import __version__
 from interviewer.accuracy import (
@@ -44,6 +45,7 @@ from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.policy import POLICIES, PolicyRun
 from interviewer.prior_fit import fit_results, shown
+from interviewer.reference import Reference, make_reference
 from interviewer.report import REPORT_FILE
 from interviewer.score import (
     Grade,
@@ -59,7 +61,7 @@ from interviewer.server import ServerError, serve
 from interviewer.simulate import PROFILES, simulate
 from interviewer.spike import questions_spike, session_spike
 from interviewer.summaries import summarize
-from interviewer.tier1 import assign, open_answerer
+from interviewer.tier1 import RIGHT_GRADE, assign, open_answerer
 from interviewer.topic_build import build_topics
 from interviewer.topic_plan import Plan, plan_topics
 from interviewer.transcript_page import PAGE_FILE
@@ -250,6 +252,23 @@ def build_parser() -> argparse.ArgumentParser:
     answers.add_argument(
         "--seed", type=int, default=1, help="another number gives another candidate and claims"
     )
+    reference = harness_commands.add_parser(
+        "reference",
+        help="have Claude do the same for every claim, grade each answer with the real grader and "
+        "save the grades beside the right ones (4 to 10 Claude calls for each claim)",
+    )
+    reference.add_argument("workspace", type=Path, help="the workspace folder, with a topic tree")
+    reference.add_argument(
+        "--profile", required=True, choices=PROFILES, help="the kind of candidate"
+    )
+    reference.add_argument(
+        "--claims",
+        type=_count,
+        help="only this many claims, picked at random; a later run can do the rest (default: all)",
+    )
+    reference.add_argument(
+        "--seed", type=int, default=1, help="another number gives another candidate"
+    )
     harness_commands.add_parser(
         "fit", help="fit new priors for the Accuracy Score on the training runs of the last run"
     )
@@ -334,6 +353,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.harness_command == "answers":
                 pick = (args.profile, args.seed, args.claims)
                 asyncio.run(_show_answers(new_client(), models, args.workspace, *pick))
+            elif args.harness_command == "reference":
+                pick = (args.profile, args.seed, args.claims)
+                made = asyncio.run(make_reference(new_client(), models, args.workspace, *pick))
+                _show_reference(*made)
             elif args.harness_command == "replay":
                 snapshot = _snapshot(args.priors, args.calibration)
                 _show_replay(args.policy, args.profile, args.questions, args.seed, snapshot)
@@ -807,6 +830,30 @@ async def _show_answers(
     again = sum(result.matches and bool(result.refused) for result in results)
     print(f"\nAnswers that can be used: {len(results) - dropped} of {len(results)}")
     print(f"Right only after another try: {again}, dropped: {dropped}")
+
+
+def _show_reference(file: Path, reference: Reference) -> None:
+    grades = get_args(Grade)
+    entries = reference.entries + reference.if_answered
+    given = Counter((entry.kind, entry.grade) for entry in entries)
+    print("\nHow it was answered" + "".join(f"{grade:>15}" for grade in grades) + "   Right grade")
+    for kind, right in RIGHT_GRADE.items():
+        print(f"{kind:<19}{''.join(f'{given[kind, grade]:15}' for grade in grades)}   {right}")
+    graded = [entry for entry in entries if entry.grade]
+    correct = sum(entry.grade == entry.right_grade for entry in graded)
+    share = f" ({100 * correct / len(graded):.1f}%)" if graded else ""
+    print(f"Graded right: {correct} of {len(graded)}{share}")
+    print(f"Dropped, without a grade: {len(entries) - len(graded)}")
+    claims = sum(entry.grade is not None for entry in reference.entries)
+    print(f"Claims of the tree with a grade: {claims} of {reference.claims}")
+    if reference.if_answered:
+        again = sum(entry.grade is not None for entry in reference.if_answered)
+        print(f"Skipped claims with another grade, as if they were not skipped: {again}")
+    if reference.complete:
+        print("The reference is complete.")
+    else:
+        print("Not complete: run it again without --claims for the rest, dropped ones included.")
+    print(f"Saved in: {file}")
 
 
 def _run_harness(
