@@ -8,9 +8,9 @@ gives the answer away. So the real grader can be tested on answers whose right g
 import logging
 import random
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -30,8 +30,19 @@ from interviewer.tree import Claim, TopicTree
 ROLE = "tier1_answerer"
 TRIES = 3  # for one claim, each with a new answer or a new question; then it is dropped
 
-# How to answer about a claim. The right grade of the last two is Not met.
+# Change it with any change to what Claude is told below.
+PROMPTS_VERSION = "tier1-1"
+
+# How to answer about a claim.
 Kind = Literal["correct", "partly correct", "does not know", "misconception"]
+
+# The grade that the grader should give an answer of each kind.
+RIGHT_GRADE: dict[Kind, Grade] = {
+    "correct": "Met",
+    "partly correct": "Partially met",
+    "does not know": "Not met",
+    "misconception": "Not met",
+}
 
 _HOW: dict[Kind, str] = {
     "correct": "Correct: say in your own words what the statement says, as far as the question "
@@ -112,6 +123,7 @@ class Assignment:
     # truth. Here they say that they do not know, which stands in for silence, so the grader gives
     # Not met. The score if nothing were skipped (EVAL-3) needs another answer to these claims.
     evaded: bool
+    if_answered: Kind  # how they would answer if they did not skip it; else the same as ``kind``
 
 
 @dataclass(frozen=True)
@@ -139,19 +151,32 @@ def assign(tree: TopicTree, profile: str, seed: int, claims: int) -> list[Assign
         for claim in topic.claims:
             truth = candidate.truth[claim.id]
             kind: Kind = rng.choice(("does not know", "misconception"))
-            evaded = candidate.grades[claim.id] == "Not answered"
-            if evaded:
-                kind = "does not know"
-            elif truth == "Met":
+            if truth == "Met":
                 kind = "correct"
             elif truth == "Partially met":
                 kind = "partly correct"
             elif profile == "misconception_prone":
                 kind = "misconception"
-            everything.append(Assignment(topic.id, claim, truth, kind, evaded))
+            evaded = candidate.grades[claim.id] == "Not answered"
+            asked: Kind = "does not know" if evaded else kind
+            everything.append(Assignment(topic.id, claim, truth, asked, evaded, kind))
     # The same claims for every profile, so that their results can be compared.
     picked = random.Random(seed).sample(range(len(everything)), min(claims, len(everything)))
     return [everything[place] for place in sorted(picked)]
+
+
+def if_nothing_skipped(assignments: Iterable[Assignment]) -> list[Assignment]:
+    """How the candidate would answer the skipped claims if they did not skip them (EVAL-3).
+
+    Without those where they would say that they do not know: that is what they are answered with
+    already. A misconception is one more answer, although its right grade is the same, because the
+    grader can take it for more.
+    """
+    return [
+        replace(a, kind=a.if_answered, evaded=False)
+        for a in assignments
+        if a.evaded and a.if_answered != a.kind
+    ]
 
 
 class Answerer:

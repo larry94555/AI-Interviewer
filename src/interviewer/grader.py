@@ -10,8 +10,8 @@ import logging
 import re
 import time
 from collections import defaultdict
-from collections.abc import Sequence
-from contextlib import suppress
+from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager, suppress
 from dataclasses import astuple, dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -410,9 +410,7 @@ class _Grader:
             return {}
 
     async def _grade_run(self, run: int, claims: list[AskedClaim]) -> None:
-        async with self._client.open_session(
-            ROLE, SYSTEM_PROMPT, GradeAnswer.model_json_schema()
-        ) as session:
+        async with open_grader(self._client) as session:
             for number, claim in enumerate(claims, start=1):
                 await self._grade_claim(session, run, claim)
                 print(f"Run {run}: {number} of {len(claims)}", flush=True)
@@ -430,17 +428,13 @@ class _Grader:
         evidence: tuple[Evidence, ...] = ()
         claim_id = claim.move.claim_id
         try:
-            answer, evidence = await ask_usable(
-                session,
-                self._prompt(claim),
-                GradeAnswer,
-                partial(find_quotes, claim.answers),
-                f"grade for claim {claim_id}",
-                retry,
+            text, source = self._texts[claim_id], self._sources.get(claim_id)
+            given, evidence = await grade_answers(
+                session, claim_id, text, source, claim.turns, retry
             )
-            self._add(claim, run, answer.grade, evidence)
+            self._add(claim, run, given, evidence)
             save_inputs(self._folder, self._inputs.values())
-            grade = answer.grade
+            grade = given
         finally:
             log_event(
                 logging.INFO if grade else logging.ERROR,
@@ -452,18 +446,6 @@ class _Grader:
                 retries=retries,
                 seconds=round(time.perf_counter() - start, 3),
             )
-
-    def _prompt(self, claim: AskedClaim) -> str:
-        claim_id = claim.move.claim_id
-        statement = f"{self._texts[claim_id]}\n"
-        if source := self._sources.get(claim_id):
-            statement += f"\n{source}\n"
-        said = "\n\n".join(_said(turn) for turn in claim.turns)
-        turns = " or ".join(str(turn.number) for turn in claim.answers)
-        return (
-            f"The statement:\n{marked(statement)}\n\n{said}\n\n"
-            f"Grade what the person said. Quotes can only be from turn {turns}."
-        )
 
     async def _state_scores(self) -> StatedScores:
         """What the grader makes of its grades, only for the gate to compare with (GRADE-5)."""
@@ -555,6 +537,44 @@ class _Grader:
             rows.append(f"{weight.topic.id}: {weight.points:.4f} points, {reached}")
             rows += [f"  {claim_id}: {', '.join(grades[claim_id])}" for claim_id in asked]
         return "\n".join(rows)
+
+
+def open_grader(client: ModelClient) -> AbstractAsyncContextManager[ModelSession]:
+    """A session for ``grade_answers``."""
+    return client.open_session(ROLE, SYSTEM_PROMPT, GradeAnswer.model_json_schema())
+
+
+async def grade_answers(
+    session: ModelSession,
+    claim_id: str,
+    text: str,
+    source: str | None,
+    turns: Sequence[Turn],
+    retry: Callable[[int], object],
+) -> tuple[Grade, tuple[Evidence, ...]]:
+    """The grade of one claim, by all that was said about it, with the person's words that show it.
+
+    ``source``: its lines of the content, if they are there. ``retry``: see ``ask_usable``.
+    """
+    answers = tuple(turn for turn in turns if turn.speaker == "user")
+    statement = f"{text}\n"
+    if source:
+        statement += f"\n{source}\n"
+    said = "\n\n".join(_said(turn) for turn in turns)
+    numbers = " or ".join(str(turn.number) for turn in answers)
+    prompt = (
+        f"The statement:\n{marked(statement)}\n\n{said}\n\n"
+        f"Grade what the person said. Quotes can only be from turn {numbers}."
+    )
+    answer, evidence = await ask_usable(
+        session,
+        prompt,
+        GradeAnswer,
+        partial(find_quotes, answers),
+        f"grade for claim {claim_id}",
+        retry,
+    )
+    return answer.grade, evidence
 
 
 def _said(turn: Turn) -> str:
