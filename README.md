@@ -58,6 +58,7 @@ interviewer grade C:\path\to\the\interview
 interviewer gate C:\path\to\the\interview
 interviewer audit verify C:\path\to\the\interview
 interviewer measure interview
+interviewer transcribe tests\fixtures\spoken_answer.wav
 interviewer end C:\path\to\the\interview
 interviewer harness simulate --profile core_only --runs 1000
 interviewer harness replay --policy adaptive --profile one_branch_deep
@@ -290,6 +291,18 @@ It does not change the app. The versions the app knows are in `src/interviewer/a
 `harness calibrate` fits a new correction of the chances on the training interviews of the last `harness run`. It does not call Claude. It compares the chance worked out for each topic with how often such chances were right, and finds the steps that come closest without ever turning a higher chance into a lower one. It uses only the interviews with the policy `adaptive`, which real interviews will use: how often a chance is right depends on when a policy leaves a topic, so the correction can make the chances of `goal_default` worse. It needs at least 1000 topics, about 60 `--runs` with every kind of candidate. It prints the steps and saves them in `harness\calibration.json` in the data folder, with what they were fitted on.
 
 This does not change the app either. Its versions are in `src/interviewer/accuracy_calibration`, and a new one is added in the same way, such as `accuracy_calibration_v3.json`. A version is only used with the priors and the scoring rule it was fitted for, so new priors need a new calibration. `v2` is the fit of `harness run --calibration none` with priors `v2` and the other default settings. `v1` belongs to priors `v1` and to the rule from before a skipped question counted as wrong, so it is refused now, and priors `v1` have no calibration. The correction holds on average over all kinds of candidates together. For one kind alone the chances can still be too high or too low, as the report shows. The policy `adaptive` compares topics by the chances without the correction, because a step hides what one more answer adds, but a topic has reached 90 only when the corrected chance, the one that is shown, has.
+
+## Speech to text
+
+The interview is typed so far. What will turn spoken answers into text can be tried on a recording:
+
+```
+interviewer transcribe tests\fixtures\spoken_answer.wav
+```
+
+The recording is one of a computer voice. The command makes no sound and does not call Claude. It takes the recording in as fast as it was spoken, and prints the text so far about once a second, each time with the seconds since the start. The last line has the final text and how long it took after the end. Whisper `base.en` does this on your computer, and no sound leaves it. The first time, it is downloaded from Hugging Face, about 150 MB; the voice benchmark below uses the same download. For a recording of your own, use a WAV file with 16-bit sound of one channel at 16000 Hz, such as those of the voice benchmark. With `--tree` and a `topics.json` file, Whisper is told the topics and the names from the code to expect.
+
+Whisper may take at most 3 seconds for the end of an answer, or longer if more than 15 seconds of it are still waiting. If that is not enough, the last text before it is used, and the command says that the end can be missing. The log has `stt.load`, `stt.partial` and `stt.final` with their times, never what was said.
 
 ## Voice benchmark
 

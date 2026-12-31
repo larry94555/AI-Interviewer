@@ -79,6 +79,16 @@ from interviewer.score import (
 from interviewer.scoring_inputs import GRADING_FILE, INPUTS_FILE
 from interviewer.server import ServerError, serve
 from interviewer.simulate import PROFILES, simulate
+from interviewer.speech import (
+    MODEL,
+    SECOND,
+    SpeechError,
+    Transcription,
+    key_terms,
+    load_speech,
+    play,
+    read_recording,
+)
 from interviewer.spike import questions_spike, session_spike
 from interviewer.summaries import summarize
 from interviewer.tier1 import RIGHT_GRADE, assign, open_answerer
@@ -196,6 +206,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="work out the scores again from the saved grades and report any difference",
     )
     verify.add_argument("interview", type=Path, help="the folder of the interview")
+    transcribe = commands.add_parser(
+        "transcribe", help="turn a recording into text while it plays, as in a spoken answer"
+    )
+    transcribe.add_argument(
+        "recording", type=Path, help="a WAV file: 16-bit sound of one channel at 16000 Hz"
+    )
+    transcribe.add_argument(
+        "--tree", type=Path, help="a topics.json file, whose terms Whisper should expect"
+    )
     measure = commands.add_parser("measure", help="measure the app against its targets")
     measure_commands = measure.add_subparsers(dest="measure_command", required=True)
     measured = measure_commands.add_parser(
@@ -412,6 +431,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             _show_score(args.tree, args.grades)
         elif args.command == "audit":
             _verify(args.interview)
+        elif args.command == "transcribe":
+            asyncio.run(_transcribe(args.recording, args.tree))
         elif args.command == "measure":
             _measure(config.settings, args.interview)
         elif args.command == "end":
@@ -467,6 +488,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         InterviewError,
         ModelError,
         ServerError,
+        SpeechError,
         TreeError,
     ) as error:
         print(f"interviewer: {error}", file=sys.stderr)
@@ -715,6 +737,26 @@ def _verify(folder: Path) -> None:
     print(f"Mastery Score: {now.mastery:.2f}")
     print(f"Accuracy Score: {now.accuracy:.2f}")
     print(f"identical: {SCORES_FILE} has the same scores, and the same numbers for every step")
+
+
+async def _transcribe(recording: Path, tree: Path | None) -> None:
+    sound = read_recording(recording)
+    terms = key_terms(load_tree(tree)) if tree else ""
+    if terms:
+        print(f"Key terms: {terms}")
+    print(f"Loading Whisper {MODEL} (the first time it is downloaded, about 150 MB)", flush=True)
+    hear = load_speech()
+    print(f"Playing {len(sound) / SECOND:.1f} s without sound", flush=True)
+    start = time.perf_counter()
+
+    def show(text: str) -> None:
+        print(f"{time.perf_counter() - start:5.1f} s  {text}", flush=True)
+
+    heard = await play(sound, Transcription(hear, terms, show))
+    late = time.perf_counter() - start - len(sound) / SECOND
+    print(f"Final text, {late:.2f} s after the end: {heard.text}")
+    if not heard.complete:
+        print("Whisper took too long, so the end of the text can be missing.")
 
 
 def _measure(settings: Settings, folder: Path | None) -> None:
