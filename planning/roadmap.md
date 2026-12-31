@@ -621,7 +621,7 @@ Voice in the real app, built on the measurements from R24 and R25: speech in and
 
 **Milestone test:** Larry does a full spoken interview: transcription, natural voice, barge in, spoken controls and speculative questions together, followed by the latency report and the end to end usage recheck.
 
-### R57. Streaming speech to text (Medium) · items VOICE-3, VOICE-8 (part 1), PLAT-1 (part 2) · Done in PRLINK
+### R57. Streaming speech to text (Medium) · items VOICE-3, VOICE-8 (part 1), PLAT-1 (part 2) · Done in [PR #75](https://github.com/larry94555/ai-interviewer/pull/75)
 - faster-whisper in the size chosen in R24, int8 on CPU, transcribing short chunks while the person speaks, with the topic tree's key terms as the prompt; fallbacks as listed in VOICE-3.
 - Model loaded once and kept warm.
 - The speech process switches off Windows' power saving for itself: with the browser busy it was 3 to 4 times slower without that (R24a).
