@@ -179,19 +179,60 @@ def if_nothing_skipped(assignments: Iterable[Assignment]) -> list[Assignment]:
     ]
 
 
+def about(question: str, claim: Claim, source: str) -> str:
+    """What the candidate and the check both get. ``source``: the lines of the claim."""
+    return (
+        f"The question:\n{marked(f'{question}\n')}\n\nThe statement:\n"
+        f"{marked(f'{claim.text}\n\n{source}\n')}\n\n"
+    )
+
+
+def how(kind: Kind) -> str:
+    return f"How this person answers. {_HOW[kind]}"
+
+
+def another(kind: Kind, wrong: Reading) -> str:
+    """Asks the candidate for another answer, as the check read the last one as another kind."""
+    return (
+        "Somebody who was not told how you should answer took that answer for "
+        f"{wrong.reads_as!r}, because:\n{marked(f'{wrong.why}\n')}\n\nWrite "
+        f"another answer to the same question. {_HOW[kind]}"
+    )
+
+
+class Candidate:
+    """Writes answers, and reads them as somebody who is not told how they should be."""
+
+    def __init__(self, answers: ModelSession, checks: ModelSession) -> None:
+        self._answers = answers
+        self._checks = checks
+
+    async def write(self, prompt: str) -> str:
+        def check(given: AnswerText) -> None:
+            if not given.answer.strip():
+                raise Unusable("\n  answer is empty")
+
+        given, _ = await ask_usable(
+            self._answers, prompt, AnswerText, check, "answer", lambda _: None
+        )
+        return given.answer
+
+    async def read(self, about: str, answer: str) -> Reading:
+        prompt = f"{about}The answer:\n{marked(f'{answer}\n')}"
+        reading, _ = await ask_usable(
+            self._checks, prompt, Reading, lambda _: None, "check of an answer", lambda _: None
+        )
+        return reading
+
+
 class Answerer:
     """Asks and answers in three conversations: the interviewer's, the candidate's, the check's."""
 
     def __init__(
-        self,
-        interviewer: Interviewer,
-        answers: ModelSession,
-        checks: ModelSession,
-        sources: Mapping[str, str],
+        self, interviewer: Interviewer, candidate: Candidate, sources: Mapping[str, str]
     ) -> None:
         self._interviewer = interviewer
-        self._answers = answers
-        self._checks = checks
+        self._candidate = candidate
         self._sources = sources
 
     async def answer(self, assignment: Assignment) -> ControlledAnswer:
@@ -204,17 +245,14 @@ class Answerer:
         refused: list[str] = []
         result: ControlledAnswer | None = None
         try:
-            question = about = prompt = ""
+            question = given = prompt = ""
             while True:
                 if not prompt:  # at first, or because the question was refused
                     question = await self._question(assignment, refused=question)
-                    about = (
-                        f"The question:\n{marked(f'{question}\n')}\n\nThe statement:\n"
-                        f"{marked(f'{claim.text}\n\n{self._sources[claim.id]}\n')}\n\n"
-                    )
-                    prompt = f"{about}How this person answers. {_HOW[kind]}"
-                answer = await self._write(prompt)
-                reading = await self._read(f"{about}The answer:\n{marked(f'{answer}\n')}")
+                    given = about(question, claim, self._sources[claim.id])
+                    prompt = given + how(kind)
+                answer = await self._candidate.write(prompt)
+                reading = await self._candidate.read(given, answer)
                 if reading.question == "fair" and reading.reads_as == kind:
                     break
                 if reading.question != "fair":
@@ -222,11 +260,7 @@ class Answerer:
                     prompt = ""
                 else:
                     refused.append(f"the answer reads as {reading.reads_as}")
-                    prompt = (
-                        "Somebody who was not told how you should answer took that answer for "
-                        f"{reading.reads_as!r}, because:\n{marked(f'{reading.why}\n')}\n\nWrite "
-                        f"another answer to the same question. {_HOW[kind]}"
-                    )
+                    prompt = another(kind, reading)
                 log_event(
                     logging.WARNING,
                     "tier1.check_failed",
@@ -260,21 +294,16 @@ class Answerer:
                 question = item.text
         return question
 
-    async def _write(self, prompt: str) -> str:
-        def check(given: AnswerText) -> None:
-            if not given.answer.strip():
-                raise Unusable("\n  answer is empty")
 
-        given, _ = await ask_usable(
-            self._answers, prompt, AnswerText, check, "answer", lambda _: None
-        )
-        return given.answer
-
-    async def _read(self, prompt: str) -> Reading:
-        reading, _ = await ask_usable(
-            self._checks, prompt, Reading, lambda _: None, "check of an answer", lambda _: None
-        )
-        return reading
+@asynccontextmanager
+async def open_candidate(client: ModelClient) -> AsyncIterator[Candidate]:
+    async with (
+        client.open_session(
+            ROLE, ANSWER_PROMPT + _DATA_ONLY, AnswerText.model_json_schema()
+        ) as answers,
+        client.open_session(ROLE, CHECK_PROMPT + _DATA_ONLY, Reading.model_json_schema()) as checks,
+    ):
+        yield Candidate(answers, checks)
 
 
 @asynccontextmanager
@@ -284,9 +313,6 @@ async def open_answerer(
     """``sources``: the lines of each claim, from ``claim_sources``."""
     async with (
         client.open_session(INTERVIEWER_ROLE, INTERVIEWER_PROMPT) as questions,
-        client.open_session(
-            ROLE, ANSWER_PROMPT + _DATA_ONLY, AnswerText.model_json_schema()
-        ) as answers,
-        client.open_session(ROLE, CHECK_PROMPT + _DATA_ONLY, Reading.model_json_schema()) as checks,
+        open_candidate(client) as candidate,
     ):
-        yield Answerer(Interviewer(questions, tree, sources), answers, checks, sources)
+        yield Answerer(Interviewer(questions, tree, sources), candidate, sources)

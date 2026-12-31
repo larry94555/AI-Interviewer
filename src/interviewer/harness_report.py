@@ -1,6 +1,7 @@
 """The HTML report of ``interviewer harness run`` (EVAL-6): one file that needs nothing else."""
 
 from collections.abc import Sequence
+from html import escape
 from itertools import groupby
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from interviewer.metrics import (
     average_gap,
 )
 from interviewer.policy import TARGET_ACCURACY
+from interviewer.summaries import save
 
 _STYLE = """
 :root { color-scheme: light dark; --page: #f9f9f9; --card: #ffffff; --ink: #191919;
@@ -46,6 +48,11 @@ svg text { fill: var(--soft); font: 11px system-ui, sans-serif; }
 """
 
 
+# Around the part about Tier 1, which has its own command, so that each command can write its part
+# and keep the other's.
+_TIER1_START, _TIER1_END = "<!-- Tier 1 -->\n", "<!-- End of Tier 1 -->\n"
+
+
 def write_report(
     file: Path,
     groups: Sequence[Metrics],
@@ -54,8 +61,12 @@ def write_report(
     seed: int,
     snapshot: ScoringSnapshot,
     results_sha256: str,
+    tier1: str = "",
 ) -> None:
-    """Write a report about these groups, which are in the order of their policies."""
+    """Write a report about these groups, which are in the order of their policies.
+
+    ``tier1``: the part about Tier 1, from ``tier1_part``.
+    """
     if groups:
         body = _guide(questions) + "".join(
             _policy_section(policy, list(profiles), questions in T2_QUESTIONS)
@@ -63,18 +74,58 @@ def write_report(
         )
     else:
         body = "<p>Nothing to report: no interview was held out. It takes at least 8 runs.</p>"
-    file.write_text(
-        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>Harness report</title>\n<style>{_STYLE}</style>\n</head>\n<body>\n"
-        "<h1>Harness report</h1>\n"
+    page = _page(
         f"<p>{runs} simulated interviews of up to {questions} questions for each policy and "
         f"kind of candidate, seed {seed}, scored with priors {snapshot.priors} "
         f"and calibration {snapshot.calibration}. Only the held out ones are measured here.</p>\n"
         f'<p class="note">SHA-256 of the results.jsonl it is about: {results_sha256}</p>\n'
-        f"{body}</body>\n</html>\n",
-        encoding="utf-8",
+        f"{body}{tier1}"
     )
+    file.write_text(page, encoding="utf-8")
+
+
+def _page(body: str) -> str:
+    return (
+        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>Harness report</title>\n<style>{_STYLE}</style>\n</head>\n<body>\n"
+        f"<h1>Harness report</h1>\n{body}</body>\n</html>\n"
+    )
+
+
+def tier1_part(report_file: Path) -> str:
+    """What a report has about Tier 1, to keep it in a new one. Empty if there is none."""
+    try:
+        page = report_file.read_text("utf-8")
+    except FileNotFoundError:
+        return ""
+    _, start, rest = page.partition(_TIER1_START)
+    part, end, _ = rest.partition(_TIER1_END)
+    return start + part + end if end else ""
+
+
+def write_tier1(report_file: Path, groups: Sequence[Metrics], questions: int, content: str) -> None:
+    """Put these groups in the report, in place of what it had about Tier 1. The rest stays."""
+    interviews = max(group.interviews for group in groups)
+    part = f"""{_TIER1_START}<section>
+<h2>Tier 1: interviews with Claude as the candidate</h2>
+<p>{interviews} interview{"s" if interviews > 1 else ""} of up to {questions} questions about
+{escape(content)}, with the real interviewer, grader and scoring gate. Claude answers as a candidate
+of each kind would, whose knowledge is known. The columns are those of the simulated interviews. M*
+takes the claims that were not asked from the Tier 1 reference, with one grade of the real grader
+for each.</p>
+<p class="note">With few interviews of a kind, its bias and error are mostly luck: the marks for T-2
+are then only a first look.</p>
+<div class="scroll">{_summary_table(groups, questions in T2_QUESTIONS)}</div>
+</section>
+{_TIER1_END}"""
+    try:
+        page = report_file.read_text("utf-8")
+    except FileNotFoundError:
+        page = _page("<p>No simulated interviews yet: <code>interviewer harness run</code>.</p>\n")
+    page = page.replace(tier1_part(report_file) or _TIER1_START, "")
+    body, end, rest = page.rpartition("</body>")
+    save(f"{body}{part}{end}{rest}".rstrip("\n"), report_file)
 
 
 def _guide(questions: int) -> str:

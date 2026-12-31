@@ -380,13 +380,16 @@ def create_interview(
     expected_questions: int,
     *,
     seed: int | None = None,
+    made_up_in: Path | None = None,
 ) -> Interview:
     """Make the folder of a new interview about the content of this workspace.
 
     ``TreeError``: its topic tree cannot be used, or is still to be looked over by the user.
+    ``made_up_in``: the folder for interviews with made up candidates, which are kept apart from
+    the user's. For those it does not matter whether the tree was looked over.
     """
     view = read_usable_tree(settings.content_dir, content)
-    if view.tree.needs_review:
+    if view.tree.needs_review and not made_up_in:
         raise TreeError(
             f"The topic tree of {content} is still to be looked over. Do that on the page Topic "
             "tree, say there that you have, and save it"
@@ -414,7 +417,8 @@ def create_interview(
         snapshot=SavedSnapshot(**asdict(snapshot_with(settings.accuracy_margin))),
     )
     # In local time, for the user.
-    folder = settings.interviews_dir / f"{created.astimezone():%Y-%m-%d-%H%M%S}-{content}"
+    interviews_dir = made_up_in or settings.interviews_dir
+    folder = interviews_dir / f"{created.astimezone():%Y-%m-%d-%H%M%S}-{content}"
     files = {
         TREE_FILE: tree.model_dump_json(indent=2, exclude_none=True) + "\n",
         TRANSCRIPT_FILE: "",
@@ -422,7 +426,7 @@ def create_interview(
         INFO_FILE: info.model_dump_json(indent=2) + "\n",  # last: without it, it is no interview
     }
     try:
-        settings.interviews_dir.mkdir(parents=True, exist_ok=True)
+        interviews_dir.mkdir(parents=True, exist_ok=True)
         folder.mkdir()
         for name, text in files.items():
             with (folder / name).open("xb") as file:

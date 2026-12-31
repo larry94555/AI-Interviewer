@@ -7,7 +7,7 @@ import json
 import logging
 import tempfile
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import cache
@@ -26,7 +26,7 @@ from interviewer.locks import LockError, one_at_a_time
 from interviewer.logs import log_event, only_warnings
 from interviewer.policy import INTERVIEW_POLICY, POLICIES, TARGET_ACCURACY, PolicyRun
 from interviewer.score import Grade, mastery_score, topic_scores
-from interviewer.simulate import simulate
+from interviewer.simulate import SimulatedCandidate, simulate
 from interviewer.tree import TopicTree, synthetic_tree
 
 # Of every 10 runs, the last 3 are held out: nothing may be fitted on them (EVAL-4).
@@ -41,6 +41,8 @@ MAX_TOPICS = 60
 # The estimated number of questions is checked in the held out ones of the first runs only, because
 # that takes far longer than the interview itself.
 ESTIMATE_RUNS = 200
+
+PUBLISHING_LOCK = "publishing.lock"  # beside the results and the report
 
 Split = Literal["training", "held_out"]
 
@@ -149,25 +151,66 @@ def _interview(
     tree = synthetic_tree(seed)
     (candidate,) = simulate(tree, profile, 1, seed)
     policy_run = PolicyRun(POLICIES[policy], tree, seed, questions, snapshot)
-    progress = RunningAccuracy(tree, snapshot)
-    questions_to_target = None
     grades: dict[str, Grade] = {}
     while policy_run.move is not None and len(grades) < questions:
-        move = policy_run.move
-        answer = candidate.ask(move.claim_id)
+        answer = candidate.ask(policy_run.move.claim_id)
         grades |= answer
-        progress.add(move.topic_id, answer[move.claim_id])
-        if questions_to_target is None and progress.score >= TARGET_ACCURACY:
-            questions_to_target = len(grades)
         policy_run.answer(*answer.values())
+    check_estimate = (
+        policy == INTERVIEW_POLICY and split_of(run) == "held_out" and run <= ESTIMATE_RUNS
+    )
+    return measure(
+        tree,
+        candidate,
+        grades,
+        snapshot,
+        policy=policy,
+        profile=profile,
+        run=run,
+        batch_runs=batch_runs,
+        batch_seed=batch_seed,
+        split=split_of(run),
+        seed=seed,
+        questions=questions,
+        estimate_checks=check_estimates(policy, tree, candidate, seed, questions, snapshot)
+        if check_estimate
+        else (),
+    )
+
+
+def measure(
+    tree: TopicTree,
+    candidate: SimulatedCandidate,
+    grades: Mapping[str, Grade],
+    snapshot: ScoringSnapshot,
+    *,
+    policy: str,
+    profile: str,
+    run: int,
+    batch_runs: int,
+    batch_seed: int,
+    split: Split,
+    seed: int,
+    questions: int,
+    estimate_checks: tuple[EstimateCheck, ...] = (),
+) -> RunResult:
+    """Compare the scores of an interview with what is known of the candidate.
+
+    ``grades``: of the claims asked, in the order asked. ``candidate`` needs the grades of the
+    topics that were reached only, but the truth of every claim.
+    """
+    topic_of = {claim.id: topic.id for _, topic in tree.walk() for claim in topic.claims}
+    progress = RunningAccuracy(tree, snapshot)
+    questions_to_target = None
+    for number, (claim_id, grade) in enumerate(grades.items(), start=1):
+        progress.add(topic_of[claim_id], grade)
+        if questions_to_target is None and progress.score >= TARGET_ACCURACY:
+            questions_to_target = number
     scores = topic_scores(tree, grades)
     result = accuracy(scores, snapshot)
     pool_claims = [c.id for s in scores if s.reached for c in s.weight.topic.claims]
     pools = topic_scores(tree, {claim: candidate.grades[claim] for claim in pool_claims})
     if_answered = topic_scores(tree, {claim: candidate.full_grades[claim] for claim in pool_claims})
-    check_estimate = (
-        policy == INTERVIEW_POLICY and split_of(run) == "held_out" and run <= ESTIMATE_RUNS
-    )
     reached_pools = [pool for pool in pools if pool.reached]  # the topics of result, in order
     return RunResult(
         policy=policy,
@@ -175,7 +218,7 @@ def _interview(
         run=run,
         batch_runs=batch_runs,
         batch_seed=batch_seed,
-        split=split_of(run),
+        split=split,
         seed=seed,
         tree_topics=len(scores),
         questions=questions,
@@ -201,9 +244,7 @@ def _interview(
             )
             for topic, pool in zip(result.topics, reached_pools, strict=True)
         ),
-        estimate_checks=check_estimates(policy, tree, candidate, seed, questions, snapshot)
-        if check_estimate
-        else (),
+        estimate_checks=estimate_checks,
     )
 
 
@@ -230,6 +271,19 @@ def save_batches(
 
 
 @contextmanager
+def changing_report(report_file: Path) -> Iterator[None]:
+    """While no other run changes the report."""
+    try:
+        report_file.parent.mkdir(parents=True, exist_ok=True)
+        with one_at_a_time(report_file.parent / PUBLISHING_LOCK):
+            yield
+    except LockError as error:
+        raise HarnessError(str(error)) from error
+    except (OSError, UnicodeDecodeError) as error:
+        raise HarnessError(f"cannot change {report_file}: {error}") from error
+
+
+@contextmanager
 def publishing(results_file: Path, report_file: Path) -> Iterator[tuple[Path, Path]]:
     """Gives two paths to write to. Their files replace the earlier two once both are complete.
 
@@ -244,7 +298,7 @@ def publishing(results_file: Path, report_file: Path) -> Iterator[tuple[Path, Pa
             results = Path(unfinished, results_file.name)
             report = Path(unfinished, report_file.name)
             yield results, report
-            with one_at_a_time(folder / "publishing.lock"):
+            with one_at_a_time(folder / PUBLISHING_LOCK):
                 report_file.unlink(missing_ok=True)
                 results.replace(results_file)
                 report.replace(report_file)

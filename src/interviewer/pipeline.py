@@ -12,7 +12,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from interviewer.config import ConfigError, Settings
-from interviewer.gate import run_gate
+from interviewer.gate import GateResult, run_gate
 from interviewer.grader import NotRegraded, grade_interview, regrade
 from interviewer.ingest import ContentError
 from interviewer.interview_store import InterviewError
@@ -22,6 +22,29 @@ from interviewer.model_config import ModelConfig
 from interviewer.results import Step, saved_state
 from interviewer.tree import TreeError
 from interviewer.usage import CapReached
+
+
+async def grade_and_score(
+    client: ModelClient,
+    models: ModelConfig,
+    settings: Settings,
+    folder: Path,
+    at: Callable[[Step], None],
+) -> GateResult:
+    """Do what is not done yet for the interview in this folder. ``at`` hears of each step.
+
+    ``NotRegraded``: rejected grades are not made again, and the provisional scores are saved.
+    """
+    at("grading")
+    await grade_interview(client, models, settings, folder)
+    at("scoring")
+    result = run_gate(folder)
+    if result.only_grades_failed:
+        at("regrading")
+        if await regrade(client, models, settings, folder, result):
+            at("scoring")
+            result = run_gate(folder)
+    return result
 
 
 class Pipeline:
@@ -103,16 +126,7 @@ class Pipeline:
 
         problem = None
         try:
-            client = self._new_client()
-            at("grading")
-            await grade_interview(client, self._models, self._settings, folder)
-            at("scoring")
-            result = run_gate(folder)
-            if result.only_grades_failed:
-                at("regrading")
-                if await regrade(client, self._models, self._settings, folder, result):
-                    at("scoring")
-                    run_gate(folder)
+            await grade_and_score(self._new_client(), self._models, self._settings, folder, at)
         except NotRegraded as reason:  # the scores are saved, so this is done
             self._refusals[name] = str(reason)
         except asyncio.CancelledError:  # only ``stop`` does that
