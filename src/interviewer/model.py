@@ -15,10 +15,11 @@ class ModelError(Exception):
 class UnusableAnswer(ModelError):
     """Claude did answer, but never in a way that the app can use. Another model might."""
 
-    def __init__(self, message: str, usage: Counter[str] | None = None) -> None:
+    def __init__(self, message: str, usage: Counter[str] | None = None, lookups: int = 0) -> None:
         super().__init__(message)
         # As in ``Reply``, of a call that ended with this error instead of one.
         self.usage = usage or Counter()
+        self.lookups = lookups
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,8 @@ class ModelSession(Protocol):
         A session with a schema streams no text, only the ``Reply``. The ``Reply`` ends the
         call: read up to it, also after an interrupt, before sending the next prompt. Closing
         the session ends a running call without one; reading its stream further is an error.
-        Raises ``ModelError`` when Claude does not answer.
+        Raises ``ModelError`` when Claude does not answer. After an ``UnusableAnswer`` the session
+        can be used again.
         """
         ...
 

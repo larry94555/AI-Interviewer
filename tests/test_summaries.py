@@ -11,6 +11,7 @@ from interviewer import cli, locks, summaries
 from interviewer.cli import main
 from interviewer.config import load_config
 from interviewer.ingest import ingest
+from interviewer.model import UnusableAnswer
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.summaries import CHUNK_CHARS, Chunk, split, summarize
 from interviewer.usage import calls_today
@@ -90,7 +91,7 @@ def workspace(tmp_path: Path) -> Path:
 def run(
     monkeypatch: pytest.MonkeyPatch,
     workspace: Path,
-    *answers: dict[str, Any],
+    *answers: ScriptedAnswer,
     delay: float = 0,
     lookups: int = 0,
 ) -> tuple[int, FakeModelClient]:
@@ -179,7 +180,8 @@ def test_a_run_that_stops_keeps_what_is_done(
     capsys: pytest.CaptureFixture[str],
     bad: dict[str, Any],
 ) -> None:
-    code, _ = run(monkeypatch, workspace, answer("a/one.md", (1, 1)), bad)
+    code, client = run(monkeypatch, workspace, answer("a/one.md", (1, 1)), *[bad] * 3)
+    assert len(client.prompts) == 4  # the second part 3 times
     output = capsys.readouterr()
     assert code == 1
     assert "Claude gave no" in output.err and "of part 2" in output.err
@@ -187,6 +189,46 @@ def test_a_run_that_stops_keeps_what_is_done(
     assert len(saved(workspace)) == 1
     code, client = run(monkeypatch, workspace, answer("b/two.md", (1, 1)))
     assert (code, len(client.prompts), len(saved(workspace))) == (0, 1, 2)
+
+
+def test_a_summary_with_only_wrong_pointers_is_asked_for_again(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Claude once gave 33 points for a part, and none of them led to its lines."""
+    wrong = answer("docs/b/two.md", *[(1, 1)] * 33)
+    right = answer("b/two.md", (7, 7))
+    given = (answer("a/one.md", (1, 1)), wrong, right)
+    code, client = run(monkeypatch, workspace, *given, lookups=1)
+    assert (code, len(client.prompts)) == (0, 3)
+    again = client.prompts[2][1]
+    assert "none of the 33 points" in again
+    assert 'the first one: "docs/b/two.md", lines 1 to 1.' in again
+    assert again.count('\n  "b/two.md", lines 1 to 2501\n') == 1
+    assert saved(workspace)[1]["points"] == right["points"]
+    log = workspace.parents[1] / "logs" / "interviewer.log"
+    events = [json.loads(line) for line in log.read_text("utf-8").splitlines()]
+    (retry,) = (event for event in events if event["event"] == "topic.chunk.retry")
+    assert (retry["part"], retry["attempt"], retry["wrong_pointers"]) == (2, 1, 33)
+    (end,) = (e for e in events if e["event"] == "topic.chunk.end" and e["part"] == 2)
+    assert (end["retries"], end["lookups"], end["points"], end["finished"]) == (1, 2, 1, True)
+
+
+def test_a_summary_that_claude_code_gave_up_on_is_asked_for_again(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gave_up = UnusableAnswer("Claude did not answer in the form that was asked for")
+    wrong, right = answer("docs/b/two.md", (1, 1)), answer("b/two.md", (7, 7))
+    given = (answer("a/one.md", (1, 1)), wrong, gave_up, right)
+    code, client = run(monkeypatch, workspace, *given, lookups=1)
+    assert (code, len(client.prompts)) == (0, 4)
+    assert "not answer in the form that was asked for" in client.prompts[3][1]
+    assert saved(workspace)[1]["points"] == right["points"]
+    log = workspace.parents[1] / "logs" / "interviewer.log"
+    events = [json.loads(line) for line in log.read_text("utf-8").splitlines()]
+    retries = [event for event in events if event["event"] == "topic.chunk.retry"]
+    assert [event["wrong_pointers"] for event in retries] == [1, 0]
+    (end,) = (e for e in events if e["event"] == "topic.chunk.end" and e["part"] == 2)
+    assert (end["retries"], end["lookups"], end["finished"]) == (2, 3, True)
 
 
 def test_a_summary_that_used_other_files_is_made_again_when_any_changes(

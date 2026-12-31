@@ -6,6 +6,7 @@ from typing import Any
 
 import claude_agent_sdk as sdk
 import pytest
+from pydantic import BaseModel
 
 from interviewer import agent_sdk
 from interviewer.agent_sdk import AgentSdkClient
@@ -15,6 +16,7 @@ from interviewer.logs import setup_logging
 from interviewer.model import ModelError, Reply, UnusableAnswer
 from interviewer.model_config import load_model_config
 from interviewer.read_guard import ReadGuard
+from interviewer.usable import ask_usable
 from interviewer.usage import CapReached
 
 PLAN = {"apiProvider": "firstParty", "subscriptionType": "Claude Max"}
@@ -229,6 +231,50 @@ def test_missing_structured_output_is_an_error(tmp_path: Path, fake: FakeSdk) ->
         with pytest.raises(UnusableAnswer, match=message) as error:
             ask(tmp_path, "Grade it", schema={"type": "object"})
         assert error.value.usage["output_tokens"] == 7
+
+
+def test_an_unusable_answer_says_what_was_looked_up_and_the_session_goes_on(
+    tmp_path: Path, fake: FakeSdk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gave_up = result(subtype="error_max_structured_output_retries", is_error=True)
+    fake.answers = [[gave_up], [result()], [result(structured_output={"answer": "Yes"})]]
+    monkeypatch.setattr(ReadGuard, "lookups", property(lambda _: 2, lambda *_: None), raising=False)
+    replies: list[Reply] = []
+    retries: list[int] = []
+
+    class Form(BaseModel):
+        answer: str
+
+    async def run() -> str:
+        client = AgentSdkClient(load_model_config(tmp_path))
+        async with client.open_session("interviewer", "", {}, tmp_path) as session:
+            given, _ = await ask_usable(
+                session, "What?", Form, lambda _: None, "answer", retries.append, replies.append
+            )
+        return given.answer
+
+    assert asyncio.run(run()) == "Yes"
+    assert ([reply.lookups for reply in replies], retries) == ([2, 2, 2], [1, 2])
+
+
+@pytest.mark.parametrize("error", [ModelError("no connection"), CapReached("no calls left")])
+def test_other_errors_are_not_asked_again(error: Exception) -> None:
+    prompts: list[str] = []
+
+    class Session:
+        async def send(self, prompt: str) -> AsyncIterator[str | Reply]:
+            prompts.append(prompt)
+            raise error
+            yield ""
+
+        async def interrupt(self) -> None: ...
+
+    class Form(BaseModel):
+        answer: str
+
+    with pytest.raises(type(error), match=str(error)):
+        asyncio.run(ask_usable(Session(), "What?", Form, lambda _: None, "answer", lambda _: None))
+    assert prompts == ["What?"]
 
 
 def test_interrupt_ends_the_answer_and_the_session_goes_on(tmp_path: Path, fake: FakeSdk) -> None:

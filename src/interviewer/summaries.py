@@ -21,9 +21,10 @@ from interviewer.ingest import ContentError, copy_content
 from interviewer.jobs import work_through
 from interviewer.locks import when_free
 from interviewer.logs import log_event
-from interviewer.model import ModelClient, ModelError, Reply
+from interviewer.model import ModelClient, Reply
 from interviewer.model_config import ALL_MODELS, ModelConfig
 from interviewer.read_guard import MAX_CALLS
+from interviewer.usable import Unusable, ask_usable
 
 ROLE = "chunk_summarizer"
 CHUNK_CHARS = 40_000  # with headers and line numbers; about 10,000 tokens, as in Gate 2
@@ -240,25 +241,39 @@ async def _ask(
     )
     points: list[Point] = []
     wrong = 0
-    finished = False
-    data = None
+    retries = 0
     lookups = 0
+    finished = False
+
+    def read(answer: Summary) -> list[Point]:
+        nonlocal points, wrong
+        points = [point for point in answer.points if chunk.holds(point)]
+        wrong = len(answer.points) - len(points)
+        if not answer.summary.strip():
+            raise Unusable("\n  the summary is empty")
+        # A part with little in it may have no points, but not only wrong ones.
+        if wrong and not points:
+            raise Unusable(_why_wrong(chunk, answer.points))
+        return points
+
+    def replied(reply: Reply) -> None:
+        nonlocal points, wrong, lookups
+        points, wrong = [], 0  # of an earlier attempt
+        lookups += reply.lookups
+
+    def retry(attempt: int) -> None:
+        nonlocal retries
+        retries += 1
+        log_event(
+            logging.WARNING, "topic.chunk.retry", part=number, attempt=attempt, wrong_pointers=wrong
+        )
+
     try:
         schema = Summary.model_json_schema()
         async with client.open_session(ROLE, SYSTEM_PROMPT, schema, copy) as session:
-            async for item in session.send(marked(chunk.text)):
-                if isinstance(item, Reply):
-                    data, lookups = item.data, item.lookups
-        try:
-            answer = Summary.model_validate(data)
-        except ValidationError as error:
-            raise ModelError(f"Claude gave no usable summary of part {number}") from error
-        points = [point for point in answer.points if chunk.holds(point)]
-        wrong = len(answer.points) - len(points)
-        # A part with little in it may have no points, but not only wrong ones.
-        if not answer.summary.strip() or (wrong and not points):
-            raise ModelError(
-                f"Claude gave no summary of part {number} with points that lead to its lines"
+            what = f"summary of part {number}"
+            answer, _ = await ask_usable(
+                session, marked(chunk.text), Summary, read, what, retry, replied
             )
         finished = True
         return ChunkSummary(
@@ -274,10 +289,27 @@ async def _ask(
             part=number,
             points=len(points),
             wrong_pointers=wrong,
+            retries=retries,
             lookups=lookups,
             seconds=round(time.perf_counter() - start, 3),
             finished=finished,
         )
+
+
+def _why_wrong(chunk: Chunk, points: list[Point]) -> str:
+    """For Claude, when no point can be used: the first one, and what the pointers can be."""
+    first = points[0]
+    file = json.dumps(first.file, ensure_ascii=False)
+    spans = "".join(
+        f"\n  {json.dumps(span.file, ensure_ascii=False)}, lines {span.first_line} to "
+        f"{span.last_line}"
+        for span in chunk.spans
+    )
+    return (
+        f"\n  none of the {len(points)} points has a text and leads to lines of this part, such as "
+        f"the first one: {file}, lines {first.first_line} to {first.last_line}. The files must be "
+        f"named exactly like this, with lines in these ranges:{spans}"
+    )
 
 
 def side_by_side(models: ModelConfig, model: str) -> int:
