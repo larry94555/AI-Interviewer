@@ -10,8 +10,7 @@ from interviewer.ask import ROLE, Asked, Exchange, Interviewer, claim_sources
 from interviewer.ask import SYSTEM_PROMPT as INTERVIEWER_PROMPT
 from interviewer.model import ModelClient, ModelError, ModelSession, Reply
 from interviewer.policy import INTERVIEW_POLICY, POLICIES, PolicyRun
-from interviewer.tree import TreeError
-from interviewer.tree_edit import read_tree
+from interviewer.tree_edit import read_usable_tree
 
 TURNS = 10
 SYSTEM_PROMPT = (
@@ -86,10 +85,7 @@ async def questions_spike(client: ModelClient, workspace: Path, questions: int) 
     the step if Claude asks about the same claim again.
     """
     folder = workspace.resolve()
-    view = read_tree(folder.parent, folder.name)
-    if view.problems:
-        listed = "".join(f"\n  {problem}" for problem in view.problems)
-        raise TreeError(f"The topic tree of {folder.name} must be corrected first:{listed}")
+    view = read_usable_tree(folder.parent, folder.name)
     sources = claim_sources(folder, view.tree)
     claims = {claim.id: claim.text for _, topic in view.tree.walk() for claim in topic.claims}
     run = PolicyRun(POLICIES[INTERVIEW_POLICY], view.tree, secrets.randbelow(2**32), questions)

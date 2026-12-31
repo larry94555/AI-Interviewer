@@ -108,19 +108,23 @@ Use the log line names the roadmap item lists. Don't log inside pure functions o
 
 ## 10. Manual test steps (code changes only)
 
-Every code PR tells the owner how to test it by hand:
+Every code PR tells the owner how to test it by hand. The steps are **complete and need no thinking**, so that the owner can look at the results and not at the setup (Larry, 2026-12-31):
 
-1. How to get the branch.
-2. How to start the app.
-3. The steps to exercise the change, matching the roadmap item's **Can show** line.
-4. Exactly what to see in the UI, or the exact text of the log line, that shows the code ran.
+- Every command can be pasted as it is, from opening the shell in the repository's folder on. **No placeholders**, such as `C:\path\to\the\workspace`: the steps make or find what the test needs, such as a workspace, and keep a path that is only known then in a variable.
+- Each step says what to expect, and about how many Claude calls it makes if it makes any.
+- What was not run by the assistant, such as a command for a shell it does not have, is named.
+
+The steps, in this order:
+
+1. Get the branch and bring the virtual environment up to date.
+2. **Run the full check command**, to find regressions. Always, also when the assistant ran it already, because the owner's computer can differ. Say what its last line must be.
+3. Make or find what the test needs, and start the app if the change is in it.
+4. Exercise the change, matching the roadmap item's **Can show** line.
+5. Exactly what to see in the UI, or the exact text of the log line, that shows the code ran.
 
 ### 10.1 Getting the branch
 
-Give both cases, labeled. The owner runs **one** of them, never both:
-
-- The branch is **new** to the owner's machine: `git fetch origin`, then `git checkout <branch>`.
-- The owner **already has** the branch: `git checkout <branch>`, then `git pull --ff-only`.
+One block that works whether or not the owner already has the branch: `git fetch origin`, then `git checkout <branch>`, then `git pull --ff-only`.
 
 ### 10.2 Shells
 
@@ -187,13 +191,12 @@ Checks run: check command summary, coverage NN%; screenshots for UI changes.
 Pending manual checks: what the owner still has to run, or "None".
 Planning or docs only: "No code changes." and the document checks run.
 
-## How to test manually        <!-- code changes only -->
-1. Get the branch (run one):
-   - New to your machine: `git fetch origin` then `git checkout <branch>`
-   - Already have it: `git checkout <branch>` then `git pull --ff-only`
-2. Start the app (one block per shell when they differ).
-3. Steps to exercise the change.
-4. What to see in the UI, or the exact log line.
+## How to test manually        <!-- code changes only; every command can be pasted, no placeholders -->
+1. Get the branch and update the environment (one block per shell when they differ).
+2. Run the check command. Expect: its last line.
+3. Make or find what the test needs; start the app if needed.
+4. Steps to exercise the change.
+5. What to see in the UI, or the exact log line.
 
 ## Action Needed               <!-- only when the owner must act outside the code -->
 1. Steps in order, with where to click or what to type.
@@ -209,7 +212,7 @@ Planning or docs only: "No code changes." and the document checks run.
 - [ ] Technical choices under Choices made; owner decisions asked one at a time and recorded
 - [ ] Code: tests added, coverage reported (shortfall explained), check command passes (or a documented baseline failure), logging in place
 - [ ] Proof: checks run separated from pending manual checks; nothing claimed that wasn't run
-- [ ] Code: manual test steps with both git cases labeled, each shell, and what to look for
+- [ ] Code: manual test steps that can be pasted as they are, without placeholders, for each shell; the full check command is one of them; each says what to expect
 - [ ] Action Needed section if the owner must act outside the code
 - [ ] Roadmap and `features.md` updated as in section 12; arithmetic checked and stated
 - [ ] Every GitHub post starts with the assistant's prefix; every review comment answered; nothing resolved by the assistant

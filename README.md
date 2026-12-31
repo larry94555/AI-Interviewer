@@ -61,6 +61,7 @@ interviewer end C:\path\to\the\interview
 interviewer harness simulate --profile core_only --runs 1000
 interviewer harness replay --policy adaptive --profile one_branch_deep
 interviewer harness run
+interviewer harness answers C:\path\to\the\workspace --profile uniform_partial
 interviewer harness fit
 interviewer harness calibrate
 ```
@@ -257,6 +258,8 @@ It also writes `harness\report.html`, beside the results. Open it in a browser t
 - whether the confidence in each topic can be trusted: of the topics given a 70% chance, about 70% should turn out right. Each plot compares the chance stated with how often it was right, and the gray strip is the target. A band of chances with fewer than 100 topics is not judged, and the result is `open` as long as one is left and no other band misses. `Average gap` sums a group up in one number: how far, in points, the chance stated for a topic is from how often its band was right. The two columns before it show the same for the uniform prior and for the fitted priors without the calibration, so that the three show what each step changed.
 
 The report names the SHA-256 of the `results.jsonl` it is about. To check that the two belong together, compare it with `certutil -hashfile results.jsonl SHA256`.
+
+`harness answers` makes the answers with which the real grader will be tested. **It calls Claude**, 3 to 9 times for each claim, so 30 to 90 times by default. Give it a workspace with a topic tree and a kind of candidate. For each claim the interviewer asks its question, and Claude, which is given the claim, answers in the way that fits what this candidate knows: `correct`, `partly correct`, `does not know` or `misconception`. Then a second conversation, which is not told that way, says what the answer reads as, and whether the question is fair. What only the question says does not count as knowledge. If the answer reads as something else, it is written again; if the question gives the answer away or does not test the claim, another one is asked. After 3 tries in all the claim is dropped. `(skips it)` marks a claim that an evasive candidate would not answer: here they say that they do not know, in place of silence. It prints each claim with its question, its answer and the check, and how many were dropped. Nothing is saved yet. `--claims` sets how many claims are picked at random from the whole tree (10 by default), and `--seed` picks other claims and another candidate. The same seed picks the same claims for every kind of candidate, but Claude's words differ each time.
 
 `harness fit` fits new priors for the Accuracy Score on the training interviews of the last `harness run`: for each level of the tree, the starting assumption that makes the grades given there most likely. It does not call Claude. It prints them and saves them in `harness\priors.json` in the data folder, with what they were fitted on: the settings of that run, to repeat it, and the SHA-256 of its results. A level keeps the uniform prior, where every grade is equally likely, if it has fewer than 100 topics with 2 answers or more, or if its topics settle no prior. The output then gives the reason.
 

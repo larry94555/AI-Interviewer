@@ -24,6 +24,7 @@ from interviewer.accuracy import (
     latest_calibration,
 )
 from interviewer.agent_sdk import AgentSdkClient
+from interviewer.ask import claim_sources
 from interviewer.audit import AUDIT_FILES, CHECKS_FILE
 from interviewer.calibration import NOT_CALIBRATED
 from interviewer.calibration_fit import fit_calibration
@@ -58,6 +59,7 @@ from interviewer.server import ServerError, serve
 from interviewer.simulate import PROFILES, simulate
 from interviewer.spike import questions_spike, session_spike
 from interviewer.summaries import summarize
+from interviewer.tier1 import assign, open_answerer
 from interviewer.topic_build import build_topics
 from interviewer.topic_plan import Plan, plan_topics
 from interviewer.transcript_page import PAGE_FILE
@@ -71,6 +73,7 @@ from interviewer.tree import (
     synthetic_tree,
     topic_weights,
 )
+from interviewer.tree_edit import read_usable_tree
 from interviewer.usage import CappedModelClient, CapReached, calls_today
 from interviewer.verify import verify_scores
 
@@ -231,6 +234,22 @@ def build_parser() -> argparse.ArgumentParser:
             choices=[NOT_CALIBRATED, *CALIBRATIONS],
             help="the version of its calibration (default: the latest for the priors)",
         )
+    answers = harness_commands.add_parser(
+        "answers",
+        help="have Claude ask about your content and answer as a made up candidate of one kind, to "
+        "test the grader with (3 to 9 Claude calls for each claim)",
+    )
+    answers.add_argument("workspace", type=Path, help="the workspace folder, with a topic tree")
+    answers.add_argument("--profile", required=True, choices=PROFILES, help="the kind of candidate")
+    answers.add_argument(
+        "--claims",
+        type=_count,
+        default=10,
+        help="how many claims, picked at random from the whole tree (default: 10)",
+    )
+    answers.add_argument(
+        "--seed", type=int, default=1, help="another number gives another candidate and claims"
+    )
     harness_commands.add_parser(
         "fit", help="fit new priors for the Accuracy Score on the training runs of the last run"
     )
@@ -312,7 +331,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "end":
             _end(args.interview)
         elif args.command == "harness":
-            if args.harness_command == "replay":
+            if args.harness_command == "answers":
+                pick = (args.profile, args.seed, args.claims)
+                asyncio.run(_show_answers(new_client(), models, args.workspace, *pick))
+            elif args.harness_command == "replay":
                 snapshot = _snapshot(args.priors, args.calibration)
                 _show_replay(args.policy, args.profile, args.questions, args.seed, snapshot)
             elif args.harness_command == "fit":
@@ -752,6 +774,39 @@ def _show_replay(
         print(f"{number:4}  {move.claim_id:<11}{grade:<15}{move.reason}")
         run.answer(grade)
     print(f"Asked: {number} of {questions} questions")
+
+
+async def _show_answers(
+    client: ModelClient, models: ModelConfig, workspace: Path, profile: str, seed: int, claims: int
+) -> None:
+    folder = workspace.resolve()
+    tree = read_usable_tree(folder.parent, folder.name).tree
+    sources = claim_sources(folder, tree)
+    assignments = assign(tree, profile, seed, claims)
+    print(f"Profile: {profile}, {PROFILES[profile].about}")
+    print(f"Claims: {len(assignments)} of {len(sources)}")
+    print(
+        f"The questions are from {models.model_for('interviewer')}, the answers and their check "
+        f"from {models.model_for('tier1_answerer')}",
+        flush=True,
+    )
+    results = []
+    async with open_answerer(client, tree, sources) as answerer:
+        for number, assignment in enumerate(assignments, start=1):
+            result = await answerer.answer(assignment)
+            results.append(result)
+            print(f"\n{number}. Claim {assignment.claim.id}: {assignment.claim.text}")
+            skips = " (skips it)" if assignment.evaded else ""
+            print(f"   Truly: {assignment.truth}. To answer: {assignment.kind}{skips}")
+            print(f"   Question: {' '.join(result.question.split())}")
+            print(f"   Answer: {' '.join(result.answer.split())}")
+            for problem in result.refused:
+                print(f"   Refused: {problem}")
+            print(f"   Check: {'OK' if result.matches else 'DROPPED'}", flush=True)
+    dropped = sum(not result.matches for result in results)
+    again = sum(result.matches and bool(result.refused) for result in results)
+    print(f"\nAnswers that can be used: {len(results) - dropped} of {len(results)}")
+    print(f"Right only after another try: {again}, dropped: {dropped}")
 
 
 def _run_harness(
