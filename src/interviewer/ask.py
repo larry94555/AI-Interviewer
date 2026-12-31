@@ -199,12 +199,20 @@ class Interviewer:
         self._claims = {claim.id: claim for _, topic in tree.walk() for claim in topic.claims}
         self._sources = sources
 
-    def first_question(self, move: Move) -> AsyncGenerator[str | Asked]:
-        """Stream the greeting with the question, then one ``Asked``."""
+    def first_question(self, move: Move, refused: str = "") -> AsyncGenerator[str | Asked]:
+        """Stream the greeting with the question, then one ``Asked``.
+
+        ``refused``: a question about the claim that cannot be used, so that another one comes.
+        """
         prompt = (
             "The interview starts now, so there is no answer to grade.\n\n"
             f"Ask about this statement:\n{self._statement(move.claim_id)}"
         )
+        if refused:
+            prompt += (
+                "\n\nThis question cannot be used, because it gives the statement away or does not "
+                f"test it. Ask another one:\n{marked(f'{refused}\n')}"
+            )
         return self._turn(prompt, move.claim_id, claims=[move.claim_id])
 
     def next_question(

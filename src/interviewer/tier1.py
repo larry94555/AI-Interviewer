@@ -1,8 +1,8 @@
 """Tier 1 controlled answers (EVAL-2): Claude answers as a candidate whose knowledge is known.
 
 A profile says for each claim how to answer. A second conversation, which is not told that, reads
-each answer, and one that reads as something else is written again or dropped. So the real grader
-can be tested on answers whose right grade is known.
+each answer, and one that reads as something else is written again or dropped. So is a question that
+gives the answer away. So the real grader can be tested on answers whose right grade is known.
 """
 
 import logging
@@ -28,7 +28,7 @@ from interviewer.topic_plan import Unusable, ask_usable
 from interviewer.tree import Claim, TopicTree
 
 ROLE = "tier1_answerer"
-ANSWERS = 3  # to one question, the first one included; then the claim is dropped
+TRIES = 3  # for one claim, each with a new answer or a new question; then it is dropped
 
 # How to answer about a claim. The right grade of the last two is Not met.
 Kind = Literal["correct", "partly correct", "does not know", "misconception"]
@@ -52,6 +52,8 @@ that show it, and how this person answers. Write their answer in exactly that wa
 grade is right is measured by it.
 
 - Answer the question as people talk: one to four sentences of plain text, in your own words.
+- What the question itself says does not count as the person's knowledge. An answer with something \
+right must say it beyond the question, not repeat it or agree.
 - Judge each statement on its own, whatever you answered before.
 - Never mention the statement, the lines, these messages, or that you play somebody."""
 
@@ -62,13 +64,21 @@ statement that it tests, which is true of the content, with the lines that show 
 person's answer. Say what the answer shows about the statement, each time on its own, whatever \
 you said before.
 
-First why, in one short sentence, then reads_as, which is one of these:
+First why, in one short sentence. Then question, which is one of these:
+- fair: it tests the statement.
+- gives it away: it says what the statement says, or so much of it that a person who does not know \
+it could give a right answer just by repeating or agreeing. Only naming the subject is fair.
+- does not test it: a good answer to it would not show whether the person knows the statement.
+
+Then reads_as. What only the question says is not the person's knowledge, also when they repeat it \
+or agree with it. It is one of these:
 - correct: it says in other words what the statement says. Details that the question did not ask \
 for may be missing.
 - partly correct: an important part is right, and another is missing or wrong.
 - does not know: the person says that they do not know or remember, and nothing that is right.
 - misconception: they are sure of something that is wrong, and no important part is right.
-- unclear: none of these, such as an answer about something else or one that is too vague."""
+- unclear: none of these, such as an answer about something else, one that is too vague, or \
+one that only repeats the question or agrees with it."""
 
 _DATA_ONLY = """
 
@@ -88,6 +98,7 @@ class Reading(_Model):
     """What the check makes of an answer. The reason comes first, so that the rest follows it."""
 
     why: str
+    question: Literal["fair", "gives it away", "does not test it"]
     reads_as: Literal[Kind, "unclear"]
 
 
@@ -96,20 +107,24 @@ class Assignment:
     topic_id: str
     claim: Claim
     truth: Grade  # what the candidate truly knows; never Not answered
-    kind: Kind  # how they answer. An evasive one can know a part, and say that they do not know
+    kind: Kind  # how they answer
+    # Whether they skip the claim, as only the evasive do: Not answered in Tier 0, whatever the
+    # truth. Here they say that they do not know, which stands in for silence, so the grader gives
+    # Not met. The score if nothing were skipped (EVAL-3) needs another answer to these claims.
+    evaded: bool
 
 
 @dataclass(frozen=True)
 class ControlledAnswer:
     assignment: Assignment
-    question: str
-    answer: str  # the last one that was written
-    mismatches: tuple[str, ...]  # what each refused answer reads as
+    question: str  # the last one, and the last answer to it
+    answer: str
+    refused: tuple[str, ...]  # what the check found wrong in each try
 
     @property
     def matches(self) -> bool:
-        """Whether the last answer is of the assigned kind. If not, it must not be used."""
-        return len(self.mismatches) < ANSWERS
+        """Whether the last try passed the check. If not, it must not be used."""
+        return len(self.refused) < TRIES
 
 
 def assign(tree: TopicTree, profile: str, seed: int, claims: int) -> list[Assignment]:
@@ -124,7 +139,8 @@ def assign(tree: TopicTree, profile: str, seed: int, claims: int) -> list[Assign
         for claim in topic.claims:
             truth = candidate.truth[claim.id]
             kind: Kind = rng.choice(("does not know", "misconception"))
-            if candidate.grades[claim.id] == "Not answered":
+            evaded = candidate.grades[claim.id] == "Not answered"
+            if evaded:
                 kind = "does not know"
             elif truth == "Met":
                 kind = "correct"
@@ -132,7 +148,7 @@ def assign(tree: TopicTree, profile: str, seed: int, claims: int) -> list[Assign
                 kind = "partly correct"
             elif profile == "misconception_prone":
                 kind = "misconception"
-            everything.append(Assignment(topic.id, claim, truth, kind))
+            everything.append(Assignment(topic.id, claim, truth, kind, evaded))
     # The same claims for every profile, so that their results can be compared.
     picked = random.Random(seed).sample(range(len(everything)), min(claims, len(everything)))
     return [everything[place] for place in sorted(picked)]
@@ -154,43 +170,50 @@ class Answerer:
         self._sources = sources
 
     async def answer(self, assignment: Assignment) -> ControlledAnswer:
-        """The interviewer's question about the claim, and an answer that passed the check.
+        """The interviewer's question about the claim, and an answer, that passed the check.
 
         If none did in a few tries, ``matches`` is False.
         """
         start = time.perf_counter()
         claim, kind = assignment.claim, assignment.kind
-        mismatches: list[str] = []
+        refused: list[str] = []
         result: ControlledAnswer | None = None
         try:
-            question = await self._question(assignment)
-            about = (
-                f"The question:\n{marked(f'{question}\n')}\n\n"
-                f"The statement:\n{marked(f'{claim.text}\n\n{self._sources[claim.id]}\n')}\n\n"
-            )
-            prompt = f"{about}How this person answers. {_HOW[kind]}"
+            question = about = prompt = ""
             while True:
+                if not prompt:  # at first, or because the question was refused
+                    question = await self._question(assignment, refused=question)
+                    about = (
+                        f"The question:\n{marked(f'{question}\n')}\n\nThe statement:\n"
+                        f"{marked(f'{claim.text}\n\n{self._sources[claim.id]}\n')}\n\n"
+                    )
+                    prompt = f"{about}How this person answers. {_HOW[kind]}"
                 answer = await self._write(prompt)
                 reading = await self._read(f"{about}The answer:\n{marked(f'{answer}\n')}")
-                if reading.reads_as == kind:
+                if reading.question == "fair" and reading.reads_as == kind:
                     break
-                mismatches.append(reading.reads_as)
+                if reading.question != "fair":
+                    refused.append(f"the question {reading.question}")
+                    prompt = ""
+                else:
+                    refused.append(f"the answer reads as {reading.reads_as}")
+                    prompt = (
+                        "Somebody who was not told how you should answer took that answer for "
+                        f"{reading.reads_as!r}, because:\n{marked(f'{reading.why}\n')}\n\nWrite "
+                        f"another answer to the same question. {_HOW[kind]}"
+                    )
                 log_event(
                     logging.WARNING,
                     "tier1.check_failed",
                     claim=claim.id,
                     kind=kind,
+                    question=reading.question,
                     reads_as=reading.reads_as,
-                    attempt=len(mismatches),
+                    attempt=len(refused),
                 )
-                if len(mismatches) == ANSWERS:
+                if len(refused) == TRIES:
                     break
-                prompt = (
-                    f"Somebody who was not told how you should answer took that answer for "
-                    f"{reading.reads_as!r}, because:\n{marked(f'{reading.why}\n')}\n\nWrite "
-                    f"another answer to the same question. {_HOW[kind]}"
-                )
-            result = ControlledAnswer(assignment, question, answer, tuple(mismatches))
+            result = ControlledAnswer(assignment, question, answer, tuple(refused))
             return result
         finally:
             log_event(
@@ -199,14 +222,15 @@ class Answerer:
                 claim=claim.id,
                 truth=assignment.truth,
                 kind=kind,
-                mismatches=len(mismatches),
+                evaded=assignment.evaded,
+                refused=len(refused),
                 matches=result.matches if result else None,
                 seconds=round(time.perf_counter() - start, 3),
             )
 
-    async def _question(self, assignment: Assignment) -> str:
+    async def _question(self, assignment: Assignment, refused: str) -> str:
         move = Move(assignment.topic_id, assignment.claim.id, "tier 1")
-        async for item in self._interviewer.first_question(move):
+        async for item in self._interviewer.first_question(move, refused):
             if isinstance(item, Asked):
                 question = item.text
         return question

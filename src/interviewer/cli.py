@@ -237,7 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     answers = harness_commands.add_parser(
         "answers",
         help="have Claude ask about your content and answer as a made up candidate of one kind, to "
-        "test the grader with (mostly 3 to 7 Claude calls for each claim)",
+        "test the grader with (3 to 9 Claude calls for each claim)",
     )
     answers.add_argument("workspace", type=Path, help="the workspace folder, with a topic tree")
     answers.add_argument("--profile", required=True, choices=PROFILES, help="the kind of candidate")
@@ -796,14 +796,15 @@ async def _show_answers(
             result = await answerer.answer(assignment)
             results.append(result)
             print(f"\n{number}. Claim {assignment.claim.id}: {assignment.claim.text}")
-            print(f"   Truly: {assignment.truth}. To answer: {assignment.kind}")
+            skips = " (skips it)" if assignment.evaded else ""
+            print(f"   Truly: {assignment.truth}. To answer: {assignment.kind}{skips}")
             print(f"   Question: {' '.join(result.question.split())}")
             print(f"   Answer: {' '.join(result.answer.split())}")
-            for read_as in result.mismatches:
-                print(f"   An answer was refused: it reads as {read_as}")
+            for problem in result.refused:
+                print(f"   Refused: {problem}")
             print(f"   Check: {'OK' if result.matches else 'DROPPED'}", flush=True)
     dropped = sum(not result.matches for result in results)
-    again = sum(result.matches and bool(result.mismatches) for result in results)
+    again = sum(result.matches and bool(result.refused) for result in results)
     print(f"\nAnswers that can be used: {len(results) - dropped} of {len(results)}")
     print(f"Right only after another try: {again}, dropped: {dropped}")
 

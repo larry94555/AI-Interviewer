@@ -15,7 +15,7 @@ from interviewer.cli import main
 from interviewer.config import Settings
 from interviewer.model import ModelError
 from interviewer.simulate import PROFILES, simulate
-from interviewer.tier1 import ANSWERS, ROLE, Assignment, ControlledAnswer, assign, open_answerer
+from interviewer.tier1 import ROLE, TRIES, Assignment, ControlledAnswer, assign, open_answerer
 
 ALL = 10_000  # more claims than the tree has
 QUESTION: ScriptedAnswer = ["Hello! ", "Why is there a cache?"]
@@ -25,8 +25,10 @@ def text(answer: str) -> dict[str, Any]:
     return {"answer": answer}
 
 
-def reads(reads_as: str, why: str = "Because of the words.") -> dict[str, Any]:
-    return {"why": why, "reads_as": reads_as}
+def reads(
+    reads_as: str, why: str = "Because of the words.", question: str = "fair"
+) -> dict[str, Any]:
+    return {"why": why, "question": question, "reads_as": reads_as}
 
 
 def claude(*script: ScriptedAnswer, questions: int = 1) -> FakeModelClient:
@@ -57,7 +59,8 @@ def test_how_a_claim_is_answered_follows_from_what_the_candidate_knows(profile: 
     assignments = assign(TREE, profile, 3, ALL)
     assert {a.claim.id: a.truth for a in assignments} == candidate.truth
     for a in assignments:
-        if candidate.grades[a.claim.id] == "Not answered":
+        assert a.evaded == (candidate.grades[a.claim.id] == "Not answered")
+        if a.evaded:
             assert a.kind == "does not know"
         elif a.truth == "Met":
             assert a.kind == "correct"
@@ -72,6 +75,15 @@ def test_wrong_answers_are_of_both_kinds_but_the_misconception_prone_never_say_s
     assert min(kinds["does not know"], kinds["misconception"]) > kinds.total() / 3
     kinds = Counter(a.kind for a in assign(TREE, "misconception_prone", 1, ALL))
     assert kinds.keys() == {"correct", "misconception"}
+
+
+def test_a_skipped_claim_is_told_apart_from_one_that_is_not_known() -> None:
+    same = [
+        a
+        for a in assign(TREE, "evasive", 1, ALL)
+        if (a.truth, a.kind) == ("Not met", "does not know")
+    ]
+    assert {a.evaded for a in same} == {True, False}
 
 
 def test_the_seed_picks_the_same_claims_for_every_profile() -> None:
@@ -105,7 +117,7 @@ def test_an_answer_is_checked_by_a_reader_who_is_not_told_the_kind(
     (line,) = logged(settings)
     assert (line["event"], line["level"]) == ("tier1.answer", "INFO")
     assert (line["claim"], line["kind"]) == (given.claim.id, "partly correct")
-    assert (line["mismatches"], line["matches"]) == (0, True)
+    assert (line["refused"], line["matches"]) == (0, True)
     assert "saves" not in settings.log_file.read_text("utf-8")
 
 
@@ -120,7 +132,10 @@ def test_an_answer_that_reads_as_something_else_is_written_again(
     )
     result = answer(client, assigned("misconception"))
     assert result.matches
-    assert (result.answer, result.mismatches) == ("It saves disk space.", ("partly correct",))
+    assert (result.answer, result.refused) == (
+        "It saves disk space.",
+        ("the answer reads as partly correct",),
+    )
     again = client.prompts[3][1]
     assert "'partly correct'" in again and "The time is right." in again
     assert "Misconception:" in again
@@ -128,15 +143,55 @@ def test_an_answer_that_reads_as_something_else_is_written_again(
     failed, done = logged(settings)
     assert (failed["event"], failed["level"]) == ("tier1.check_failed", "WARNING")
     assert (failed["kind"], failed["reads_as"]) == ("misconception", "partly correct")
-    assert (done["mismatches"], done["matches"]) == (1, True)
+    assert (done["refused"], done["matches"]) == (1, True)
+
+
+@pytest.mark.parametrize("problem", ["gives it away", "does not test it"])
+def test_a_question_that_is_not_fair_is_asked_again(
+    settings: Settings,  # noqa: F811
+    problem: str,
+) -> None:
+    leak = "A cache saves time, doesn't it?"
+    script = [text("Yes, it saves time."), reads("correct", question=problem)]
+    script += [text("It keeps old results."), reads("correct")]
+    client = FakeModelClient({"interviewer": [[leak], QUESTION], ROLE: script})
+    given = assigned("correct")
+    result = answer(client, given)
+    assert result == ControlledAnswer(
+        given,
+        "Hello! Why is there a cache?",
+        "It keeps old results.",
+        (f"the question {problem}",),
+    )
+    assert result.matches
+    first, _, _, again, write, check = (prompt for _, prompt in client.prompts)
+    assert "cannot be used" not in first
+    assert "This question cannot be used" in again and leak in again
+    for prompt in (write, check):  # nothing of the refused question is left
+        assert "Why is there a cache?" in prompt and leak not in prompt
+    assert logged(settings)[0]["question"] == problem
+
+
+def test_an_answer_that_only_repeats_the_question_is_not_taken_for_knowledge(
+    settings: Settings,  # noqa: F811
+) -> None:
+    script = [text("Yes, it saves time."), reads("unclear", "It only agrees with the question.")]
+    script += [text("It keeps old results."), reads("correct")]
+    client = claude(*script)
+    result = answer(client, assigned("correct"))
+    assert (result.answer, result.matches) == ("It keeps old results.", True)
+    writer, checker = client.system_prompts[1:]
+    assert "not repeat it or agree" in writer
+    assert "only repeats the question or agrees with it" in checker
+    assert "What only the question says is not the person's knowledge" in checker
 
 
 def test_a_claim_is_dropped_after_a_few_wrong_answers(settings: Settings) -> None:  # noqa: F811
-    script = [text("Hm."), reads("unclear")] * ANSWERS
+    script = [text("Hm."), reads("unclear")] * TRIES
     result = answer(claude(*script), assigned("correct"))
     assert not result.matches
-    assert result.mismatches == ("unclear",) * ANSWERS
-    assert [line["event"] for line in logged(settings)] == ["tier1.check_failed"] * ANSWERS + [
+    assert result.refused == ("the answer reads as unclear",) * TRIES
+    assert [line["event"] for line in logged(settings)] == ["tier1.check_failed"] * TRIES + [
         "tier1.answer"
     ]
 
@@ -168,7 +223,7 @@ def test_the_command_prints_each_answer_with_its_outcome_and_check(
     wrong = "unclear"
     script = [text("One."), reads(first.kind)]
     script += [text("Bad."), reads(wrong), text("Two."), reads(second.kind)]
-    script += [text("Three."), reads(wrong)] * ANSWERS
+    script += [text("Three."), reads(wrong)] * TRIES
     client = claude(*script, questions=3)
     assert harness_answers(workspace, client, monkeypatch, "--claims", "3") == 0
     shown = capsys.readouterr().out
@@ -180,8 +235,8 @@ def test_the_command_prints_each_answer_with_its_outcome_and_check(
         "   Answer: One.\n"
         "   Check: OK\n"
     ) in shown
-    assert "Answer: Two.\n   An answer was refused: it reads as unclear\n   Check: OK\n" in shown
-    assert "it reads as unclear\n   Check: DROPPED\n" in shown
+    assert "Answer: Two.\n   Refused: the answer reads as unclear\n   Check: OK\n" in shown
+    assert "the answer reads as unclear\n   Check: DROPPED\n" in shown
     assert "Answers that can be used: 2 of 3\n" in shown
     assert "Right only after another try: 1, dropped: 1\n" in shown
 
