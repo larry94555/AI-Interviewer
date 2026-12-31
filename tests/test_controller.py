@@ -27,6 +27,7 @@ from interviewer.config import SETTINGS, Settings
 from interviewer.controller import Controller, _LiveInterview
 from interviewer.interview_store import Interview, InterviewError, LiveScores, load_interview
 from interviewer.model import ModelError
+from interviewer.pipeline import Pipeline
 from interviewer.policy import TARGET_ACCURACY
 from interviewer.regenerate import Regenerator
 from interviewer.score import Grade, reported_mastery, topic_scores
@@ -36,6 +37,14 @@ from interviewer.tree import load_tree
 URL = f"http://{HOST}:8760"
 WS = f"ws://{HOST}:8760/ws"
 Message = dict[str, Any]
+
+
+@pytest.fixture(autouse=True)
+def graded(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """The folders of the interviews that would be graded now: tests/test_pipeline.py does that."""
+    folders: list[Path] = []
+    monkeypatch.setattr(Pipeline, "start", lambda _, folder: folders.append(folder))
+    return folders
 
 
 class Claude(FakeModelClient):
@@ -150,6 +159,7 @@ def said(interview: Interview) -> list[tuple[str, str | None]]:
 def test_an_interview_is_asked_answered_ended_and_saved(
     settings: Settings,  # noqa: F811
     workspace: Path,  # noqa: F811
+    graded: list[Path],
 ) -> None:
     claude = Claude("Met", "Follow up", "Not met")
     with page(claude) as websocket:
@@ -165,6 +175,7 @@ def test_an_interview_is_asked_answered_ended_and_saved(
         assert note["type"] == "note" and "You ended it." in note["message"]
         assert str(the_interview(settings).folder) in note["message"]
         assert note["interview"] == the_interview(settings).folder.name
+        assert graded == [the_interview(settings).folder]
         answer(websocket, "Too late")  # nothing happens
     assert claude.events == ["starting", "closing", "closed"]  # one session for all of it
     assert "Speak English" in claude.system_prompts[0]
@@ -451,6 +462,7 @@ def test_ending_after_a_failed_save_tries_it_once_more(
     settings: Settings,  # noqa: F811
     workspace: Path,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
+    graded: list[Path],
     still_full: bool,
 ) -> None:
     def full(_: int) -> None:
@@ -475,9 +487,15 @@ def test_ending_after_a_failed_save_tries_it_once_more(
         assert "The last thing said is not saved" in messages[0]["message"]
         assert texts == ["Well. Question 1?"]  # and the end agrees with it
         assert interview.end.left_open == interview.left_open is not None
+        assert interview.end.incomplete
+        assert graded == []  # the answer is missing, so not without asking
+        assert "not graded by itself" in messages[1]["message"]
+        assert messages[1]["interview"] is None
     else:
         assert texts == ["Well. Question 1?", "My answer"]
         assert interview.end.left_open is None
+        assert not interview.end.incomplete
+        assert graded == [interview.folder]
 
 
 def test_an_end_that_is_not_saved_is_not_reported_as_saved(

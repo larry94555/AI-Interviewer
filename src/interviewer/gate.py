@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from interviewer.audit import AUDIT_FILES, CHECKS_FILE, READY, audit_files, checks_file
 from interviewer.final_scores import Check, FinalScores, Problem, combine_runs, final_scores
 from interviewer.interview_store import Interview, InterviewError, load_info, load_interview
+from interviewer.locks import when_free
 from interviewer.logs import log_event
 from interviewer.report import REPORT_FILE, no_scores_report, report
 from interviewer.scoring_inputs import (
@@ -297,7 +298,7 @@ def _remove_results(folder: Path) -> None:
 
 def _remove(file: Path) -> None:
     try:
-        file.unlink(missing_ok=True)
+        when_free(lambda: file.unlink(missing_ok=True))
     except OSError as error:
         raise _file_error("remove", file, error) from error
 

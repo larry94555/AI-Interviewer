@@ -14,9 +14,11 @@ from test_interview_store import (  # noqa: F401
 )
 
 from interviewer.config import Settings
+from interviewer.gate import SCORES_FILE
 from interviewer.interview_store import INFO_FILE, Interview
-from interviewer.report import REPORT_FILE
+from interviewer.report import NO_SCORES, REPORT_FILE
 from interviewer.results import interview_names
+from interviewer.scoring_inputs import GRADING_FILE
 from interviewer.server import HOST
 from interviewer.transcript_page import PAGE_FILE
 
@@ -26,13 +28,60 @@ def app(settings: Settings) -> TestClient:  # noqa: F811
     return TestClient(fake_app(), base_url=f"http://{HOST}")
 
 
+def write_results(folder: Path, report: str) -> None:
+    """As much of the results as the page looks at."""
+    (folder / GRADING_FILE).write_text('{"ended": "1"}', "utf-8")
+    (folder / SCORES_FILE).write_text('{"graded": "1", "leaks": []}', "utf-8")
+    (folder / REPORT_FILE).write_text(report, "utf-8")
+
+
 def test_a_report_is_there_once_it_is_written(app: TestClient, interview: Interview) -> None:  # noqa: F811
     folder = interview.folder
     assert app.get("/api/interviews").json() == [folder.name]
     address = f"/api/interviews/{folder.name}"
-    assert app.get(f"{address}/report").json() == {"folder": str(folder), "report": None}
-    (folder / REPORT_FILE).write_text("# Résults", "utf-8")
+    assert app.get(f"{address}/report").json() == {
+        "folder": str(folder),
+        "state": "not over",
+        "error": None,
+        "report": None,
+    }
+    write_results(folder, "# Résults")
     assert app.get(f"{address}/report").json()["report"] == "# Résults"
+
+
+@pytest.mark.parametrize(
+    ("file", "text"),
+    [
+        (GRADING_FILE, None),
+        (GRADING_FILE, '{"ended": null}'),
+        (GRADING_FILE, '{"ended": "2"}'),  # graded again
+        (SCORES_FILE, None),
+        (SCORES_FILE, "{"),
+    ],
+)
+def test_a_report_of_other_grades_or_scores_is_not_given(
+    app: TestClient,
+    interview: Interview,  # noqa: F811
+    file: str,
+    text: str | None,
+) -> None:
+    write_results(interview.folder, "# Old scores")
+    address = f"/api/interviews/{interview.folder.name}/report"
+    assert app.get(address).json()["report"] == "# Old scores"
+    (interview.folder / file).unlink()
+    if text:
+        (interview.folder / file).write_text(text, "utf-8")
+    assert app.get(address).json()["report"] is None
+
+
+def test_a_report_that_says_why_there_are_no_scores_is_given(
+    app: TestClient,
+    interview: Interview,  # noqa: F811
+) -> None:
+    write_results(interview.folder, NO_SCORES)
+    (interview.folder / SCORES_FILE).unlink()
+    answer = app.get(f"/api/interviews/{interview.folder.name}/report")
+    assert answer.json()["report"] == NO_SCORES
 
 
 def test_the_transcript_can_do_nothing_but_be_read(app: TestClient, interview: Interview) -> None:  # noqa: F811
@@ -80,6 +129,7 @@ def test_a_report_that_cannot_be_read_is_explained(
     interview: Interview,  # noqa: F811
     settings: Settings,  # noqa: F811
 ) -> None:
+    write_results(interview.folder, "")
     (interview.folder / REPORT_FILE).write_bytes(b"\xff\xfe")
     answer = app.get(f"/api/interviews/{interview.folder.name}/report")
     assert answer.status_code == 404

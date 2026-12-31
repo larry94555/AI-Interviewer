@@ -315,7 +315,7 @@ It is copied in at the start of a project (section 1, step 1), so it applies fro
 
 ## 8. Starting a new project
 
-1. Create `planning/` and copy in `planning.md` and `pr_policy.md`. Until a planning document has been created, the checks that need it (links to it, feature IDs, roadmap bookkeeping) don't apply ([pr_policy.md](pr_policy.md) section 12); the roadmap backfills the earlier planning PRs when it is created (section 6.2, Step 6). Go through the project profile with the owner and confirm or change each value.
+1. Create `planning/` and copy in `planning.md` and `pr_policy.md`. Copy `CLAUDE.md` to the root of the repository too, and adapt it. Until a planning document has been created, the checks that need it (links to it, feature IDs, roadmap bookkeeping) don't apply ([pr_policy.md](pr_policy.md) section 12); the roadmap backfills the earlier planning PRs when it is created (section 6.2, Step 6). Go through the project profile with the owner and confirm or change each value.
 2. **Goal.md**: work with the owner as in section 3 until they agree it says what they mean. Open steps 1 and 2 together as the first planning PR, and merge it.
 3. **proposal.md**: research, draft, review and revise as in section 4. Merge it.
 4. **features.md**: build the inventory from the merged proposal as in section 5, with the Goal coverage table complete. Merge it.

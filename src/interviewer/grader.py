@@ -170,6 +170,13 @@ class LeaksAnswer(_Model):
     leaks: list[LeakAnswer]
 
 
+class NotRegraded(Exception):
+    """The rejected grades are not made again, however often it is tried. Written for the user."""
+
+
+REGRADED_ALREADY = "The rejected grades were made again once already, so that is not done again."
+
+
 @dataclass(frozen=True)
 class GradingResult:
     interview: Interview
@@ -192,8 +199,8 @@ async def regrade(
 ) -> bool:
     """Grade again what the gate rejected, once for each grading (GRADE-7).
 
-    ``result``: what the gate said about the grades as they are now. False: nothing was graded, and
-    if the user should know why, that was printed.
+    ``result``: what the gate said about the grades as they are now. False: there is nothing that
+    new grades can mend. ``NotRegraded``: there is, but they are not made.
 
     If it stops halfway, ``scores.json`` has the provisional scores of the grades that there are by
     then, and says that the grading is not finished (GATE-S8).
@@ -204,12 +211,16 @@ async def regrade(
     if any(
         failure.record and failure.record.interview != folder.name for failure in result.failures
     ):
-        print("Grades of another interview are not graded again. Was this folder renamed?")
-        return False
+        raise NotRegraded(
+            "Grades of another interview are not graded again. Was this folder renamed?"
+        )
     interview = load_interview(folder)
     try:
         with one_grading(folder):
-            return await _Grader(client, models, settings, interview).regrade(result)
+            await _Grader(client, models, settings, interview).regrade(result)
+            return True
+    except NotRegraded:  # nothing was changed
+        raise
     except BaseException:  # also Ctrl+C
         with suppress(InterviewError, TreeError):  # what stopped it matters more
             if run_gate(folder).scores:
@@ -263,7 +274,7 @@ class _Grader:
             self._begin()
         return await self._grade_missing()
 
-    async def regrade(self, result: GateResult) -> bool:
+    async def regrade(self, result: GateResult) -> None:
         before = load_grading(self._folder)
         inputs = read_inputs(self._folder)
         if before is None or before.ended != result.graded or inputs != result.inputs:
@@ -272,15 +283,13 @@ class _Grader:
                 "`interviewer gate` again"
             )
         if before.regraded:
-            print("The rejected grades were made again once already, so that is not done again.")
-            return False
+            raise NotRegraded(REGRADED_ALREADY)
         self._read_sources()
         if not before.goes_on(self._grading):
-            print(
+            raise NotRegraded(
                 "The rejected grades are not made again, because the model, the prompts or the "
                 "content changed since the others were made."
             )
-            return False
         now = datetime.now(UTC)
         copy = keep_inputs(self._folder, inputs, now)
         kept = [
@@ -303,7 +312,6 @@ class _Grader:
         )
         print(f"Rejected grades are made again, once. All grades as they were: {copy}")
         await self._grade_missing()
-        return True
 
     async def _grade_missing(self) -> GradingResult:
         missing = {
