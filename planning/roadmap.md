@@ -800,6 +800,7 @@ The items in `features.md` section 16 (not planned for now) are out of scope and
 | [#3](https://github.com/larry94555/ai-interviewer/pull/3) | Added `planning/features.md`, the planned feature list |
 | [#4](https://github.com/larry94555/ai-interviewer/pull/4) | Planning only: first `planning/roadmap.md` |
 | [#5](https://github.com/larry94555/ai-interviewer/pull/5) | Planning only: added `planning/planning.md` (the planning process) and `planning/pr_policy.md` (the PR rules) |
+| [#77](https://github.com/larry94555/ai-interviewer/pull/77) | Bug fix: Claude is asked again, up to 3 times in all, when a summary of a part of the content is unusable; before, one bad answer stopped `interviewer topics build` |
 
 ## About this plan
 
