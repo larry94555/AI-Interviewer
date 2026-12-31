@@ -81,6 +81,15 @@ def read_tree(content_dir: Path, name: str) -> TreeView:
         return _read(workspace / TREE_FILE, files)
 
 
+def read_usable_tree(content_dir: Path, name: str) -> TreeView:
+    """The same, for asking about its claims. ``TreeError`` if something is wrong with the tree."""
+    view = read_tree(content_dir, name)
+    if view.problems:
+        listed = "".join(f"\n  {problem}" for problem in view.problems)
+        raise TreeError(f"The topic tree of {name} must be corrected first:{listed}")
+    return view
+
+
 def save_edit(content_dir: Path, name: str, edit: TreeEdit) -> TreeView:
     """Replace the tree with the changed one, if it was made from the tree that is there now."""
     start = time.perf_counter()

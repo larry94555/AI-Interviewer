@@ -41,7 +41,7 @@ from interviewer.policy import INTERVIEW_POLICY, Move
 from interviewer.score import Grade
 from interviewer.summaries import save
 from interviewer.tree import TopicTree, TreeError, explain, load_tree
-from interviewer.tree_edit import TREE_FILE, read_tree
+from interviewer.tree_edit import TREE_FILE, read_usable_tree
 
 INFO_FILE = "interview.json"
 TRANSCRIPT_FILE = "transcript.jsonl"
@@ -385,10 +385,7 @@ def create_interview(
 
     ``TreeError``: its topic tree cannot be used, or is still to be looked over by the user.
     """
-    view = read_tree(settings.content_dir, content)
-    if view.problems:
-        listed = "".join(f"\n  {problem}" for problem in view.problems)
-        raise TreeError(f"The topic tree of {content} must be corrected first:{listed}")
+    view = read_usable_tree(settings.content_dir, content)
     if view.tree.needs_review:
         raise TreeError(
             f"The topic tree of {content} is still to be looked over. Do that on the page Topic "
