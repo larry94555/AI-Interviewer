@@ -583,11 +583,12 @@ Realistic answers with known outcomes test the real grader and the whole scoring
 
 **Milestone test:** a Tier 1 run and the model role check complete on this project's repository, and `planning/m1-results.md` records the M1 exit.
 
-### R54. Tier 1 controlled answerer (Medium) · item EVAL-2 (part 1)
+### R54. Tier 1 controlled answerer (Medium) · item EVAL-2 (part 1) · Done in [PR #69](https://github.com/larry94555/ai-interviewer/pull/69)
 - An LLM answerer given the claim table answers each claim correctly, partly, with "I don't know" or a plausible misconception, per an assigned profile.
 - A check pass verifies each answer matches its assigned outcome; mismatches are regenerated or dropped and counted.
 - Log lines: `tier1.answer`, `tier1.check_failed`.
 - **Can show:** a run on a small tree prints each generated answer with its assigned outcome and the check result.
+- **Built:** `src/interviewer/tier1.py`, with the command `interviewer harness answers <workspace> --profile <kind>`. What the candidate knows comes from the simulator of Tier 0. The interviewer asks its real question about each claim, Claude answers as assigned, and the check, in a conversation of its own that is not told the assignment, says what the answer reads as: up to 3 answers, then the claim is dropped *(default)*. The check has the model of `tier1_answerer` and not the grader's, which else would choose the answers that it is tested on *(default)*. A claim that is Not met gets "I don't know" or a misconception at random, and always a misconception for `misconception_prone` *(default)*. A claim that an evasive candidate would skip gets "I don't know", so its right grade is Not met, where Tier 0 has Not answered; both count 0 *(default)*. 10 random claims by default, to limit the use of the plan. As planned. Not tried with the real Claude yet: how many answers are dropped is seen in the manual test. For R55: `open_answerer` and `assign` give the answers, but nothing is saved yet, and the claims are done one after the other, which is slow for a whole tree; several answerers can work side by side. The right grade to compare with follows from `kind`, not from `truth`.
 
 ### R55. Tier 1 complete graded reference (Medium) · item EVAL-2 (part 2)
 - Every claim in a tree is answered by the answerer and graded once by the real grader, giving the complete graded reference that M\* needs.
