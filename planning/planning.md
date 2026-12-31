@@ -309,7 +309,7 @@ Every later PR:
 
 ## 7. pr_policy.md
 
-[pr_policy.md](pr_policy.md) is the single authority for PR rules: roles, readiness and done, branches and stacking, size and scope, code quality, security and privacy, decisions, tests and proof, manual test steps, Action Needed, roadmap updates, review on GitHub, the PR template and the checklist. Its **project profile** holds everything specific to a project (names, post prefixes, OS and shells, CI policy, check command, live service rules), so a new project changes the profile rather than the rules.
+[pr_policy.md](pr_policy.md) is the single authority for PR rules: roles, readiness and done, branches and stacking, size and scope, code quality, security and privacy, decisions, tests and proof, manual test steps, Action Required, roadmap updates, review on GitHub, the PR template and the checklist. Its **project profile** holds everything specific to a project (names, post prefixes, OS and shells, CI policy, check command, live service rules), so a new project changes the profile rather than the rules.
 
 It is copied in at the start of a project (section 1, step 1), so it applies from the first PR. It changes only when the owner changes a rule or the profile, in a planning-only PR.
 
