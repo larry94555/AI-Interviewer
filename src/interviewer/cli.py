@@ -1008,7 +1008,7 @@ def _show_interview(folder: Path, saved: SavedInterview, report_file: Path) -> N
             f"Covered: {len(profiles)} of {len(PROFILES)} profiles, {verified[-1].interviews} "
             f"interviews, a tree of {topics} topics (T-2 is for at most {T2_TOPICS})"
         )
-        _show_bands(verified[-1], result.questions in T2_QUESTIONS)
+        _show_bands(verified[-1], result.questions in T2_QUESTIONS, len(profiles))
     if others:
         _show_bias("Not fully checked, so no evidence for the target", others)
     if found.left_out:
@@ -1030,8 +1030,8 @@ def _show_bias(title: str, groups: Sequence[Metrics]) -> None:
         print(f"{group.profile:<22}{group.interviews:10}{group.bias:+8.2f}{group.error:8.2f}")
 
 
-def _show_bands(group: Metrics, judge: bool) -> None:
-    """``group``: the interviews of all kinds of candidates together, as T-3 is judged."""
+def _show_bands(group: Metrics, judge: bool, profiles: int) -> None:
+    """``group``: the interviews of all these ``profiles`` together. T-3 is about every profile."""
     print(
         f"Target T-3: a topic's score is as close as stated within {MAX_BAND_GAP} points in every "
         f"band, over all profiles. A band needs {MIN_BAND_TOPICS} topics"
@@ -1045,6 +1045,9 @@ def _show_bands(group: Metrics, judge: bool) -> None:
             f"topics {band.topics}: {verdict}"
         )
     print(f"  Certain topics, in no band: {group.certain_topics}")
+    if profiles < len(PROFILES):
+        print(f"T-3: open, as only {profiles} of {len(PROFILES)} profiles are covered")
+        return
     met = group.bands_meet_target if judge else None
     print(f"T-3: {'open' if met is None else 'met' if met else 'missed'}")
 
