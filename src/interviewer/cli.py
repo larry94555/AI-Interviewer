@@ -745,18 +745,18 @@ async def _transcribe(recording: Path, tree: Path | None) -> None:
     if terms:
         print(f"Key terms: {terms}")
     print(f"Loading Whisper {MODEL} (the first time it is downloaded, about 150 MB)", flush=True)
-    hear = load_speech()
+    recognizer = load_speech()
     print(f"Playing {len(sound) / SECOND:.1f} s without sound", flush=True)
     start = time.perf_counter()
 
     def show(text: str) -> None:
         print(f"{time.perf_counter() - start:5.1f} s  {text}", flush=True)
 
-    heard = await play(sound, Transcription(hear, terms, show))
+    heard = await play(sound, Transcription(recognizer, terms, show))
     late = time.perf_counter() - start - len(sound) / SECOND
     print(f"Final text, {late:.2f} s after the end: {heard.text}")
     if not heard.complete:
-        print("Whisper took too long, so the end of the text can be missing.")
+        print("Some of the text can be missing: Whisper took too long or reached its word limit.")
 
 
 def _measure(settings: Settings, folder: Path | None) -> None:

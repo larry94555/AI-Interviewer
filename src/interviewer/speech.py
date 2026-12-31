@@ -1,16 +1,22 @@
 """Speech to text on this computer: text while the person speaks, and the final text at the end.
 
-``load_speech`` loads Whisper once, for as long as the app runs. Each answer is a
-``Transcription``: ``feed`` takes the sound as it arrives, ``finish`` gives the whole text.
+``load_speech`` loads Whisper once, for as long as the app runs, as a ``Recognizer``. Each answer
+is a ``Transcription``: ``feed`` takes the sound as it arrives, ``finish`` gives the whole text.
+
+The wait for a text has a time limit, but the work does not: Whisper runs in a thread, and nothing
+can stop it there. ``Recognizer`` says what happens to work that nobody waits for any more.
 """
 
 import asyncio
 import logging
 import re
+import threading
 import time
 import wave
 from collections import Counter
 from collections.abc import Callable
+from concurrent.futures import Future
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,13 +33,15 @@ SECOND = 2 * SAMPLE_RATE  # bytes: 16-bit samples, one channel
 STEP = 1.0  # seconds of new sound before the text is made again
 # Seconds of sound that are heard at once. What is longer is cut, and the text of the first part
 # then stays: so the work for a long answer does not grow with it.
-LONGEST = 15.0
+LONGEST = 12.0
 QUIET = 0.2  # seconds: the sound is cut in the middle of the quietest stretch of this length
-LIMIT = 3.0  # seconds that ``finish`` waits for each LONGEST of sound that is left
+# Seconds that ``finish`` waits for each LONGEST of sound that is left. It limits the wait, not the
+# work of Whisper, which goes on: see ``Recognizer``.
+LIMIT = 3.0
+# Tokens that a text may have for each second of sound, and 10 more: about twice as many as speech
+# has. A text with as many counts as cut short.
+TOKENS = 8
 MAX_TERMS_CHARS = 600  # Whisper reads at most 223 tokens, and drops the first ones of more
-
-# 16-bit sound of one channel at SAMPLE_RATE, and the key terms, to text.
-Hear = Callable[[bytes, str], str]
 
 
 class SpeechError(Exception):
@@ -43,11 +51,65 @@ class SpeechError(Exception):
 @dataclass(frozen=True)
 class Heard:
     text: str
-    # False: Whisper took too long, so the text is the last partial one and its end can be missing.
+    # False: some of it can be missing. Whisper reached its limit of tokens, or it took too long and
+    # this is the last partial text.
     complete: bool
 
 
-def load_speech() -> Hear:
+# 16-bit sound of one channel at SAMPLE_RATE, and the key terms, to text.
+Hear = Callable[[bytes, str], Heard]
+
+
+class Recognizer:
+    """Whisper, which works on one stretch of sound at a time.
+
+    When the wait for a text is given up, Whisper finishes that work all the same, and its text is
+    thrown away. Until then nothing else is started, because two at once would slow each other
+    down. An answer that has to wait for this logs ``stt.waiting``, and the wait counts for the
+    time limit of its ``finish``. The app only stops once the work is done.
+    """
+
+    def __init__(self, hear: Hear) -> None:
+        self.hear = hear
+        self._current: Future[Heard] | None = None  # the last work, done or not
+        self._given_up = False  # nobody waits for it
+
+    async def text(self, sound: bytes, terms: str) -> Heard:
+        while self._current and not self._current.done():
+            if self._given_up:
+                log_event(logging.WARNING, "stt.waiting")
+            with suppress(SpeechError):  # told to the one who asked for it
+                await asyncio.wrap_future(self._current)
+        work: Future[Heard] = Future()
+        work.set_running_or_notify_cancel()  # from now on it cannot be cancelled
+        self._current, self._given_up = work, False
+        # Not a daemon: Python crashes if it stops while Whisper works. And not one of
+        # ``asyncio.to_thread``, which ``asyncio.run`` waits for before the user is told anything.
+        threading.Thread(target=self._work, args=(work, sound, terms)).start()
+        try:
+            return await asyncio.wrap_future(work)
+        except asyncio.CancelledError:
+            self._given_up = True
+            log_event(logging.WARNING, "stt.given_up", audio_seconds=round(len(sound) / SECOND, 1))
+            raise
+
+    def _work(self, work: Future[Heard], sound: bytes, terms: str) -> None:
+        start = time.perf_counter()
+        heard, failure = Heard("", complete=False), None
+        try:
+            heard = self.hear(sound, terms)
+        except Exception as error:
+            failure = error
+        if self._given_up:  # before it is done, because then the next work can begin
+            seconds = round(time.perf_counter() - start, 3)
+            log_event(logging.WARNING, "stt.late", seconds=seconds)
+        if failure:
+            work.set_exception(failure)
+        else:
+            work.set_result(heard)
+
+
+def load_speech() -> Recognizer:
     """Load Whisper, and use it once so that the first answer is not slower than the others.
 
     The first time on a computer it is downloaded. Later it is loaded without the network.
@@ -76,7 +138,8 @@ def load_speech() -> Hear:
         log_event(logging.ERROR, "stt.load_error", model=MODEL, error=type(error).__name__)
         raise SpeechError(f"cannot download or load Whisper {MODEL}: {error}") from error
 
-    def hear(sound: bytes, terms: str) -> str:
+    def hear(sound: bytes, terms: str) -> Heard:
+        most = 10 + TOKENS * len(sound) // SECOND
         samples = numpy.frombuffer(sound, dtype="<i2").astype("float32") / 32768
         try:
             segments, _ = model.transcribe(
@@ -86,35 +149,44 @@ def load_speech() -> Hear:
                 beam_size=1,
                 condition_on_previous_text=False,
                 without_timestamps=True,
-                # What bounds the work: one more try instead of five when the text looks wrong,
-                # and no more tokens than the fastest speech has. Otherwise Whisper can repeat
-                # itself for seconds.
+                # What keeps the work short, without a limit in seconds: one more try instead of
+                # five when the text looks wrong, and no more tokens than the fastest speech has.
+                # Otherwise Whisper can repeat itself for seconds.
                 temperature=(0.0, 0.4),
                 best_of=1,
-                max_new_tokens=10 + 8 * len(sound) // SECOND,
+                # Twice as many, because Whisper stops at half of this and the key terms together.
+                # With all key terms and LONGEST it is just below the 448 that Whisper can take.
+                max_new_tokens=2 * most,
             )
-            return " ".join(segment.text.strip() for segment in segments)
+            made = list(segments)  # Whisper works while this is read
         except Exception as error:
             log_event(logging.ERROR, "stt.error", error=type(error).__name__)
             raise SpeechError(f"Whisper cannot turn the sound into text: {error}") from error
+        # Then it was stopped, and there may have been more words.
+        capped = any(len(segment.tokens) >= most for segment in made)
+        if capped:
+            seconds = round(len(sound) / SECOND, 1)
+            log_event(logging.WARNING, "stt.capped", tokens=most, audio_seconds=seconds)
+        return Heard(" ".join(segment.text.strip() for segment in made), complete=not capped)
 
     hear(bytes(SECOND), "")
     seconds = round(time.perf_counter() - start, 3)
     log_event(logging.INFO, "stt.load", model=MODEL, download=download, seconds=seconds)
-    return hear
+    return Recognizer(hear)
 
 
 class Transcription:
     """One spoken answer. ``show`` gets the whole text so far, each time that it changed."""
 
-    def __init__(self, hear: Hear, terms: str, show: Callable[[str], None]) -> None:
-        self._hear = hear
+    def __init__(self, recognizer: Recognizer, terms: str, show: Callable[[str], None]) -> None:
+        self._recognizer = recognizer
         self._terms = terms
         self._show = show
-        self._done: list[str] = []  # the texts of the parts that were cut off
+        self._done: list[Heard] = []  # the parts that were cut off
         self._sound = bytearray()  # since the last cut
         self._heard = 0  # bytes of ``_sound`` that are in ``_text``
         self._text = ""  # the last partial one
+        self._complete = True  # as in ``Heard``, for ``_text``
         self._seconds = 0.0  # of sound in the whole answer
         self._work: asyncio.Task[None] | None = None
         self._failed = False
@@ -132,15 +204,16 @@ class Transcription:
         """The text of the whole answer. Call it once, after the last ``feed``."""
         start = time.perf_counter()
         parts = 1 + len(self._sound) // int(LONGEST * SECOND)
-        complete = True
+        in_time = True
         try:
             async with asyncio.timeout(LIMIT * parts):
                 if self._work:
                     await self._work
                 if self._heard < len(self._sound):
                     await self._catch_up()
-        except TimeoutError:  # Whisper cannot be stopped, but its work is bounded: see ``hear``
-            complete = False
+        except TimeoutError:  # what Whisper still does is given up: see ``Recognizer``
+            in_time = False
+        complete = in_time and self._complete
         log_event(
             logging.INFO if complete else logging.WARNING,
             "stt.final",
@@ -169,14 +242,16 @@ class Transcription:
         """The text of all the sound there is now."""
         while len(self._sound) > LONGEST * SECOND:
             cut = quiet_place(bytes(self._sound[: int(LONGEST * SECOND)]))
-            text = await asyncio.to_thread(self._hear, bytes(self._sound[:cut]), self._terms)
-            self._done.append(text)
+            part = await self._recognizer.text(bytes(self._sound[:cut]), self._terms)
+            self._done.append(part)
             del self._sound[:cut]
             self._heard = 0
         sound = bytes(self._sound)
-        last = await asyncio.to_thread(self._hear, sound, self._terms)
+        last = await self._recognizer.text(sound, self._terms)
         self._heard = len(sound)
-        text = " ".join(filter(None, [*self._done, last]))
+        parts = [*self._done, last]
+        self._complete = all(part.complete for part in parts)
+        text = " ".join(part.text for part in parts if part.text)
         if text != self._text:
             self._text = text
             self._show(text)
