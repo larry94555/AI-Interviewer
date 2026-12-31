@@ -16,6 +16,7 @@ type State =
   | "scoring failed"
   | "no scores"
   | "provisional"
+  | "rejected"
   | "leaks unchecked"
   | "done";
 type View = { folder: string; state: State; error: string | null; report: string | null }; // null: not written yet
@@ -125,6 +126,14 @@ function howFar(name: string, { folder, state, error }: View): HTMLElement[] {
     return [
       element("p", {}, "This interview is not over. If the app stopped during it, confirm with this command that it is over. Then it can be graded here:"),
       element("pre", {}, element("code", {}, `interviewer end "${folder}"`)),
+    ];
+  }
+  if (state === "rejected") {
+    return [
+      element("p", {}, "The scores are provisional, because grades were rejected. The report says which, under Checks."),
+      element("p", { className: "problem" }, error ?? ""),
+      element("p", {}, "To have the whole interview graded anew, move the files ", element("code", {}, "scoring_inputs.jsonl"), " and ", element("code", {}, "grading.json"), " out of this folder. Then a button for it appears here, which uses your Claude plan for all grades:"),
+      element("pre", {}, element("code", {}, folder)),
     ];
   }
   if (!(state in OPEN)) return [];

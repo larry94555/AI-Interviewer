@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from interviewer.gate import SCORES_FILE
+from interviewer.grader import REGRADED_ALREADY
 from interviewer.interview_store import END_FILE, INFO_FILE
 from interviewer.locks import when_free
 from interviewer.logs import log_event
@@ -27,10 +28,11 @@ SavedState = Literal[
     "scoring failed",  # or not done since the last grading
     "no scores",
     "provisional",
+    "rejected",  # provisional, and the rejected grades are not made again
     "leaks unchecked",
     "done",
 ]
-_WITH_REPORT = ("no scores", "provisional", "leaks unchecked", "done")
+_WITH_REPORT = ("no scores", "provisional", "rejected", "leaks unchecked", "done")
 
 
 class NoResult(Exception):
@@ -56,9 +58,14 @@ def interview_names(interviews_dir: Path) -> list[str]:
 
 
 def read_report(
-    interviews_dir: Path, name: str, step: Step | None = None, error: str | None = None
+    interviews_dir: Path,
+    name: str,
+    step: Step | None = None,
+    error: str | None = None,
+    refusal: str | None = None,
 ) -> ReportView:
     """``step`` and ``error``: what the app does for this interview now, and why it failed.
+    ``refusal``: why it did not have rejected grades made again.
 
     A report is only given if it is of the grades and scores that are there now.
     """
@@ -70,6 +77,10 @@ def read_report(
         error = None  # it was mended somewhere else
     elif state == "not graded" and error:
         state = "grading failed"
+    elif state == "provisional" and refusal:
+        state = "rejected"
+    if state == "rejected":
+        error = refusal or REGRADED_ALREADY
     report = _read(folder / REPORT_FILE) if results in _WITH_REPORT else None
     return ReportView(folder=str(folder), state=state, error=error, report=report)
 
@@ -98,7 +109,11 @@ def _results_state(folder: Path) -> SavedState:
     if scores.get("graded") != ended or not (folder / REPORT_FILE).exists():
         return "scoring failed"
     if scores.get("provisional"):
-        return "provisional"
+        # The end can be confirmed later on. All else is about the grades, and those are made again
+        # once only.
+        mended = ended is not None and grading.get("regraded")
+        checks = {problem["check"] for problem in scores.get("problems", ())}
+        return "rejected" if mended and checks != {"end"} else "provisional"
     return "done" if scores.get("leaks") is not None else "leaks unchecked"
 
 

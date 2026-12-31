@@ -13,7 +13,7 @@ from pathlib import Path
 
 from interviewer.config import ConfigError, Settings
 from interviewer.gate import run_gate
-from interviewer.grader import grade_interview, regrade
+from interviewer.grader import NotRegraded, grade_interview, regrade
 from interviewer.ingest import ContentError
 from interviewer.interview_store import InterviewError
 from interviewer.logs import log_event
@@ -35,6 +35,7 @@ class Pipeline:
         self._new_client = new_client
         self._steps: dict[str, Step] = {}  # of those that run or wait, by the name of the folder
         self._errors: dict[str, str] = {}  # why the last try failed, written for the user
+        self._refusals: dict[str, str] = {}  # why rejected grades are not made again
         self._tasks: set[asyncio.Task[None]] = set()
         self._one = asyncio.Lock()
         self._stopping = False
@@ -48,12 +49,16 @@ class Pipeline:
     def error(self, name: str) -> str | None:
         return self._errors.get(name)
 
+    def refusal(self, name: str) -> str | None:
+        return self._refusals.get(name)
+
     def start(self, folder: Path) -> None:
         """Do what is not done yet for this interview. To be called in the server's event loop."""
         name = folder.name
         if self._stopping or name in self._steps:
             return
         self._errors.pop(name, None)
+        self._refusals.pop(name, None)
         self._steps[name] = "waiting"
         task = asyncio.create_task(self._run(folder))
         self._tasks.add(task)
@@ -108,6 +113,8 @@ class Pipeline:
                 if await regrade(client, self._models, self._settings, folder, result):
                     at("scoring")
                     run_gate(folder)
+        except NotRegraded as reason:  # the scores are saved, so this is done
+            self._refusals[name] = str(reason)
         except asyncio.CancelledError:  # only ``stop`` does that
             problem = "stopped"
         except (

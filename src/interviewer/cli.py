@@ -31,7 +31,7 @@ from interviewer.capacity import capacity_spike
 from interviewer.config import ConfigError, LoadedConfig, Settings, load_config
 from interviewer.final_scores import FinalScores
 from interviewer.gate import SCORES_FILE, GateResult, run_gate
-from interviewer.grader import grade_interview, regrade
+from interviewer.grader import NotRegraded, grade_interview, regrade
 from interviewer.harness import MAX_RUNS, HarnessError, publishing, save_batches, split_of
 from interviewer.harness_report import write_report
 from interviewer.harness_results import FitError, Source, save_fit
@@ -470,7 +470,12 @@ def _end(folder: Path) -> None:
 def _gate(client: ModelClient, models: ModelConfig, settings: Settings, folder: Path) -> None:
     result = run_gate(folder)
     _show_checks(result)
-    if asyncio.run(regrade(client, models, settings, folder, result)):
+    try:
+        new = asyncio.run(regrade(client, models, settings, folder, result))
+    except NotRegraded as reason:
+        print(reason)
+        new = False
+    if new:
         print("The checks again, with the new grades:")
         result = run_gate(folder)
         _show_checks(result)

@@ -349,13 +349,51 @@ def test_the_report_after_a_crash_says_what_may_be_missing(app: App, talk: Inter
     assert "**The transcript can be incomplete:**" in app.grade(talk.folder)["report"]
 
 
-def test_scores_stay_provisional_if_a_grade_is_rejected_twice(
-    app: App, client: Grader, folder: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_grade_that_is_rejected_twice_needs_a_new_grading(
+    app: App,
+    client: Grader,
+    folder: Path,
+    settings: Settings,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(grader, "find_quotes", lambda *_: (BAD,))
-    view = app.grade(folder)
-    assert (view["state"], view["error"]) == ("provisional", None)
+    with monkeypatch.context() as patch:
+        patch.setattr(grader, "find_quotes", lambda *_: (BAD,))
+        view = app.grade(folder)
+    assert view["state"] == "rejected" and "PROVISIONAL" in view["report"]
+    assert "made again once already" in view["error"]
     asked = len(client.asked)
-    assert app.grade(folder)["state"] == "provisional"
+    assert app.grade(folder) == view
     assert len(client.asked) == asked  # once is all
-    assert (folder / INPUTS_FILE).exists()
+    assert events(settings, "pipeline.failed") == []
+
+    # What the page says to do.
+    for name in (INPUTS_FILE, GRADING_FILE):
+        (folder / name).rename(folder.parent / name)
+    view = app.view(folder)
+    assert (view["state"], view["error"], view["report"]) == ("not graded", None, None)
+    assert app.grade(folder)["state"] == "done"
+
+
+def test_why_rejected_grades_are_not_made_again_is_told(
+    app: App, client: Grader, folder: Path
+) -> None:
+    assert app.grade(folder)["state"] == "done"
+    lines = (folder / INPUTS_FILE).read_text("utf-8").splitlines()
+    (folder / INPUTS_FILE).write_text("\n".join(lines[1:]), "utf-8")
+    _change(folder / GRADING_FILE, model="older")
+    _change(folder / SCORES_FILE, graded="before")
+    asked = len(client.asked)
+    view = app.grade(folder)
+    assert view["state"] == "rejected"
+    assert "the model, the prompts or the content changed" in view["error"]
+    assert len(client.asked) == asked
+
+
+def test_an_end_that_is_confirmed_after_a_regrade_can_still_mend_the_scores(
+    app: App, folder: Path
+) -> None:
+    assert app.grade(folder)["state"] == "done"
+    _change(folder / GRADING_FILE, regraded="2026-12-30T12:00:00Z")
+    _change(folder / SCORES_FILE, provisional=True, problems=[{"check": "end"}])
+    assert app.view(folder)["state"] == "provisional"
+    assert app.grade(folder)["state"] == "done"

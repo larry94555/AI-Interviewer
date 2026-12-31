@@ -708,6 +708,26 @@ def test_the_results_appear_by_themselves_and_a_failed_grading_can_be_resumed(
     expect(warning).to_have_count(0)
 
 
+def test_rejected_grades_come_with_what_to_do_and_no_button(
+    page: Page, tmp_path: Path, file: Path
+) -> None:
+    folder = tmp_path / "ai-interviewer-data" / "interviews" / "2026-01-01-000000-docs"
+    folder.mkdir(parents=True)
+    for name in ("interview.json", "end.json"):
+        (folder / name).write_text("{}", "utf-8")
+    write_results(folder, "# Results")
+    (folder / "grading.json").write_text('{"ended": "1", "regraded": "1"}', "utf-8")
+    scores = {"graded": "1", "provisional": True, "problems": [{"check": "quotes"}]}
+    (folder / "scores.json").write_text(json.dumps(scores), "utf-8")
+    page.locator("nav").get_by_role("link", name="Results").click()
+    progress = page.locator("#grading")
+    expect(progress.locator(".problem")).to_contain_text("made again once already")
+    expect(progress.locator("pre")).to_have_text(str(folder))
+    expect(progress.get_by_role("button")).to_have_count(0)
+    (folder / "grading.json").unlink()
+    expect(progress.get_by_role("button", name="Grade it now")).to_be_visible()
+
+
 def open_settings(page: Page) -> Locator:
     page.get_by_role("link", name="Settings").click()
     topics = page.get_by_label("max_topics")

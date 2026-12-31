@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: de99065975b9cbf4d7b596c45b5e12c2988f21e2e73367c142e7b5df16426e18
+// Built from web/*.ts by "npm run build": do not edit. Sources: cd6cece8283076eec203b6ae903a1731ca91db75b0327509065e784f133f9a87
 
 // api.ts
 var Refused = class extends Error {
@@ -116,6 +116,14 @@ function howFar(name, { folder, state: state4, error }) {
     return [
       element("p", {}, "This interview is not over. If the app stopped during it, confirm with this command that it is over. Then it can be graded here:"),
       element("pre", {}, element("code", {}, `interviewer end "${folder}"`))
+    ];
+  }
+  if (state4 === "rejected") {
+    return [
+      element("p", {}, "The scores are provisional, because grades were rejected. The report says which, under Checks."),
+      element("p", { className: "problem" }, error ?? ""),
+      element("p", {}, "To have the whole interview graded anew, move the files ", element("code", {}, "scoring_inputs.jsonl"), " and ", element("code", {}, "grading.json"), " out of this folder. Then a button for it appears here, which uses your Claude plan for all grades:"),
+      element("pre", {}, element("code", {}, folder))
     ];
   }
   if (!(state4 in OPEN)) return [];

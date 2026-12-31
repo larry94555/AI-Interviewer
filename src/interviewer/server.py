@@ -171,7 +171,13 @@ def _add_results_api(app: FastAPI, interviews_dir: Path, pipeline: Pipeline) -> 
 
     @app.get("/api/interviews/{name}/report")
     def read(name: str) -> ReportView:
-        return read_report(interviews_dir, name, pipeline.step(name), pipeline.error(name))
+        return read_report(
+            interviews_dir,
+            name,
+            pipeline.step(name),
+            pipeline.error(name),
+            pipeline.refusal(name),
+        )
 
     # Async: what it starts runs in the server's event loop.
     @app.post("/api/interviews/{name}/grading", status_code=202)
