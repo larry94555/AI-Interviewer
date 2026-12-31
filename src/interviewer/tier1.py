@@ -24,8 +24,8 @@ from interviewer.policy import Move
 from interviewer.score import Grade
 from interviewer.simulate import simulate
 from interviewer.summaries import marked
-from interviewer.topic_plan import Unusable, ask_usable
 from interviewer.tree import Claim, TopicTree
+from interviewer.usable import Unusable, ask_usable
 
 ROLE = "tier1_answerer"
 TRIES = 3  # for one claim, each with a new answer or a new question; then it is dropped

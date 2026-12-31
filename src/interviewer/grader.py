@@ -53,8 +53,8 @@ from interviewer.scoring_inputs import (
     stored_leaks_problem,
 )
 from interviewer.summaries import marked
-from interviewer.topic_plan import Unusable, ask_usable
 from interviewer.tree import TreeError, topic_weights
+from interviewer.usable import Unusable, ask_usable
 from interviewer.usage import CapReached
 
 ROLE = "grader"

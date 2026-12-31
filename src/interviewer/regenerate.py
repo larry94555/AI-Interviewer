@@ -36,7 +36,6 @@ from interviewer.topic_plan import (
     Modeler,
     OutlineTopic,
     Question,
-    Unusable,
     make_topic,
 )
 from interviewer.tree import (
@@ -59,6 +58,7 @@ from interviewer.tree_edit import (
     save_topic,
     with_topic,
 )
+from interviewer.usable import Unusable
 from interviewer.usage import CapReached
 
 SYSTEM_PROMPT = f"""\

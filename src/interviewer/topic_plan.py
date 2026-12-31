@@ -9,14 +9,13 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from string import ascii_uppercase
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from interviewer.config import Settings
 from interviewer.ingest import ContentError, copy_content
 from interviewer.logs import log_event
-from interviewer.model import ModelClient, ModelSession, Reply, UnusableAnswer
+from interviewer.model import ModelClient
 from interviewer.model_config import ModelConfig
 from interviewer.summaries import (
     Chunk,
@@ -35,12 +34,11 @@ from interviewer.tree import (
     MainTopic,
     Topic,
     TopicTree,
-    explain,
     shape_problems,
 )
+from interviewer.usable import Unusable, ask_usable
 
 ROLE = "topic_modeler"
-ATTEMPTS = 3  # the first one included
 
 DATA_NOTE = """\
 The material stands between two tags with a code in their name: for each part of the content a \
@@ -112,10 +110,6 @@ class Plan:
     left_out: list[tuple[Chunk, str]]  # the parts of the content in no topic, and the reason
 
 
-class Unusable(Exception):
-    """An answer breaks the rules. The message tells Claude which."""
-
-
 @dataclass(frozen=True)
 class Question[Answer: BaseModel, Result]:
     """What the topic modeler is asked to do with some material."""
@@ -127,41 +121,6 @@ class Question[Answer: BaseModel, Result]:
     material: str
     task: str
     read: Callable[[Answer], Result]  # raises Unusable
-
-
-async def ask_usable[Answer: BaseModel, Result](
-    session: ModelSession,
-    prompt: str,
-    form: type[Answer],
-    read: Callable[[Answer], Result],
-    what: str,
-    retry: Callable[[int], object],
-) -> tuple[Answer, Result]:
-    """The answer, and what ``read`` makes of it. If it is unusable, Claude is told why and asked
-    again in the same session.
-
-    ``read`` raises ``Unusable``. ``what`` Claude gives, for the message if no attempt is usable.
-    ``retry`` is told the number of each attempt that another one follows.
-    """
-    problem = ""
-    for attempt in range(1, ATTEMPTS + 1):
-        data: Any = None
-        async for item in session.send(prompt):
-            if isinstance(item, Reply):
-                data = item.data
-        try:
-            answer = form.model_validate(data)
-            return answer, read(answer)
-        except ValidationError as error:
-            problem = explain(error)
-        except Unusable as error:
-            problem = str(error)
-        if attempt < ATTEMPTS:
-            retry(attempt)
-            prompt = f"That answer cannot be used:{problem}\nGive all of it again, corrected."
-    raise UnusableAnswer(
-        f"Claude gave no usable {what} in {ATTEMPTS} attempts. The last one:{problem}"
-    )
 
 
 class Modeler:

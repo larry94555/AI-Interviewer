@@ -27,7 +27,6 @@ from interviewer.topic_plan import (
     OutlineTopic,
     Plan,
     Question,
-    Unusable,
     make_plan,
     make_tree,
 )
@@ -43,6 +42,7 @@ from interviewer.tree import (
     normalized,
     shape_problems,
 )
+from interviewer.usable import Unusable
 
 # Also for a topic that is written again (``regenerate``). After a change to them, or to the prompt
 # below, the answers that are saved are not used any more.
