@@ -20,6 +20,7 @@ MAX_ERROR = 8
 
 # The target is about interviews of 30 minutes: this many questions (T-15).
 T2_QUESTIONS = range(25, 41)
+T2_TOPICS = 60  # and about content with at most this many topics
 
 # The target for the confidence in a topic: how far, in points, the share of topics that were
 # right may be from the chance that was stated (T-3).

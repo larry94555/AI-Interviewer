@@ -185,7 +185,7 @@ def _add_results_api(app: FastAPI, interviews_dir: Path, pipeline: Pipeline) -> 
         folder = await asyncio.to_thread(interview_folder, interviews_dir, name)
         if await asyncio.to_thread(saved_state, folder) == "not over":
             raise InterviewError(f"The interview {name} is not over, so it cannot be graded yet")
-        pipeline.start(folder)
+        pipeline.start(folder, automatic=False)
 
     @app.get("/api/interviews/{name}/transcript")
     def transcript(name: str) -> Response:

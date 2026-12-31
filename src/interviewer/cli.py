@@ -48,13 +48,24 @@ from interviewer.harness_results import FitError, Source, save_fit
 from interviewer.ingest import TEXT_SUFFIXES, ContentError, ingest
 from interviewer.interview_store import InterviewError, load_interview
 from interviewer.logs import log_event, setup_logging
-from interviewer.metrics import MAX_BIAS, MAX_ERROR, T2_QUESTIONS, GroupedMetrics, Metrics
+from interviewer.measure import measure_interview
+from interviewer.metrics import (
+    MAX_BAND_GAP,
+    MAX_BIAS,
+    MAX_ERROR,
+    MIN_BAND_TOPICS,
+    T2_QUESTIONS,
+    T2_TOPICS,
+    GroupedMetrics,
+    Metrics,
+)
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.policy import POLICIES, PolicyRun
 from interviewer.prior_fit import fit_results, shown
 from interviewer.reference import Entry, Reference, make_reference
 from interviewer.report import REPORT_FILE
+from interviewer.results import interview_names
 from interviewer.role_check import CHECKED_ROLES, check_roles, with_candidates
 from interviewer.score import (
     Grade,
@@ -85,7 +96,7 @@ from interviewer.tree import (
     synthetic_tree,
     topic_weights,
 )
-from interviewer.tree_edit import read_usable_tree
+from interviewer.tree_edit import TREE_FILE, read_usable_tree
 from interviewer.usage import CappedModelClient, CapReached, calls_today
 from interviewer.verify import verify_scores
 
@@ -185,6 +196,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="work out the scores again from the saved grades and report any difference",
     )
     verify.add_argument("interview", type=Path, help="the folder of the interview")
+    measure = commands.add_parser("measure", help="measure the app against its targets")
+    measure_commands = measure.add_subparsers(dest="measure_command", required=True)
+    measured = measure_commands.add_parser(
+        "interview", help="print what an interview shows about the exit criteria of milestone M1"
+    )
+    measured.add_argument(
+        "interview", type=Path, nargs="?", help="its folder (default: the newest interview)"
+    )
     end = commands.add_parser(
         "end", help="confirm that an interview is over, if the app crashed during it"
     )
@@ -393,6 +412,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             _show_score(args.tree, args.grades)
         elif args.command == "audit":
             _verify(args.interview)
+        elif args.command == "measure":
+            _measure(config.settings, args.interview)
         elif args.command == "end":
             _end(args.interview)
         elif args.command == "harness":
@@ -696,6 +717,21 @@ def _verify(folder: Path) -> None:
     print(f"identical: {SCORES_FILE} has the same scores, and the same numbers for every step")
 
 
+def _measure(settings: Settings, folder: Path | None) -> None:
+    """As a table in Markdown, to be pasted into the results of the milestone."""
+    if folder is None:
+        names = interview_names(settings.interviews_dir)
+        if not names:
+            raise InterviewError(f"There is no interview in {settings.interviews_dir}")
+        folder = settings.interviews_dir / names[0]
+    interview, criteria = measure_interview(settings, folder)
+    print(f"Interview: {interview.folder}")
+    print(f"Content: {interview.info.content}\n")
+    print("| Criterion | Target | Measured | Result |\n|---|---|---|---|")
+    for item in criteria:
+        print(f"| {item.name} | {item.target} | {item.measured} | {item.result} |")
+
+
 def _show_grading_confidence(scores: FinalScores) -> None:
     sure = scores.grading_confidence
     if sure.agreement is None:
@@ -965,6 +1001,14 @@ def _show_interview(folder: Path, saved: SavedInterview, report_file: Path) -> N
         )
     _show_bias("Fully checked", verified)
     print(target)
+    if verified:
+        profiles = {group.profile for group in verified} & set(PROFILES)
+        topics = sum(1 for _ in load_tree(folder / saved.folder / TREE_FILE).walk())
+        print(
+            f"Covered: {len(profiles)} of {len(PROFILES)} profiles, {verified[-1].interviews} "
+            f"interviews, a tree of {topics} topics (T-2 is for at most {T2_TOPICS})"
+        )
+        _show_bands(verified[-1], result.questions in T2_QUESTIONS, len(profiles))
     if others:
         _show_bias("Not fully checked, so no evidence for the target", others)
     if found.left_out:
@@ -984,6 +1028,28 @@ def _show_bias(title: str, groups: Sequence[Metrics]) -> None:
         print("Profile               Interviews    Bias   Error")
     for group in groups:
         print(f"{group.profile:<22}{group.interviews:10}{group.bias:+8.2f}{group.error:8.2f}")
+
+
+def _show_bands(group: Metrics, judge: bool, profiles: int) -> None:
+    """``group``: the interviews of all these ``profiles`` together. T-3 is about every profile."""
+    print(
+        f"Target T-3: a topic's score is as close as stated within {MAX_BAND_GAP} points in every "
+        f"band, over all profiles. A band needs {MIN_BAND_TOPICS} topics"
+    )
+    for band in group.bands:
+        verdict = "not judged"
+        if judge and band.judged:
+            verdict = "on target" if band.meets_target else "missed"
+        print(
+            f"  Stated {band.stated:.1f}%, observed {band.observed:.1f}%, "
+            f"topics {band.topics}: {verdict}"
+        )
+    print(f"  Certain topics, in no band: {group.certain_topics}")
+    if profiles < len(PROFILES):
+        print(f"T-3: open, as only {profiles} of {len(PROFILES)} profiles are covered")
+        return
+    met = group.bands_meet_target if judge else None
+    print(f"T-3: {'open' if met is None else 'met' if met else 'missed'}")
 
 
 def _run_harness(

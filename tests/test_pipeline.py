@@ -23,6 +23,7 @@ from test_interview_store import (  # noqa: F401
 )
 
 from interviewer import grader, pipeline
+from interviewer.cli import main
 from interviewer.config import Settings
 from interviewer.gate import SCORES_FILE
 from interviewer.interview_store import END_FILE, Interview
@@ -108,6 +109,7 @@ def test_all_results_are_made(app: App, folder: Path, settings: Settings) -> Non
     assert steps(settings) == ["grading", "scoring"]
     (done,) = events(settings, "pipeline.done")
     assert (done["interview"], done["state"]) == (folder.name, "done")
+    assert done["automatic"] is False  # it was the button
 
 
 @pytest.mark.parametrize("action", ["replace", "unlink", "read_text", "read_bytes"])
@@ -265,6 +267,30 @@ def test_the_app_can_stop_during_a_grading(folder: Path, settings: Settings) -> 
         view = app.view(folder)
         assert (view["state"], view["error"]) == ("grading failed", None)
         assert app.grade(folder)["state"] == "done"
+
+
+def test_a_retry_after_a_failure_is_told_apart_from_the_first_try(
+    folder: Path,
+    settings: Settings,  # noqa: F811
+    models: ModelConfig,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async def by_itself() -> None:  # as the controller starts it
+        line = pipeline.Pipeline(settings, models, lambda: Grader(ModelError("gone")))
+        line.start(folder)
+        while line.step(folder.name):
+            await asyncio.sleep(0.01)
+
+    asyncio.run(by_itself())
+    with (retry := App(Grader())).http:
+        assert retry.grade(folder)["state"] == "done"
+    (failed,) = events(settings, "pipeline.failed")
+    (done,) = events(settings, "pipeline.done")
+    assert (failed["automatic"], done["automatic"]) == (True, False)
+    assert main(["measure", "interview", str(folder)]) == 0
+    row = capsys.readouterr().out.splitlines()[-1]
+    assert "(T-17)" in row and "did not get them done by itself" in row
+    assert row.endswith("| Not measured |")
 
 
 def test_nothing_starts_once_the_app_stops(

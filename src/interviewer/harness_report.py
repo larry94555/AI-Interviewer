@@ -18,6 +18,7 @@ from interviewer.metrics import (
     average_gap,
 )
 from interviewer.policy import TARGET_ACCURACY
+from interviewer.simulate import PROFILES
 from interviewer.summaries import save
 
 _STYLE = """
@@ -118,8 +119,12 @@ def write_tier1(
     """
     judged = "<p>None yet.</p>"
     if verified:
-        table = _summary_table(verified, questions in T2_QUESTIONS)
+        # T-3 is about all profiles together, so the bands of only some of them settle nothing.
+        every = {group.profile for group in verified} >= set(PROFILES)
+        table = _summary_table(verified, questions in T2_QUESTIONS, judge_t3=every)
         judged = f'<div class="scroll">{table}</div>'
+        if not every:
+            judged += '<p class="note">T-3 is judged once every kind of candidate is covered.</p>'
     part = f"""{_TIER1_START}<section>
 <h2>Tier 1: interviews with Claude as the candidate</h2>
 <p>Interviews of up to {questions} questions about {escape(content)}, with the real interviewer,
