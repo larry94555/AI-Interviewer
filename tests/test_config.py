@@ -43,6 +43,7 @@ def test_environment_overrides_file_overrides_default(
         "interview_minutes": "default",
         "target_accuracy": "default",
         "accuracy_margin": "default",
+        "turn_pause_ms": "default",
     }
 
 

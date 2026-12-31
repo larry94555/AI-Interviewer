@@ -32,6 +32,7 @@ class Settings:
     interview_minutes: int = 30
     target_accuracy: int = 90
     accuracy_margin: int = 10
+    turn_pause_ms: int = 2500  # of a spoken answer
 
     @property
     def log_file(self) -> Path:
@@ -176,6 +177,14 @@ SETTINGS = {
         "for the Accuracy Score. The Accuracy Score was tested and corrected for 10 only.",
         Settings.accuracy_margin,
         limits=(1, 50),
+        at_start=False,
+    ),
+    "turn_pause_ms": Setting(
+        "How long you can be silent before a spoken answer counts as finished, in milliseconds. "
+        "Raise it if you are cut off while you think; lower it for faster replies. Interviews are "
+        "typed so far, so only the command `interviewer transcribe` uses it.",
+        Settings.turn_pause_ms,
+        limits=(300, 20_000),
         at_start=False,
     ),
 }

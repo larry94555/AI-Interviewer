@@ -300,9 +300,24 @@ The interview is typed so far. What will turn spoken answers into text can be tr
 interviewer transcribe tests\fixtures\spoken_answer.wav
 ```
 
-The recording is one of a computer voice. The command makes no sound and does not call Claude. It takes the recording in as fast as it was spoken, and prints the text so far about once a second, each time with the seconds since the start. The last line has the final text and how long it took after the end. Whisper `base.en` does this on your computer, and no sound leaves it. The first time, it is downloaded from Hugging Face, about 150 MB; the voice benchmark below uses the same download. For a recording of your own, use a WAV file with 16-bit sound of one channel at 16000 Hz, such as those of the voice benchmark. With `--tree` and a `topics.json` file, Whisper is told the topics and the names from the code to expect.
+The recording is one of a computer voice. The command makes no sound and does not call Claude. It takes the recording in as fast as it was spoken, and prints the text so far about once a second, each time with the seconds since the start. Then come the final text and how long it took once the answer was over. Whisper `base.en` does this on your computer, and no sound leaves it. The first time, it is downloaded from Hugging Face, about 150 MB; the voice benchmark below uses the same download. For a recording of your own, use a WAV file with 16-bit sound of one channel at 16000 Hz, such as those of the voice benchmark. With `--tree` and a `topics.json` file, Whisper is told the topics and the names from the code to expect.
 
 Whisper may take at most 3 seconds for the end of an answer, or longer if more than 12 seconds of it are still waiting. If that is not enough, the last text before it is used, and the command says that some of the text can be missing. It says so too if Whisper reached the most words that fit into the time (`stt.capped` in the log). This limits the wait and not the work: Whisper cannot be stopped, so it finishes in the background and that text is thrown away. The command shows its result first and ends once Whisper is done, usually within seconds. The log has `stt.load`, `stt.partial` and `stt.final` with their times, never what was said. `stt.given_up` says that work was left behind, `stt.late` that it is done, and `stt.waiting` that a later answer had to wait for it.
+
+### When an answer is over
+
+An answer ends after 2.5 seconds of silence, so a shorter pause to think does not end it. The setting `turn_pause_ms` changes that: a lower value gives faster replies, a higher one more time to think. There will also be a key that ends the answer at once, and one to hold for as long as you want to keep talking; they come with the microphone (roadmap R59). All of it can be tried on a recording in which the voice is silent for 2 seconds:
+
+```
+interviewer transcribe tests\fixtures\thinking_pause.wav
+interviewer transcribe tests\fixtures\thinking_pause.wav --pause-ms 700
+interviewer transcribe tests\fixtures\thinking_pause.wav --end-at 2
+interviewer transcribe tests\fixtures\thinking_pause.wav --pause-ms 700 --hold 3 6
+```
+
+The first gives one answer. The second waits only 0.7 seconds, so the pause makes two answers of it. The third acts as if you pressed the end key at second 2, and the fourth as if you held the other key from second 3 to second 6, so that it is one answer again. After the recording, silence follows until the last answer is over.
+
+Silero VAD, a small model that comes with the speech packages, tells speech from silence on your computer. Most of a silence is left out before Whisper gets the sound, because Whisper can hear words in it that nobody said. The log has `vad.load`, `vad.speech_start` and `vad.turn_end`, with what ended the answer (`silence` or `key`) and the longest pause in it.
 
 ## Voice benchmark
 
@@ -373,6 +388,7 @@ You can also write the file yourself, or set the environment variable, which win
 | `interview_minutes` | `INTERVIEWER_INTERVIEW_MINUTES` | `30` | How long an interview takes, 1 to 240. |
 | `target_accuracy` | `INTERVIEWER_TARGET_ACCURACY` | `90` | How sure, in percent, an interview wants to be of a topic before it leaves it, 1 to 100. Lower it if interviews reach too few topics in their time. |
 | `accuracy_margin` | `INTERVIEWER_ACCURACY_MARGIN` | `10` | How many points, up or down, the score of a topic may be off and still count as right for the Accuracy Score, 1 to 50. It was tested and corrected for 10 only. |
+| `turn_pause_ms` | `INTERVIEWER_TURN_PAUSE_MS` | `2500` | How long you can be silent before a spoken answer counts as finished, in milliseconds, 300 to 20000. Only `interviewer transcribe` uses it so far. |
 
 Example (single quotes, so the backslashes in Windows paths are kept):
 

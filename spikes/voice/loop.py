@@ -34,6 +34,7 @@ import slowdown
 
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelError, Reply
+from interviewer.turns import load_vad
 from interviewer.usage import CapReached
 
 PORT = 8765  # fixed, so that the browser remembers that it may use the microphone
@@ -503,26 +504,6 @@ def _interruptions(turns: Sequence[Turn]) -> list[str]:
     return lines
 
 
-def load_vad() -> Callable[[bytes], float]:
-    """Silero VAD, the copy that comes with faster-whisper. It remembers the frames before."""
-    import numpy
-    from faster_whisper.vad import get_vad_model
-
-    session = get_vad_model().session
-    state: dict[str, Any] = {name: numpy.zeros((1, 1, 128), "float32") for name in ("h", "c")}
-    before = numpy.zeros(64, "float32")  # the model also wants the end of the frame before
-
-    def vad(frame: bytes) -> float:
-        nonlocal before
-        samples = numpy.frombuffer(frame, "int16").astype("float32") / 32768
-        sound = numpy.concatenate([before, samples])[None]
-        output, state["h"], state["c"] = session.run(None, {"input": sound, **state})
-        before = samples[-64:]
-        return float(output.squeeze())
-
-    return vad
-
-
 def load_speech(
     folder: Path, threads: int
 ) -> tuple[Callable[[bytes], str], Callable[[str], tuple[bytes, float]]]:
@@ -625,7 +606,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("Loading the speech models", flush=True)
         slowdown.set_full_speed(args.full_speed)
         transcribe, speak = load_speech(folder / "models", args.threads)
-        listener = Listener(load_vad(), args.silence, args.interrupt)
+        listener = Listener(load_vad()(), args.silence, args.interrupt)
         file = folder / f"loop-{datetime.now():%Y%m%d-%H%M%S}.md"
         turns: list[Turn] = []
 

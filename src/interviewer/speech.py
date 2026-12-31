@@ -14,7 +14,7 @@ import threading
 import time
 import wave
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from concurrent.futures import Future
 from contextlib import suppress
 from dataclasses import dataclass
@@ -301,13 +301,12 @@ def read_recording(file: Path) -> bytes:
     return sound
 
 
-async def play(sound: bytes, transcription: Transcription, chunk: float = 0.1) -> Heard:
-    """Feed a recording as fast as it was spoken, as a microphone would."""
+async def as_spoken(sound: bytes, chunk: float = 0.1) -> AsyncIterator[bytes]:
+    """A recording in pieces, as fast as it was spoken, as a microphone gives them."""
     size = int(chunk * SAMPLE_RATE) * 2
     start = time.perf_counter()
     for at in range(0, len(sound), size):
         piece = sound[at : at + size]
         # By the clock, so that the waits do not add up to more than the recording.
         await asyncio.sleep(start + (at + len(piece)) / SECOND - time.perf_counter())
-        transcription.feed(piece)
-    return await transcription.finish()
+        yield piece

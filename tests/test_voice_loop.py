@@ -441,7 +441,7 @@ def test_the_script_saves_the_times_but_no_words(
 
     monkeypatch.setattr(slowdown, "set_full_speed", full_speed.append)
     monkeypatch.setattr(loop, "load_speech", load_speech)
-    monkeypatch.setattr(loop, "load_vad", lambda: hear)
+    monkeypatch.setattr(loop, "load_vad", lambda: lambda: hear)
     monkeypatch.setattr(loop, "serve", serve)
     data = tmp_path / "ai-interviewer-data"
     (data / "voice").mkdir(parents=True)
@@ -482,7 +482,7 @@ def test_a_late_interruption_of_the_greeting_is_saved_and_logged_once(
     speech = (lambda sound: "words"), (lambda sentence: (sentence.encode(), 1.0))
     monkeypatch.setattr(slowdown, "set_full_speed", lambda on: None)
     monkeypatch.setattr(loop, "load_speech", lambda folder, threads: speech)
-    monkeypatch.setattr(loop, "load_vad", lambda: hear)
+    monkeypatch.setattr(loop, "load_vad", lambda: lambda: hear)
     monkeypatch.setattr(loop, "serve", serve)
     data = tmp_path / "ai-interviewer-data"
     (data / "voice").mkdir(parents=True)
