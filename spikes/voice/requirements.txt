@@ -1,11 +1,6 @@
 # For the voice spike only (roadmap R24 to R25a), on top of the app's own requirements.txt.
 # Install with: python -m pip install -r spikes/voice/requirements.txt
-faster-whisper==1.2.1
-ctranslate2==4.9.5
-# faster-whisper 1.2.1 cannot read a recording with the newest av (19).
-av==17.1.0
 kokoro-onnx==0.7.0
-onnxruntime==1.32.0
 sounddevice==0.5.6
 # The connection between the voice loop and its page.
 websockets==17.4
