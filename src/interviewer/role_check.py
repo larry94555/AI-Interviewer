@@ -43,6 +43,11 @@ from interviewer.tree_edit import read_usable_tree
 ENOUGH = {ask.ROLE: 0.9, grader.ROLE: 0.9, topic_plan.ROLE: 0.75}
 CHECKED_ROLES = tuple(ENOUGH)
 
+# Grades settle a default only with this many answers, and this share of those that were asked for:
+# what is left out is not random, such as all answers of one kind, which are a quarter or more.
+MIN_ANSWERS = 20
+MIN_SHARE = 0.8
+
 
 @dataclass
 class Result:
@@ -126,6 +131,7 @@ async def check_roles(
         "configured": models.models,
     }
     about_answers: dict[str, object] = {}
+    too_few = ""  # why the grades settle nothing
     if set(roles) - {topic_plan.ROLE}:
         # Not from the interviewer's own model: if that fails, the check must still go on.
         questions_from = models.strongest()
@@ -140,12 +146,18 @@ async def check_roles(
             print(f"  Left out for every model, {problem}: {count}")
         if not entries:
             raise HarnessError("No answer passed the check, so there is nothing to grade")
+        if len(entries) < max(MIN_ANSWERS, MIN_SHARE * len(everything)):
+            too_few = (
+                f"{len(entries)} usable answers of {len(everything)} are too few. A default "
+                f"needs at least {MIN_ANSWERS}, and {MIN_SHARE:.0%} of those asked for"
+            )
         about_answers = {
             "seed": seed,
             "claims": claims,
             "answers": len(entries),
             "left_out": sum(without.values()),
             "questions_from": questions_from,
+            "enough_answers": not too_few,
         }
     for role in roles:
         of_role = setup | ({} if role == topic_plan.ROLE else about_answers)
@@ -184,7 +196,7 @@ async def check_roles(
                     **of_role,
                 )
             results.append(result)
-        _show(role, results)
+        _show(role, results, "" if role == topic_plan.ROLE else too_few)
 
 
 async def _grade_finally(
@@ -326,7 +338,8 @@ class _MeasuredSession:
         await self._session.interrupt()
 
 
-def _show(role: str, results: Sequence[Result]) -> None:
+def _show(role: str, results: Sequence[Result], too_few: str) -> None:
+    """``too_few``: why these results settle nothing, whatever they are."""
     measure = "Usable answers" if role == topic_plan.ROLE else "Right grades"
     print(f"\nRole {role}, at least {ENOUGH[role]:.0%} needed:")
     print(
@@ -344,7 +357,9 @@ def _show(role: str, results: Sequence[Result]) -> None:
         if not result.finished:
             print("  It did not get a topic tree done.")
     own, chosen = results[0], choose(role, results)
-    if chosen is own:
+    if too_few:
+        print(f"Not settled: {too_few}.", flush=True)
+    elif chosen is own:
         print(f"Chosen: {own.model}, because the cheaper one is good enough", flush=True)
     elif chosen:
         print(f"Chosen: {chosen.model}, because {own.model} falls short", flush=True)

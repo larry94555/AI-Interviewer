@@ -18,7 +18,7 @@ from test_reference import Claude as Tier1
 from test_topic_build import Modeler
 from test_topic_build import workspace as docs  # noqa: F401
 
-from interviewer import cli
+from interviewer import cli, role_check
 from interviewer.cli import main
 from interviewer.config import Settings
 from interviewer.locks import one_at_a_time
@@ -105,6 +105,12 @@ Check = Callable[..., tuple[int, Claude]]
 
 
 @pytest.fixture
+def few_will_do(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Else the tests would need more answers for a model to be chosen."""
+    monkeypatch.setattr(role_check, "MIN_ANSWERS", 1)
+
+
+@pytest.fixture
 def check(monkeypatch: pytest.MonkeyPatch) -> Check:
     def check(
         workspace: Path,
@@ -131,6 +137,7 @@ def content(settings: Settings, tmp_path: Path) -> Path:  # noqa: F811
     return make_workspace(settings, tmp_path, "word\n" * 600)[0]
 
 
+@pytest.mark.usefixtures("few_will_do")
 @pytest.mark.parametrize(
     ("role", "own", "stronger"), [("grader", SONNET, OPUS), ("interviewer", HAIKU, SONNET)]
 )
@@ -180,6 +187,7 @@ def test_both_models_grade_the_same_answers(
     assert "Chosen" not in shown and "The best" not in shown
 
 
+@pytest.mark.usefixtures("few_will_do")
 def test_a_better_model_that_falls_short_is_not_chosen(
     content: Path, check: Check, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -188,6 +196,33 @@ def test_a_better_model_that_falls_short_is_not_chosen(
     shown = capsys.readouterr().out
     assert "Not settled" in shown and "Chosen" not in shown
     assert f"The best for further tests, but not as a default: {OPUS}\n" in shown
+
+
+@pytest.mark.parametrize(
+    ("asked", "left_out", "settled"),
+    [(30, 29, False), (30, 7, False), (30, 6, True), (20, 0, True), (19, 0, False), (3, 0, False)],
+)
+def test_too_few_answers_settle_nothing(
+    content: Path,
+    check: Check,
+    settings: Settings,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    asked: int,
+    left_out: int,
+    settled: bool,
+) -> None:
+    lost = tuple(a.claim.id for a in assign(TREE, PROFILE, 1, asked)[:left_out])
+    monkeypatch.setattr(sys.modules[__name__], "Tier1", partial(Tier1, unclear=lost))
+    assert check(content, "--role", "grader", "--claims", str(asked))[0] == 0
+    shown = capsys.readouterr().out
+    used = asked - left_out
+    assert shown.count(f" {used} of {used} (100.0%)") == 2  # the table is there in any case
+    assert (f"Chosen: {SONNET}" in shown) == settled
+    message = f"Not settled: {used} usable answers of {asked} are too few."
+    assert (message in shown) == (not settled)
+    line = settings.log_file.read_text("utf-8").splitlines()[-1]
+    assert json.loads(line)["enough_answers"] is settled
 
 
 def test_calls_that_fail_count_with_their_tokens(
@@ -224,10 +259,32 @@ def test_answers_that_cannot_be_used_are_counted_and_kept(
 
     file = content / "tier1" / "models-1.json"
     made = file.read_text("utf-8")
-    for changed, problem in ((made.replace(OPUS, HAIKU), "another topic tree"), ("{", "damaged")):
+
+    def but(**changes: Any) -> str:
+        """With a change to an answer that can be used."""
+        data = json.loads(made)
+        (entry, *_) = [entry for entry in data["entries"] if not entry["problem"]]
+        entry.update(changes)
+        return json.dumps(data)
+
+    twice = json.loads(made)
+    twice["entries"].append(twice["entries"][0])
+    kinds = {entry["kind"] for entry in twice["entries"]}
+    other = next(kind for kind in RIGHT_GRADE if kind not in kinds)
+    for changed, problem in (
+        (made.replace(OPUS, HAIKU), "another topic tree"),
+        ("{", "damaged"),
+        (but(answer=" "), "damaged"),
+        (but(question=""), "damaged"),
+        (but(problem="Claude gave none"), "damaged"),
+        (but(kind=other), "contradicts itself"),
+        (but(claim_id="Z-c1"), "contradicts itself"),
+        (json.dumps(twice), "contradicts itself"),
+    ):
         file.write_text(changed, "utf-8")
         assert check(content, *options)[0] == 1
-        assert problem in capsys.readouterr().err
+        error = capsys.readouterr().err
+        assert problem in error and "Move it away to make a new one" in error
         assert file.read_text("utf-8") == changed
     with one_at_a_time(file.with_suffix(".lock")):
         monkeypatch.setattr("interviewer.locks.LOCK_SECONDS", 0.1)

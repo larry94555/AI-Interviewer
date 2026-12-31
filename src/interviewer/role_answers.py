@@ -7,9 +7,9 @@ part in it, so one that does not work cannot keep the check from comparing it wi
 from collections.abc import Mapping, Sequence
 from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from interviewer import ask, tier1
 from interviewer.harness import HarnessError
@@ -36,6 +36,13 @@ class KnownAnswer(_Model):
     answer: str
     # Why it cannot be used. It is not tried again, so that later runs have the same answers.
     problem: Literal["no answer passed the check", "Claude gave none"] | None
+
+    @model_validator(mode="after")
+    def _fits_together(self) -> Self:
+        given = bool(self.question.strip()), bool(self.answer.strip())
+        if given != ((False, False) if self.problem == "Claude gave none" else (True, True)):
+            raise ValueError("the question and the answer do not fit the problem")
+        return self
 
 
 class _Answers(_Model):
@@ -71,10 +78,11 @@ async def make_answers(
         entries=(),
     )
     picked = assign(tree, PROFILE, seed, claims)
+    kinds = {a.claim.id: a.kind for a in assign(tree, PROFILE, seed, len(sources))}
     try:
         file.parent.mkdir(exist_ok=True)
         with one_at_a_time(file.with_suffix(".lock")):
-            done = {entry.claim_id: entry for entry in _load(file, nothing)}
+            done = {entry.claim_id: entry for entry in _load(file, nothing, kinds)}
             missing = [a for a in picked if a.claim.id not in done]
             print(f"Answers: {len(picked)}, to make: {len(missing)}")
             if missing:
@@ -118,7 +126,7 @@ async def _answer(answerer: tier1.Answerer, assignment: Assignment) -> KnownAnsw
     )
 
 
-def _load(file: Path, nothing: _Answers) -> tuple[KnownAnswer, ...]:
+def _load(file: Path, nothing: _Answers, kinds: Mapping[str, Kind]) -> tuple[KnownAnswer, ...]:
     """What earlier runs saved. It cost many calls, so what cannot be used is not replaced."""
     try:
         saved = _Answers.model_validate_json(file.read_bytes())
@@ -131,4 +139,10 @@ def _load(file: Path, nothing: _Answers) -> tuple[KnownAnswer, ...]:
             f"{file} was made with another topic tree, model or version of the prompts. "
             "Move it away to make a new one"
         )
+    # The kind decides which grade is right, so a wrong one would count against every model.
+    ids = {entry.claim_id for entry in saved.entries}
+    if len(ids) < len(saved.entries) or any(
+        kinds.get(entry.claim_id) != entry.kind for entry in saved.entries
+    ):
+        raise HarnessError(f"{file} contradicts itself. Move it away to make a new one")
     return saved.entries
