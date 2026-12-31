@@ -97,11 +97,15 @@ class Reference(_Model):
     if_answered: tuple[Entry, ...]
 
 
-def what_with(models: ModelConfig, tree: TopicTree, profile: str, seed: int) -> MadeWith:
+def tree_version(tree: TopicTree) -> str:
     # Looking the tree over (``needs_review``) changes nothing that Claude gets.
     same = tree.model_copy(update={"needs_review": False}).model_dump_json()
+    return hashlib.sha256(same.encode()).hexdigest()
+
+
+def what_with(models: ModelConfig, tree: TopicTree, profile: str, seed: int) -> MadeWith:
     return MadeWith(
-        tree=hashlib.sha256(same.encode()).hexdigest(),
+        tree=tree_version(tree),
         profile=profile,
         seed=seed,
         models={role: models.model_for(role) for role in (ask.ROLE, tier1.ROLE, grader.ROLE)},
@@ -110,6 +114,15 @@ def what_with(models: ModelConfig, tree: TopicTree, profile: str, seed: int) -> 
             tier1.ROLE: tier1.PROMPTS_VERSION,
             grader.ROLE: grader.PROMPTS_VERSION,
         },
+    )
+
+
+def as_turns(question: str, answer: str) -> tuple[Turn, ...]:
+    """One question and its answer, as the grader gets them after an interview."""
+    now = datetime.now(UTC)
+    return (
+        Turn(number=1, speaker="interviewer", text=question, started=now, ended=now),
+        Turn(number=2, speaker="user", text=answer, started=now, ended=now),
     )
 
 
@@ -261,11 +274,8 @@ class _Run:
     ) -> tuple[Grade, tuple[str, ...]]:
         """What the real grader says. Like after an interview, it is not told what is right."""
         start = time.perf_counter()
-        claim, now = given.assignment.claim, datetime.now(UTC)
-        turns = (
-            Turn(number=1, speaker="interviewer", text=given.question, started=now, ended=now),
-            Turn(number=2, speaker="user", text=given.answer, started=now, ended=now),
-        )
+        claim = given.assignment.claim
+        turns = as_turns(given.question, given.answer)
         retries = 0
 
         def retry(_: int) -> None:

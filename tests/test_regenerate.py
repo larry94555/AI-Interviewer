@@ -448,7 +448,7 @@ def test_a_failure_leaves_the_tree_as_it_was_and_can_be_tried_again(
     assert result["step"] == "failed"
     assert "no usable new version of topic A in 3 attempts" in result["error"]
     assert events(content_dir)[-1]["event"] == "tree.regenerate"
-    assert events(content_dir)[-1]["error"] == "ModelError"
+    assert events(content_dir)[-1]["error"] == "UnusableAnswer"
     assert (workspace / "topics.json").read_bytes() == before
     assert write_again(page, workspace, "A")["step"] == "done"
 

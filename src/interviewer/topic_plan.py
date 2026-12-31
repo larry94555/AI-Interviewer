@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from interviewer.config import Settings
 from interviewer.ingest import ContentError, copy_content
 from interviewer.logs import log_event
-from interviewer.model import ModelClient, ModelError, ModelSession, Reply
+from interviewer.model import ModelClient, ModelSession, Reply, UnusableAnswer
 from interviewer.model_config import ModelConfig
 from interviewer.summaries import (
     Chunk,
@@ -159,7 +159,9 @@ async def ask_usable[Answer: BaseModel, Result](
         if attempt < ATTEMPTS:
             retry(attempt)
             prompt = f"That answer cannot be used:{problem}\nGive all of it again, corrected."
-    raise ModelError(f"Claude gave no usable {what} in {ATTEMPTS} attempts. The last one:{problem}")
+    raise UnusableAnswer(
+        f"Claude gave no usable {what} in {ATTEMPTS} attempts. The last one:{problem}"
+    )
 
 
 class Modeler:

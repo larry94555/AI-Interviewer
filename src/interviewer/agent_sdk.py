@@ -23,7 +23,7 @@ from claude_agent_sdk import (
 )
 
 from interviewer.logs import log_event
-from interviewer.model import ModelError, Reply
+from interviewer.model import ModelError, Reply, UnusableAnswer
 from interviewer.model_config import ModelConfig
 from interviewer.read_guard import MAX_CALLS, READ_TOOLS, ReadGuard
 
@@ -249,9 +249,11 @@ class _AgentSdkSession:
             yield Reply(text, interrupted=True, usage=usage)
         elif result.is_error:
             reason = result.result or "; ".join(result.errors or []) or result.subtype
+            if result.subtype == "error_max_structured_output_retries":
+                raise UnusableAnswer(f"Claude did not answer: {reason}", usage)
             raise ModelError(f"Claude did not answer: {reason}")
         elif self._structured and not isinstance(result.structured_output, dict):
-            raise ModelError("Claude did not answer in the form that was asked for")
+            raise UnusableAnswer("Claude did not answer in the form that was asked for", usage)
         else:
             data = result.structured_output if self._structured else None
             lookups = self._guard.lookups if self._guard else 0

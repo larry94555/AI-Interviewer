@@ -173,7 +173,7 @@ def test_an_unusable_answer_is_asked_for_once_more(settings: Settings, unusable:
     with pytest.raises(ModelError, match="did not ask a question in a usable way"):
         answer(claude, NEXT)
     assert len(claude.prompts) == 2
-    assert turns_logged(settings)[-1]["error"] == "ModelError"
+    assert turns_logged(settings)[-1]["error"] == "UnusableAnswer"
 
 
 def test_the_first_question_has_no_grade() -> None:
@@ -341,7 +341,7 @@ def test_a_missing_question_is_asked_for_and_follows_the_reaction(settings: Sett
     with pytest.raises(ModelError, match="did not ask a question"):
         answer(FakeModelClient({ROLE: [REACTION, ["Well."]]}), NEXT)
     end = turns_logged(settings)[-1]
-    assert (end["grade"], end["error"]) == ("Met", "ModelError")
+    assert (end["grade"], end["error"]) == ("Met", "UnusableAnswer")
 
 
 def test_a_greeting_alone_is_not_a_first_question() -> None:
