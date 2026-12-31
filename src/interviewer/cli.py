@@ -49,7 +49,16 @@ from interviewer.ingest import TEXT_SUFFIXES, ContentError, ingest
 from interviewer.interview_store import InterviewError, load_interview
 from interviewer.logs import log_event, setup_logging
 from interviewer.measure import measure_interview
-from interviewer.metrics import MAX_BIAS, MAX_ERROR, T2_QUESTIONS, GroupedMetrics, Metrics
+from interviewer.metrics import (
+    MAX_BAND_GAP,
+    MAX_BIAS,
+    MAX_ERROR,
+    MIN_BAND_TOPICS,
+    T2_QUESTIONS,
+    T2_TOPICS,
+    GroupedMetrics,
+    Metrics,
+)
 from interviewer.model import ModelClient, ModelError, Reply
 from interviewer.model_config import ModelConfig, load_model_config
 from interviewer.policy import POLICIES, PolicyRun
@@ -87,7 +96,7 @@ from interviewer.tree import (
     synthetic_tree,
     topic_weights,
 )
-from interviewer.tree_edit import read_usable_tree
+from interviewer.tree_edit import TREE_FILE, read_usable_tree
 from interviewer.usage import CappedModelClient, CapReached, calls_today
 from interviewer.verify import verify_scores
 
@@ -992,6 +1001,14 @@ def _show_interview(folder: Path, saved: SavedInterview, report_file: Path) -> N
         )
     _show_bias("Fully checked", verified)
     print(target)
+    if verified:
+        profiles = {group.profile for group in verified} & set(PROFILES)
+        topics = sum(1 for _ in load_tree(folder / saved.folder / TREE_FILE).walk())
+        print(
+            f"Covered: {len(profiles)} of {len(PROFILES)} profiles, {verified[-1].interviews} "
+            f"interviews, a tree of {topics} topics (T-2 is for at most {T2_TOPICS})"
+        )
+        _show_bands(verified[-1], result.questions in T2_QUESTIONS)
     if others:
         _show_bias("Not fully checked, so no evidence for the target", others)
     if found.left_out:
@@ -1011,6 +1028,25 @@ def _show_bias(title: str, groups: Sequence[Metrics]) -> None:
         print("Profile               Interviews    Bias   Error")
     for group in groups:
         print(f"{group.profile:<22}{group.interviews:10}{group.bias:+8.2f}{group.error:8.2f}")
+
+
+def _show_bands(group: Metrics, judge: bool) -> None:
+    """``group``: the interviews of all kinds of candidates together, as T-3 is judged."""
+    print(
+        f"Target T-3: a topic's score is as close as stated within {MAX_BAND_GAP} points in every "
+        f"band, over all profiles. A band needs {MIN_BAND_TOPICS} topics"
+    )
+    for band in group.bands:
+        verdict = "not judged"
+        if judge and band.judged:
+            verdict = "on target" if band.meets_target else "missed"
+        print(
+            f"  Stated {band.stated:.1f}%, observed {band.observed:.1f}%, "
+            f"topics {band.topics}: {verdict}"
+        )
+    print(f"  Certain topics, in no band: {group.certain_topics}")
+    met = group.bands_meet_target if judge else None
+    print(f"T-3: {'open' if met is None else 'met' if met else 'missed'}")
 
 
 def _run_harness(

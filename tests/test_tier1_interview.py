@@ -206,6 +206,10 @@ def test_the_score_is_compared_with_every_claim_of_the_topics_reached(
     assert f"Mastery Score: {result.mastery:.2f}\n" in shown
     assert f"had been asked: {result.sampling_reference:.2f}\n" in shown
     assert "Not judged: it is for 25 to 40 questions" in shown
+    topics = sum(1 for _ in tree.walk())
+    covered = f"Covered: 1 of 7 profiles, 1 interviews, a tree of {topics} topics (T-2 is for at"
+    assert f"{covered} most 60)\n" in shown
+    assert "\nT-3: open\n" in shown
     page = settings.harness_report_file.read_text("utf-8")
     assert f"<td>{profile}</td><td>1</td>" in tier1_part(settings.harness_report_file)
     assert "No simulated interviews yet" in page

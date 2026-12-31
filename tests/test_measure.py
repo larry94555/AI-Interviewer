@@ -30,10 +30,10 @@ Score = Callable[..., Path]
 
 @pytest.fixture
 def score(interview: Interview, grade: RunGrader) -> Score:  # noqa: F811
-    """Holds an interview with this many exchanges, and gives its folder, with the scores."""
+    """Holds an interview with so many answers and a silence, and gives its folder, scored."""
 
-    def score(exchanges: int = 3, reason: EndReason = "time") -> Path:
-        ask(interview, "A-c1", *["It caches it."] * (exchanges - 1))
+    def score(answers: int = 3, reason: EndReason = "time") -> Path:
+        ask(interview, "A-c1", *["It caches it."] * answers)
         ask(interview, "A-c2")
         silence(interview)
         interview.finish(reason)
@@ -48,7 +48,8 @@ def log_results(settings: Settings, folder: Path, minutes: float, **fields: Any)
     """What the app logs once the results are made, this long after the end of the interview."""
     end = datetime.fromisoformat(json.loads((folder / END_FILE).read_text("utf-8"))["time"])
     time = (end + timedelta(minutes=minutes)).astimezone(UTC).isoformat()
-    entry = {"time": time, "event": "pipeline.done", "interview": folder.name, "state": "done"}
+    entry: dict[str, Any] = {"time": time, "event": "pipeline.done", "interview": folder.name}
+    entry |= {"state": "done", "automatic": True}
     with settings.log_file.open("a", encoding="utf-8") as file:
         file.write(json.dumps(entry | fields) + "\n")
 
@@ -89,8 +90,8 @@ def test_a_good_interview_passes_and_the_newest_is_the_default(
         "Both": (shown, "Pass"),
         "Transcript,": ("All there", "Pass"),
         "Scores": ("Identical", "Pass"),
-        "Formulas": (shown, "Pass"),
-        "Exchanges": ("25, about 2 claims", "Pass"),
+        "Audit": (shown, "Pass"),
+        "Answers": ("25 answers about 1 claims, and 1 silences", "Pass"),
         "Results": ("2.0 minutes", "Pass"),
     }
     assert found == measure(folder)
@@ -98,22 +99,40 @@ def test_a_good_interview_passes_and_the_newest_is_the_default(
     assert set(events(settings, "measure.interview")[0]["results"].values()) == {"Pass"}
 
 
-@pytest.mark.parametrize(("exchanges", "result"), [(24, "Fail"), (40, "Pass"), (41, "Fail")])
-def test_the_exchanges_have_a_range(
-    score: Score, measure: Measure, exchanges: int, result: str
+@pytest.mark.parametrize(("answers", "result"), [(24, "Fail"), (40, "Pass"), (41, "Fail")])
+def test_the_answers_have_a_range(
+    score: Score, measure: Measure, answers: int, result: str
 ) -> None:
-    assert measure(score(exchanges))["Exchanges"][1] == result
+    assert measure(score(answers))["Answers"][1] == result
+
+
+def test_a_silence_is_no_answer(
+    interview: Interview,  # noqa: F811
+    grade: RunGrader,  # noqa: F811
+    measure: Measure,
+) -> None:
+    claims = [claim.id for _, topic in interview.tree.walk() for claim in topic.claims]
+    for claim_id in claims[:30]:
+        ask(interview, claim_id)
+        silence(interview)
+    ask(interview, claims[30], "It caches it.")
+    ask(interview, claims[31])  # left open
+    interview.finish("time")
+    assert grade(Grader(*[graded("Met", (92, "caches it"))] * 3)) == 0
+    run_gate(interview.folder)
+    expected = ("1 answers about 1 claims, and 30 silences", "Fail")
+    assert measure()["Answers"] == expected
 
 
 def test_an_interview_of_another_length_says_nothing_about_30_minutes(
     score: Score, measure: Measure
 ) -> None:
     folder = score(25, "user")
-    measured, result = measure(folder)["Exchanges"]
+    measured, result = measure(folder)["Answers"]
     assert "ended before its time was up (user)" in measured
     assert result == "Not measured"
     change(folder / INFO_FILE, minutes=10)
-    measured, result = measure(folder)["Exchanges"]
+    measured, result = measure(folder)["Answers"]
     assert "set to 10 minutes" in measured
     assert result == "Not measured"
 
@@ -125,16 +144,47 @@ def test_the_time_of_the_results_is_from_the_log(
 ) -> None:
     folder = score()
     log_results(settings, folder, 1, interview="another one")
-    log_results(settings, folder, 1, state="no scores")
     with settings.log_file.open("a", encoding="utf-8") as file:
         file.write('{"event": "pipeline.done", "inter\n')  # a crash
-    assert measure(folder)["Results"] == ("The log has no time for it", "Not measured")
+    assert measure(folder)["Results"] == (
+        "The log does not show that the app made them by itself",
+        "Not measured",
+    )
     log_results(settings, folder, 3.5)
-    log_results(settings, folder, 9)  # made again later
+    log_results(settings, folder, 9, automatic=False)  # made again later
     # The log goes on in a new file when it is full.
     shutil.copy(settings.log_file, settings.log_file.with_name("interviewer.log.1"))
     settings.log_file.write_text("", "utf-8")
     assert measure(folder)["Results"] == ("3.5 minutes", "Fail")
+
+
+@pytest.mark.parametrize("event", ["pipeline.failed", "pipeline.done"])
+def test_a_retry_by_the_user_has_no_time(
+    score: Score,
+    measure: Measure,
+    settings: Settings,  # noqa: F811
+    event: str,
+) -> None:
+    folder = score()
+    log_results(settings, folder, 2, automatic=False)
+    unknown = "The log does not show that the app made them by itself"
+    assert measure(folder)["Results"] == (unknown, "Not measured")
+    log_results(settings, folder, 1, event=event, state="provisional")
+    failed = "The app did not get them done by itself (provisional)"
+    assert measure(folder)["Results"] == (failed, "Not measured")
+
+
+def test_a_time_from_before_the_end_is_refused(
+    score: Score,
+    measure: Measure,
+    settings: Settings,  # noqa: F811
+) -> None:
+    folder = score()
+    log_results(settings, folder, -1)
+    assert measure(folder)["Results"] == (
+        "The log has a time from before the end of the interview",
+        "Not measured",
+    )
 
 
 def test_what_is_wrong_fails(score: Score, measure: Measure) -> None:
@@ -145,7 +195,7 @@ def test_what_is_wrong_fails(score: Score, measure: Measure) -> None:
     found = measure(folder)
     assert found["Both"][0].endswith(", provisional")
     assert found["Transcript,"][0] == f"Missing: {CHECKS_FILE}"
-    assert {found[name][1] for name in ("Both", "Transcript,", "Scores", "Formulas")} == {"Fail"}
+    assert {found[name][1] for name in ("Both", "Transcript,", "Scores", "Audit")} == {"Fail"}
 
 
 def test_changed_audit_files_fail(score: Score, measure: Measure) -> None:
@@ -157,12 +207,12 @@ def test_changed_audit_files_fail(score: Score, measure: Measure) -> None:
         writer = csv.DictWriter(file, rows[0])
         writer.writeheader()
         writer.writerows(rows)
-    assert measure(folder)["Formulas"][1] == "Fail"
+    assert measure(folder)["Audit"][1] == "Fail"
     (folder / MASTERY_FILE).write_text("topic_id;weight\nA;1\n", "utf-8")
-    assert measure(folder)["Formulas"] == ("A file is damaged or was changed", "Fail")
+    assert measure(folder)["Audit"] == ("A file is damaged or was changed", "Fail")
     (folder / ACCURACY_FILE).unlink()
     (folder / MASTERY_FILE).unlink()
-    assert measure(folder)["Formulas"] == ("A file is missing", "Fail")
+    assert measure(folder)["Audit"] == ("A file is missing", "Fail")
 
 
 def test_there_must_be_a_finished_interview_with_scores(

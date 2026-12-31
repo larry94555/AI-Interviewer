@@ -75,15 +75,18 @@ class Pipeline:
     def refusal(self, name: str) -> str | None:
         return self._refusals.get(name)
 
-    def start(self, folder: Path) -> None:
-        """Do what is not done yet for this interview. To be called in the server's event loop."""
+    def start(self, folder: Path, *, automatic: bool = True) -> None:
+        """Do what is not done yet for this interview. To be called in the server's event loop.
+
+        ``automatic``: at the end of the interview, not because the user asked for it.
+        """
         name = folder.name
         if self._stopping or name in self._steps:
             return
         self._errors.pop(name, None)
         self._refusals.pop(name, None)
         self._steps[name] = "waiting"
-        task = asyncio.create_task(self._run(folder))
+        task = asyncio.create_task(self._run(folder, automatic))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
@@ -96,14 +99,14 @@ class Pipeline:
                 loop.call_soon_threadsafe(task.cancel)
         await asyncio.gather(*self._tasks)
 
-    async def _run(self, folder: Path) -> None:
+    async def _run(self, folder: Path, automatic: bool) -> None:
         try:
             async with self._one:
-                await asyncio.to_thread(self._in_thread, folder)
+                await asyncio.to_thread(self._in_thread, folder, automatic)
         finally:
             del self._steps[folder.name]
 
-    def _in_thread(self, folder: Path) -> None:
+    def _in_thread(self, folder: Path, automatic: bool) -> None:
         """With an event loop of its own: the grader waits for locks and writes files in it, which
         would hold up an interview that runs in the server's."""
 
@@ -112,11 +115,11 @@ class Pipeline:
             assert task
             self._job = asyncio.get_running_loop(), task
             if not self._stopping:  # looked at after ``_job`` is set, so that ``stop`` misses none
-                await self._grade_and_score(folder)
+                await self._grade_and_score(folder, automatic)
 
         asyncio.run(job())
 
-    async def _grade_and_score(self, folder: Path) -> None:
+    async def _grade_and_score(self, folder: Path, automatic: bool) -> None:
         start = time.perf_counter()
         name = folder.name
 
@@ -150,6 +153,7 @@ class Pipeline:
             interview=name,
             step=self._steps[name],
             state=saved_state(folder),
+            automatic=automatic,
             seconds=round(time.perf_counter() - start, 3),
             **({"error": problem} if problem else {}),
         )

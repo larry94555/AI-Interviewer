@@ -8,8 +8,9 @@ from fake_model import FakeModelClient
 
 from interviewer import __version__
 from interviewer.accuracy import DEFAULT_SNAPSHOT, LATEST_PRIORS
-from interviewer.cli import main
+from interviewer.cli import _show_bands, main
 from interviewer.config import load_config
+from interviewer.metrics import ALL_PROFILES, Band, Metrics
 from interviewer.model_config import load_model_config
 from interviewer.usage import CappedModelClient
 
@@ -145,3 +146,23 @@ def test_fable_stops_every_command(tmp_path: Path, capsys: pytest.CaptureFixture
     refused = json.loads(log_file.read_text("utf-8").splitlines()[-1])
     assert (refused["event"], refused["role"]) == ("model.gate.refused", "grader")
     assert refused["model"] == "claude-fable-5-2"
+
+
+def test_the_bands_of_t3_are_judged_only_with_enough_topics(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def show(judge: bool, *bands: Band) -> str:
+        group = Metrics("adaptive", ALL_PROFILES, 1, 0, 0, 0, 0, None, bands, 0, (), (), ())
+        _show_bands(group, judge)
+        return capsys.readouterr().out
+
+    good, bad, few = Band(100, 75, 80), Band(100, 85, 70), Band(99, 95, 95)
+    shown = show(True, good, bad, few)
+    assert "Stated 75.0%, observed 80.0%, topics 100: on target\n" in shown
+    assert "Stated 85.0%, observed 70.0%, topics 100: missed\n" in shown
+    assert "Stated 95.0%, observed 95.0%, topics 99: not judged\n" in shown
+    assert shown.endswith("T-3: missed\n")
+    assert show(True, good).endswith("T-3: met\n")
+    assert show(True, good, few).endswith("T-3: open\n")
+    shown = show(False, good, bad)
+    assert shown.count("not judged") == 2 and shown.endswith("T-3: open\n")
