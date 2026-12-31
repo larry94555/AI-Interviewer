@@ -55,6 +55,7 @@ from interviewer.policy import POLICIES, PolicyRun
 from interviewer.prior_fit import fit_results, shown
 from interviewer.reference import Entry, Reference, make_reference
 from interviewer.report import REPORT_FILE
+from interviewer.role_check import CHECKED_ROLES, check_roles, with_candidates
 from interviewer.score import (
     Grade,
     GradesError,
@@ -296,6 +297,24 @@ def build_parser() -> argparse.ArgumentParser:
     interview.add_argument(
         "--seed", type=int, default=1, help="another number gives another candidate"
     )
+    check_models = harness_commands.add_parser(
+        "models",
+        help="compare each role's model with the next stronger one on the same work, and say which "
+        "to use (hundreds of Claude calls)",
+    )
+    check_models.add_argument(
+        "workspace", type=Path, help="the workspace folder, with a topic tree"
+    )
+    check_models.add_argument("--role", choices=CHECKED_ROLES, help="only this one (default: all)")
+    check_models.add_argument(
+        "--claims",
+        type=_count,
+        default=30,
+        help="how many claims, picked at random, to grade answers about (default: 30)",
+    )
+    check_models.add_argument(
+        "--seed", type=int, default=1, help="another number gives other claims and answers"
+    )
     harness_commands.add_parser(
         "fit", help="fit new priors for the Accuracy Score on the training runs of the last run"
     )
@@ -337,7 +356,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             # Sent to a file, Windows output can't hold every character: print "?" for those.
             sys.stdout.reconfigure(errors="replace")
 
-        def new_client() -> ModelClient:
+        def new_client(models: ModelConfig = models) -> ModelClient:
             return CappedModelClient(AgentSdkClient(models), models, config.settings.calls_file)
 
         if args.command in ("ask", "gate", "grade", "spike", "topics"):
@@ -388,6 +407,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 who = (args.workspace, args.profile, args.seed, args.questions)
                 done = asyncio.run(run_interview(new_client(), models, config.settings, *who))
                 _show_interview(*done, config.settings.harness_report_file)
+            elif args.harness_command == "models":
+                client = new_client(with_candidates(models))
+                roles = [args.role] if args.role else list(CHECKED_ROLES)
+                what = (args.workspace, roles, args.claims, args.seed)
+                asyncio.run(check_roles(client, models, config.settings, *what))
             elif args.harness_command == "replay":
                 snapshot = _snapshot(args.priors, args.calibration)
                 _show_replay(args.policy, args.profile, args.questions, args.seed, snapshot)

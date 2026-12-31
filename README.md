@@ -64,6 +64,7 @@ interviewer harness run
 interviewer harness answers C:\path\to\the\workspace --profile uniform_partial
 interviewer harness reference C:\path\to\the\workspace --profile uniform_partial
 interviewer harness interview C:\path\to\the\workspace --profile uniform_partial
+interviewer harness models C:\path\to\the\workspace
 interviewer harness fit
 interviewer harness calibrate
 ```
@@ -274,6 +275,10 @@ Then the claims that were not asked, in the topics that were reached, are answer
 Only interviews that were fully checked are judged. If an answer did not pass the check, a question gave the answer away or did not test the claim, or a right grade was taken in place of a real one, the interview is listed apart, without marks: it is an indication, and no evidence for a target.
 
 The interview is in the workspace, in `tier1\interviews`, with the same files as a real one, and does not show on the page Results. `uniform_partial-1-25.json` there has the result for that kind of candidate, `--seed 1` and 25 questions. If a run stops during the interview, the next one begins a new interview; if it stops later, the next one goes on from there. An interview that is done is not held again: another `--seed` gives another candidate.
+
+`harness models` checks whether the model of a role is good enough. **It calls Claude, and often**: several hundred times by default. The roles `grader`, `interviewer` and `topic_modeler` each do the same work twice: with their own model, and with the next stronger one of the allowed models. The grader and the interviewer grade the same answers of `harness reference`, for `uniform_partial` and 30 claims picked at random; answers that are missing are made first. The interviewer grades as during an interview, but without a follow up. What it asks next is not judged. The topic modeler builds a whole topic tree in a copy of the workspace, so yours stays as it is; the check counts how many of its answers passed the app's checks of the shape, and says nothing about how good the topics are.
+
+For each role a table then shows how much was right or usable, how often Claude had to be asked again, the calls and the tokens (`From cache` counts those that Claude had read before, which cost much less), and the chosen model. The own model stays if it has 90% right, or 75% usable for the topic modeler; else the stronger one is chosen, if it does better. With 30 answers one more or less is 3%, so for a close result run it again with `--seed 2`, or with more `--claims`. Nothing changes by itself: to use the chosen model, set it in `models.toml` (see Models below). `--role grader` checks only that role. The table is not saved, but the log has its numbers, as `tier1.models.end`. If a run stops, the roles that were done have their table already, and `--role` does the others.
 
 `harness fit` fits new priors for the Accuracy Score on the training interviews of the last `harness run`: for each level of the tree, the starting assumption that makes the grades given there most likely. It does not call Claude. It prints them and saves them in `harness\priors.json` in the data folder, with what they were fitted on: the settings of that run, to repeat it, and the SHA-256 of its results. A level keeps the uniform prior, where every grade is equally likely, if it has fewer than 100 topics with 2 answers or more, or if its topics settle no prior. The output then gives the reason.
 

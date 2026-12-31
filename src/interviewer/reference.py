@@ -113,6 +113,15 @@ def what_with(models: ModelConfig, tree: TopicTree, profile: str, seed: int) -> 
     )
 
 
+def as_turns(question: str, answer: str) -> tuple[Turn, ...]:
+    """One question and its answer, as the grader gets them after an interview."""
+    now = datetime.now(UTC)
+    return (
+        Turn(number=1, speaker="interviewer", text=question, started=now, ended=now),
+        Turn(number=2, speaker="user", text=answer, started=now, ended=now),
+    )
+
+
 async def make_reference(
     client: ModelClient,
     models: ModelConfig,
@@ -261,11 +270,8 @@ class _Run:
     ) -> tuple[Grade, tuple[str, ...]]:
         """What the real grader says. Like after an interview, it is not told what is right."""
         start = time.perf_counter()
-        claim, now = given.assignment.claim, datetime.now(UTC)
-        turns = (
-            Turn(number=1, speaker="interviewer", text=given.question, started=now, ended=now),
-            Turn(number=2, speaker="user", text=given.answer, started=now, ended=now),
-        )
+        claim = given.assignment.claim
+        turns = as_turns(given.question, given.answer)
         retries = 0
 
         def retry(_: int) -> None:

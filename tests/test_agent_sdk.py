@@ -12,7 +12,7 @@ from interviewer.agent_sdk import AgentSdkClient
 from interviewer.cli import main
 from interviewer.config import Settings
 from interviewer.logs import setup_logging
-from interviewer.model import ModelError, Reply
+from interviewer.model import ModelError, Reply, UnusableAnswer
 from interviewer.model_config import load_model_config
 from interviewer.read_guard import ReadGuard
 from interviewer.usage import CapReached
@@ -222,9 +222,11 @@ def test_structured_output_streams_no_text(
 
 
 def test_missing_structured_output_is_an_error(tmp_path: Path, fake: FakeSdk) -> None:
-    fake.answers = [[result()]]
-    with pytest.raises(ModelError, match="in the form"):
-        ask(tmp_path, "Grade it", schema={"type": "object"})
+    gave_up = result(subtype="error_max_structured_output_retries", is_error=True)
+    for ending, message in ((result(), "in the form"), (gave_up, "structured_output_retries")):
+        fake.answers = [[ending]]
+        with pytest.raises(UnusableAnswer, match=message):
+            ask(tmp_path, "Grade it", schema={"type": "object"})
 
 
 def test_interrupt_ends_the_answer_and_the_session_goes_on(tmp_path: Path, fake: FakeSdk) -> None:

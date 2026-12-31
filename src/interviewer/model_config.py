@@ -21,6 +21,8 @@ DEFAULT_ALLOWED = (HAIKU, "claude-sonnet-5-5", SONNET, "claude-opus-5-5", "claud
 # "claude-opus-latest", can come to mean a stronger model than the one that was allowed.
 _VERSIONED_NAME = re.compile(r"claude-[a-z]+(-[0-9]+)+")
 
+FAMILIES = ("haiku", "sonnet", "opus")  # from the weakest to the strongest
+
 # Every role, with the cheapest model that should do its job.
 DEFAULT_MODELS = {
     "interviewer": HAIKU,  # asks the questions and gives the provisional grades, in one call
@@ -72,6 +74,23 @@ class ModelConfig:
                 "Fable can never be on it."
             )
         return model
+
+    def next_stronger(self, role: str) -> str | None:
+        """The allowed model to try if the role's own falls short. None: there is no stronger one.
+
+        That is the newest one of its family, or else the newest one of the next family.
+        """
+        now = _strength(self.model_for(role))
+        newest = {_strength(name)[0]: name for name in sorted(self.allowed, key=_strength)}
+        stronger = [name for name in newest.values() if _strength(name) > now]
+        return min(stronger, key=_strength) if now[0] >= 0 and stronger else None
+
+
+def _strength(model: str) -> tuple[int, tuple[int, ...]]:
+    """Its place in FAMILIES, or -1 for another family, and its version without a date."""
+    family, *version = model.removeprefix("claude-").split("-")
+    place = FAMILIES.index(family) if family in FAMILIES else -1
+    return place, tuple(int(number) for number in version if len(number) < 8)
 
 
 def load_model_config(folder: Path) -> ModelConfig:

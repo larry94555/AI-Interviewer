@@ -16,7 +16,7 @@ from typing import Literal, get_args
 
 from interviewer.ingest import content_hash, locked_files
 from interviewer.logs import log_event
-from interviewer.model import ModelError, ModelSession, Reply
+from interviewer.model import ModelSession, Reply, UnusableAnswer
 from interviewer.policy import Move
 from interviewer.score import Grade
 from interviewer.summaries import marked
@@ -344,7 +344,7 @@ class Interviewer:
                 else:
                     prompt, verdict = f"That could not be used. {_form(verdicts)}", None
             if not done and not interrupted:
-                raise ModelError("Claude did not ask a question in a usable way. Try again")
+                raise UnusableAnswer("Claude did not ask a question in a usable way. Try again")
             error_kind = None
             grade, step = _split(verdict)
             if step:

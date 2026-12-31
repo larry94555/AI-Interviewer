@@ -12,6 +12,10 @@ class ModelError(Exception):
     """Claude could not be reached or did not answer. The message is written for the user."""
 
 
+class UnusableAnswer(ModelError):
+    """Claude did answer, but never in a way that the app can use. Another model might."""
+
+
 @dataclass(frozen=True)
 class Reply:
     """What a call ended with; always the last item of its stream."""

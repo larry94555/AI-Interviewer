@@ -20,12 +20,12 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 100% | 5 of 5 | 5.2% |
 | 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 100% | 7 of 7 | 7.3% |
 | 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 100% | 6 of 6 | 6.3% |
-| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 60% | 3 of 5 | 5.2% |
+| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 80% | 4 of 5 | 5.2% |
 | 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65a | 10 | 0% | 0 of 10 | 10.4% |
 | 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.2% |
 | 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.3% |
 | 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.3% |
-| | **Total** | | **96** | **66.7%** | **64 of 96** | **100%** |
+| | **Total** | | **96** | **67.7%** | **65 of 96** | **100%** |
 
 Sizes: 27 Simple, 69 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
@@ -607,8 +607,10 @@ Realistic answers with known outcomes test the real grader and the whole scoring
 - For the topic modeler, reports the shape check pass rate and retries per model on this project's repository.
 - A role moves up only when the cheaper model falls short; the result becomes the role's built-in default, with a dated note.
 - **Can show:** a table per role: model, agreement or pass rate, usage, and the model chosen.
+- **Built:** `src/interviewer/role_check.py`, with the command `interviewer harness models <workspace>`. The grader and the interviewer grade the same answers of the reference (R55), with their own model and with `ModelConfig.next_stronger`: the newest allowed model of the same family, or else of the next one *(default)*. The interviewer must grade at once, without a follow up, and what it asks next is not judged *(default)*. The topic modeler builds a whole tree with each model in a copy of the workspace. A role keeps its model if 90% of its grades are right, which Tier 0 assumes of the grader, or 75% of the topic modeler's answers pass the shape checks, because one that does not costs only another call; else it moves up, if the stronger model does better *(default)*. 30 random claims by default. An answer that is never usable counts as wrong instead of stopping the check, for which `UnusableAnswer` now tells it apart from other errors. `chunk_summarizer` and `tier1_answerer` are not checked, as planned. Log lines: `tier1.models.start`, `tier1.models.end`. **Still open: the result.** It has not been tried with the real Claude, so the built-in defaults are unchanged. Larry's run on this repository decides them; it is recorded with R56 in `planning/m1-results.md`, and a role that falls short gets its new default, with a dated note, there.
 
 ### R56. M1 exit run (Simple)
+- Records the tables of the model role check (R55b), and changes the default model of a role that falls short.
 - Larry does a typed 30 minute interview on a repository; results recorded in `planning/m1-results.md`: both scores, exchanges in 30 minutes (T-15), time to results (T-17), and the Tier 1 results against the 7.1 targets or the gaps named.
 - **Can show:** `planning/m1-results.md` shows the M1 exit criteria, each pass or fail, with the audit files of the run.
 
