@@ -102,6 +102,10 @@ class Turn(_Model):
     # what is graded and checked goes by the text, not by this. It is here because a complete turn
     # is saved before it is spoken.
     previous_cut_at: NonNegativeInt | None = None
+    # If the user had an earlier question repeated, and heard more of it than is saved so far: the
+    # number of its turn, and how many characters they have heard now. None: all of it.
+    repeated_turn: PositiveInt | None = None
+    repeated_cut_at: NonNegativeInt | None = None
 
     @model_validator(mode="after")
     def _within_the_text(self) -> Self:
@@ -260,6 +264,8 @@ class Interview:
         interrupted_at: int | None = None,
         kind: Kind | None = None,
         previous_cut_at: int | None = None,
+        repeated_turn: int | None = None,
+        repeated_cut_at: int | None = None,
     ) -> Turn:
         """Save what was said, once it is complete or interrupted."""
         if self.pending_move and speaker != "interviewer":
@@ -273,6 +279,8 @@ class Interview:
             interrupted_at=interrupted_at,
             kind=kind,
             previous_cut_at=previous_cut_at,
+            repeated_turn=repeated_turn,
+            repeated_cut_at=repeated_cut_at,
         )
         self._save(self._turns, turn)
         return turn

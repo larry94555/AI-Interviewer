@@ -173,8 +173,8 @@ class Heard(_Message):
 class SpokenControl(_Message):
     """From the page: the user said this control (``Heard``), and the page acts on it.
 
-    For ``repeat``, the app says the question once more. For ``rephrase`` and ``skip``, what the
-    user said follows as their ``Answer``.
+    For ``repeat``, the app says the question once more, and for ``wait`` no silence counts.
+    For ``rephrase`` and ``skip``, what the user said follows as their ``Answer``.
     """
 
     type: Literal["control"] = "control"

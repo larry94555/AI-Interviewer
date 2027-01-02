@@ -183,6 +183,16 @@ class Controller:
         """What to say once more when the user asks for it, if there is something."""
         return self._live.repeat(question, aloud=aloud) if self._live else ""
 
+    def heard_all(self) -> None:
+        """The voice has said all to its end."""
+        if self._live:
+            self._live.heard_all()
+
+    def wait(self, question: int) -> None:
+        """The user wants time, until they answer this question or the interview is over."""
+        if self._live:
+            self._live.wait(question)
+
     def close(self) -> None:
         """The page is gone."""
         self._gone = True
@@ -256,6 +266,7 @@ class LiveInterview:
         self._typing_since: datetime | None = None
         # How many characters were spoken of a turn when the user broke in, by its number.
         self._cuts: dict[int, int] = {}
+        self._saved_cuts: dict[int, int | None] = {}  # as the transcript has them
         self._voiced: int | None = None  # the turn that is spoken, None while Claude writes it
         # How many characters of it were spoken before it is repeated. None: all.
         self._voiced_before: int | None = 0
@@ -295,10 +306,19 @@ class LiveInterview:
             self.hear("", question)
             return ""
         self._said.put_nowait(None)  # the time to think begins anew
-        if aloud:  # the user hears the rest of it now
+        if aloud:
             self._voiced = question
-            self._voiced_before = self._cuts.pop(question, None)
+            self._voiced_before = self._cuts.get(question)
         return self._question_text
+
+    def heard_all(self) -> None:
+        """Only now, because a repetition can fail or be stopped too."""
+        if self._voiced:
+            self._cuts.pop(self._voiced, None)
+
+    def wait(self, question: int) -> None:
+        if question == self._listening:
+            self._listener.wait()
 
     def barge_in(self, spoken: int) -> bool:
         """See ``Controller``. What is complete counts as asked, because the page shows it."""
@@ -611,7 +631,14 @@ class LiveInterview:
         previous = self._interview.turns[-1].number if self._interview.turns else 0
         cut = self._cuts.get(previous)
         add = partial(self._interview.add_turn, speaker, text, started, ended)
-        turn = await self._save(partial(add, interrupted_at, kind, cut))
+        add = partial(add, interrupted_at, kind, cut)
+        # The question can be repeated after the silence prompt, which has saved its cut already.
+        question, heard = self._question, self._cuts.get(self._question)
+        if question != previous and self._saved_cuts.get(question, heard) != heard:
+            add = partial(add, question, heard)
+            self._saved_cuts[question] = heard
+        turn = await self._save(add)
+        self._saved_cuts[previous] = cut
         log_event(
             logging.INFO,
             "interview.turn",

@@ -27,7 +27,7 @@ let last: HTMLElement | null = null; // what Claude said last
 let question = 0; // the number of the one to answer
 let timeUp = 0; // when, and how many seconds there are after that
 let grace = 0;
-let waiting = false; // the user said so: no silence counts until they answer
+let waiting = false; // the user said so, and has not answered yet
 let told = 0; // when the app was last told that the user is typing
 
 /** Change what the chat shows, and stay at its end unless the user has scrolled up. */
@@ -100,7 +100,7 @@ function playing(): void {
 function control(said: Control, text: string): void {
   tell({ type: "control", control: said, question });
   if (said === "wait") {
-    waiting = true;
+    waiting = true; // the app does the waiting, this only says so
     tick();
   } else if (said !== "repeat") {
     input.value = text;
@@ -110,7 +110,7 @@ function control(said: Control, text: string): void {
 
 function tick(): void {
   typing();
-  if (speaker.active() || waiting) playing();
+  if (speaker.active()) playing();
   if (state === "listening" && status.textContent !== timeLeft()) status.textContent = timeLeft();
 }
 

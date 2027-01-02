@@ -30,7 +30,7 @@ from test_regenerate import Writer, below, content_dir, workspace  # noqa: F401 
 from test_results import write_results
 from test_tree_edit import Json
 
-from interviewer import controller, microphone, server, speech
+from interviewer import microphone, server, speech
 from interviewer.controller import LiveInterview
 from interviewer.model import ModelError
 from interviewer.pipeline import Pipeline
@@ -1291,22 +1291,6 @@ def test_spoken_controls_act_at_once_and_are_no_text_in_the_box(
     expect(said).to_have_text(["Skip that.", "Can you rephrase?"])
     controls = [entry["control"] for entry in logged(tmp_path, "control.spoken")]
     assert controls == ["repeat", "wait", "skip", "rephrase"]
-
-
-@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
-def test_after_wait_no_silence_counts(
-    whisper: Whisper, steps: Steps, page: Page, file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(controller, "SILENCE_SECONDS", 7)  # the page tells the app every 5
-    hearing = listen(page, file)
-    whisper.words = "Wait."
-    speak(page, whisper, True)
-    expect(hearing).to_contain_text("Hearing you")
-    speak(page, whisper, False)
-    page.keyboard.press("Escape")
-    expect(page.locator("#chat-state")).to_contain_text("waits")
-    page.wait_for_timeout(9000)
-    expect(page.locator(".claude p")).to_have_text(["Why?"])  # no prompt
 
 
 @pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])

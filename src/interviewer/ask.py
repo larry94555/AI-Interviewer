@@ -174,25 +174,37 @@ class Listener:
         self._said = said
         self._say = say
         self._silence = silence
+        self._waiting = False  # the person asked for time, so no silence ends the answer
         self._prompted = prompted  # one is enough: the policy never goes back to a claim
+
+    def wait(self) -> None:
+        """No silence counts until the current answer is there."""
+        self._waiting = True
+        self._said.put_nowait(None)  # so that the silence that runs already does not count
 
     async def answer(self, claim_id: str, patience: float | None = None) -> str:
         """The answer to the last question about this claim, or an empty one after a silence.
 
         ``patience``: the seconds of a silence that is not prompted, where no answer is needed.
         """
-        while True:
-            try:
-                answer = await asyncio.wait_for(self._said.get(), patience or self._silence)
-            except TimeoutError:
-                if patience or self._prompted == claim_id:
-                    return ""
-                self._prompted = claim_id
-                log_event(logging.INFO, "ask.silence_prompt", claim=claim_id, seconds=self._silence)
-                await self._say(SILENCE_PROMPT)
-                continue
-            if answer is not None:
-                return answer
+        try:
+            while True:
+                silence = None if self._waiting else patience or self._silence
+                try:
+                    answer = await asyncio.wait_for(self._said.get(), silence)
+                except TimeoutError:
+                    if patience or self._prompted == claim_id:
+                        return ""
+                    self._prompted = claim_id
+                    log_event(
+                        logging.INFO, "ask.silence_prompt", claim=claim_id, seconds=self._silence
+                    )
+                    await self._say(SILENCE_PROMPT)
+                    continue
+                if answer is not None:
+                    return answer
+        finally:  # not at the beginning: ``wait`` can come just before it
+            self._waiting = False
 
 
 class Interviewer:

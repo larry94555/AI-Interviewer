@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 400eee021380705e797dd49c9ab144ac2aac1033c9bf15068b8bfc33da1ad389
+// Built from web/*.ts by "npm run build": do not edit. Sources: 69fe4e88fe34484c6e8945cc3a247fe3d12c2e80c8241af1392ec88d6189407d
 
 // api.ts
 var Refused = class extends Error {
@@ -603,7 +603,7 @@ function control(said, text2) {
 }
 function tick() {
   typing();
-  if (active() || waiting) playing();
+  if (active()) playing();
   if (state2 === "listening" && status.textContent !== timeLeft()) status.textContent = timeLeft();
 }
 async function loadContents() {

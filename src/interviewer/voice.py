@@ -184,6 +184,11 @@ class Speaking:
     def on(self) -> bool:
         return self._on
 
+    @property
+    def all_sent(self) -> bool:
+        """All the sound of the last text was sent, and nothing has stopped it."""
+        return self._speaking and self._complete and len(self._sent) == self._number
+
     async def repeat(self, text: str) -> None:
         """Say a complete text once more, which the page shows already."""
         await self.stop()
