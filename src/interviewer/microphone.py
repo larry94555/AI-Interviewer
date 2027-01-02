@@ -60,6 +60,7 @@ class _Spoken:
     transcription: Transcription
     text: str = ""  # the last partial one
     told: bool = False  # the page knows that it began
+    cut: bool = False  # by a failure, so the user was not done
 
 
 class Listening:
@@ -111,6 +112,7 @@ class Listening:
         except Exception as error:  # such as of Silero VAD
             spoken, self._spoken = self._spoken, None
             if spoken and spoken.told:  # what was said until now is not lost
+                spoken.cut = True
                 spoken.transcription.feed(spoken.turn.end())
                 self._work.put_nowait(partial(self._finish, spoken))
             self._fail(error)
@@ -211,7 +213,7 @@ class Listening:
     async def _finish(self, spoken: _Spoken) -> None:
         try:
             heard = await spoken.transcription.finish()
-            text, complete = heard.text, heard.complete
+            text, complete = heard.text, heard.complete and not spoken.cut
         except Exception as error:
             known = isinstance(error, SpeechError)
             if not known:  # else it is logged already

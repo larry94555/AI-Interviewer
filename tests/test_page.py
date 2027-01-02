@@ -990,9 +990,10 @@ def test_the_microphone_ends_with_the_interview_or_when_it_is_lost(
     whisper: Whisper, steps: Steps, page: Page, file: Path
 ) -> None:
     line = listen(page, file)
+    page.get_by_label("Send what I say as soon as I stop").check()
     speak(page, whisper, True)
     expect(line).to_have_text("Hearing you: a cash")
-    page.evaluate("unplug()")
+    page.evaluate("unplug()")  # before the user was done, so it is not sent by itself
     expect(page.locator(".problem-note p")).to_contain_text("lost the microphone")
     expect(page.get_by_label("Your answer")).to_have_value("a cash")  # what was said is kept
     expect(line).to_be_hidden()
@@ -1059,13 +1060,16 @@ def test_the_interview_goes_on_by_typing_when_the_voice_detection_fails(
     whisper: Whisper, steps: Steps, page: Page, file: Path
 ) -> None:
     line = listen(page, file)
+    page.get_by_label("Send what I say as soon as I stop").check()
     speak(page, whisper, True)
     expect(line).to_have_text("Hearing you: a cash")
-    whisper.broken = True  # while the user speaks
+    whisper.broken = True  # while the user speaks, who wants it sent by itself
     problem = page.locator(".problem-note p")
     expect(problem).to_contain_text("The microphone is off: the speech models failed.")
     box = page.get_by_label("Your answer")
     expect(box).to_have_value("a cash")  # what was said until then
+    expect(line).to_contain_text("can be missing")
+    expect(page.locator(".you p")).to_have_count(0)  # but the user was not done
     box.fill("typed")
     box.press("Enter")
     expect(page.locator(".you p")).to_have_text("typed")

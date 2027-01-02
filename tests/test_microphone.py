@@ -283,7 +283,8 @@ def test_a_failure_of_the_voice_detection_only_switches_it_off(
         assert isinstance(error, Error) and "speech models failed" in error.message
         assert await page.next() == OFF
         # Whisper hears also what came after the piece that it failed on.
-        assert await page.heard(1, final=True) == Heard(turn=1, text="9", final=True)
+        last = Heard(turn=1, text="9", final=True, complete=False)  # the user was not done
+        assert await page.heard(1, final=True) == last
         await switched_on(page)  # and it can be tried again
 
     def fake() -> Recognizer:

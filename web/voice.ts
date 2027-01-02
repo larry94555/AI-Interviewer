@@ -83,6 +83,7 @@ export function switched(on: boolean): void {
 export function stop(): void {
   if (state === "off") return;
   attempt++;
+  sendFor = 0; // the user may not be done, such as when the microphone is lost
   close();
   close = () => {};
   hold(false);

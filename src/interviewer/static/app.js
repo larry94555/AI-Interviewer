@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 73ddcbd723d21b8dd00a14905c6aba0f89e4527eced281359401a2700af5e01f
+// Built from web/*.ts by "npm run build": do not edit. Sources: 3b568da8aaf2068d6bf2b3f9a1139e0b4f4d70579284ac69894012d1c13e1d72
 
 // api.ts
 var Refused = class extends Error {
@@ -132,6 +132,7 @@ function switched(on) {
 function stop() {
   if (state === "off") return;
   attempt++;
+  sendFor = 0;
   close();
   close = () => {
   };
