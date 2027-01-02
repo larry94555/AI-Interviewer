@@ -805,6 +805,7 @@ The items in `features.md` section 16 (not planned for now) are out of scope and
 | [#5](https://github.com/larry94555/ai-interviewer/pull/5) | Planning only: added `planning/planning.md` (the planning process) and `planning/pr_policy.md` (the PR rules) |
 | [#77](https://github.com/larry94555/ai-interviewer/pull/77) | Bug fix: Claude is asked again, up to 3 times in all, when a summary of a part of the content is unusable; before, one bad answer stopped `interviewer topics build` |
 | [#79](https://github.com/larry94555/ai-interviewer/pull/79) | `scripts\check.bat` runs the tests on up to 8 cores at once; the few that limit how long something takes run after them, one at a time |
+| [#81](https://github.com/larry94555/ai-interviewer/pull/81) | Bug fix in a test: the app graded the interview while the test wrote its results, so the test could fail on a busy computer |
 
 ## About this plan
 
