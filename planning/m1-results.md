@@ -4,7 +4,7 @@ What milestone M1, the typed interview, shows against its exit criteria in [prop
 
 ## M1 exit
 
-**Result: open. Nothing on this page has been measured with the real Claude yet.** All parts are built and tested with scripted answers in place of Claude, which says nothing about how good or how fast the real models are. The figures come from Larry's runs on his laptop, and until then no criterion counts as passed.
+**Result: open.** Measured with the real Claude so far: the models of the roles. The figures come from Larry's runs on his laptop, and no criterion counts as passed before its run.
 
 | Exit item | Target | Measured | Result |
 |---|---|---|---|
@@ -16,17 +16,26 @@ What milestone M1, the typed interview, shows against its exit criteria in [prop
 | Results after the interview (T-17) | At most 3 minutes | Not yet | **Open** |
 | Tier 1: Mastery Score against M\* (T-2) | Bias within 5 points, average error at most 8, for every profile | Not yet: 0 of 7 profiles, 0 interviews | **Open** |
 | Tier 1: confidence in each topic (T-3) | Within 10 points in every band, over all profiles together | Not yet: no topics in any band | **Open** |
-| Each checked role has a model that is good enough (MODEL-4) | 90% right grades, or 75% usable answers for the topic modeler | Not yet, for none of the 3 roles | **Open** |
+| Each checked role has a model that is good enough (MODEL-4) | 90% right grades, or 75% usable answers for the topic modeler | `grader` 90.0%, `interviewer` 90.0%, `topic_modeler` 69.2% | **Gap:** not met for the topic modeler |
 
 ## Models of the roles
 
 From `interviewer harness models` (R55b). A model that falls short loses its place as the default only if the check chose another one. **Not settled** is a gap, not a confirmed default.
 
-| Role | Default now | Checked against | Result |
-|---|---|---|---|
-| `grader` | `claude-sonnet-5-6` | `claude-opus-5-6` | **Open** |
-| `interviewer` | `claude-haiku-5-5` | `claude-sonnet-5-6` | **Open** |
-| `topic_modeler` | `claude-sonnet-5-6` | `claude-opus-5-6` | **Open** |
+Larry's runs of 2027-01-01, on this project's own code (23 parts, 20 topics, 268 claims), with 30 answers to grade, all usable:
+
+| Role | Model | Good | Asked again | Calls | Input tokens | From cache | Output | Result |
+|---|---|---|---|---|---|---|---|---|
+| `interviewer` | `claude-haiku-5-5` (default) | 27 of 30 (90.0%) | 0 | 30 | 41,952 | 204,172 | 12,637 | **Chosen** |
+| | `claude-sonnet-5-6` | 27 of 30 (90.0%) | 0 | 30 | 38,650 | 185,552 | 8,901 | |
+| `grader` | `claude-sonnet-5-6` (default) | 27 of 30 (90.0%) | 0 | 30 | 24,151 | 150,466 | 6,191 | **Chosen** |
+| | `claude-opus-5-6` | 26 of 30 (86.7%) | 0 | 30 | 23,327 | 147,020 | 5,310 | |
+| `topic_modeler` | `claude-sonnet-5-6` (default) | 9 of 13 (69.2%) | 4 | 30 | 408,410 | 632,060 | 49,677 | **Not settled** |
+| | `claude-opus-5-6` | 8 of 12 (66.7%) | 4 | 20 | 344,548 | 404,654 | 48,678 | |
+
+- **No default changes.**
+- **The interviewer and the grader are just good enough**, at exactly the 90% that is needed. With 30 answers, one more wrong grade would have been too few, so this is no proof that they stay above 90%.
+- **Gap: the topic modeler.** Neither model reached 75% usable answers, and the stronger one was no better. Both did finish a whole topic tree, because an unusable answer is asked for again: that costs calls and time, and no wrong tree. `claude-sonnet-5-6` stays as the default without being confirmed.
 
 This comes first: with another model, the interviews below would have to be held again. `chunk_summarizer` and `tier1_answerer` are not checked, as planned.
 
