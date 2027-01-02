@@ -4,8 +4,14 @@ rem Run from the repository root with the virtual environment active.
 setlocal
 set FAILED=0
 
-echo === Tests and coverage ===
-python -m pytest -m "not manual" --cov --cov-report=term-missing
+echo === Tests ===
+rem First the tests that can share the computer, on several cores at once. Then, one at a time,
+rem those marked "alone". The second run adds its coverage and judges that of both together.
+python -m pytest -m "not manual and not alone" -n auto --maxprocesses 8 --dist worksteal --cov --cov-report= --cov-fail-under=0
+if errorlevel 1 set FAILED=1
+
+echo === Tests that measure time, and the coverage of all tests ===
+python -m pytest -m "alone and not manual" --cov --cov-append --cov-report=term-missing
 if errorlevel 1 set FAILED=1
 
 echo === Lint (ruff check) ===

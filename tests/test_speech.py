@@ -397,6 +397,7 @@ def test_a_file_that_cannot_be_used_is_explained(
     assert str(file) in err and ("cannot read" in err or "16-bit" in err)
 
 
+@pytest.mark.alone
 def test_whisper_hears_the_recording(monkeypatch: pytest.MonkeyPatch) -> None:
     """The real model, which is downloaded the first time."""
     monkeypatch.setenv("HF_HOME", MODELS)

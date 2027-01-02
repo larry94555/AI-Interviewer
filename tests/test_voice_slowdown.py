@@ -175,6 +175,7 @@ def test_the_processor_speed_is_the_average_of_the_readings(value_status: int) -
 
 
 def test_a_lost_reading_does_not_lose_the_others(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger="interviewer")
     pdh = FakePdh("PdhGetFormattedCounterValue 1")
     with slowdown.counted_speed(pdh, every=0.001) as average:
         assert pdh.read_twice.wait(5)

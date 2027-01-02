@@ -93,6 +93,7 @@ class StallingClient:
     async def interrupt(self) -> None: ...
 
 
+@pytest.mark.alone
 def test_claude_streams_during_the_block() -> None:
     client = FakeModelClient({"interviewer": [["word "] * 100_000]})
     with bench.claude_answering(client) as activity:
