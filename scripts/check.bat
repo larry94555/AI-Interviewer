@@ -4,6 +4,14 @@ rem Run from the repository root with the virtual environment active.
 setlocal
 set FAILED=0
 
+python -c "import xdist" 2>nul
+if errorlevel 1 (
+    echo The package pytest-xdist is missing. Install it with this command, then run the check again:
+    echo python -m pip install -r requirements.txt -e .
+    echo CHECK FAILED
+    exit /b 1
+)
+
 echo === Tests ===
 rem First the tests that can share the computer, on several cores at once. Then, one at a time,
 rem those marked "alone". The second run adds its coverage and judges that of both together.
