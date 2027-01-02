@@ -30,7 +30,7 @@ from test_regenerate import Writer, below, content_dir, workspace  # noqa: F401 
 from test_results import write_results
 from test_tree_edit import Json
 
-from interviewer import microphone, server, speech
+from interviewer import controller, microphone, server, speech
 from interviewer.controller import LiveInterview
 from interviewer.model import ModelError
 from interviewer.pipeline import Pipeline
@@ -1239,6 +1239,74 @@ def test_speaking_over_the_voice_stops_it_and_is_the_answer(
     [noticed], [silent] = logged(tmp_path, "bargein.detected"), logged(tmp_path, "bargein.silent")
     assert noticed["by"] == "speech" and noticed["speech"] > 0.1
     assert silent["seconds"] >= 0 and not silent["stops_claude"]
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_spoken_controls_act_at_once_and_are_no_text_in_the_box(
+    whisper: Whisper,
+    spoken: list[str],
+    steps: Steps,
+    page: Page,
+    file: Path,
+    writer: FakeModelClient,
+    tmp_path: Path,
+) -> None:
+    def say(words: str) -> None:
+        whisper.words = words
+        speak(page, whisper, True)
+        expect(hearing).to_have_text(f"Hearing you: {words}")
+        speak(page, whisper, False)
+        page.keyboard.press("Escape")
+        expect(hearing).to_have_text("The microphone is on. Just speak.")
+
+    page.get_by_role("link", name="Interview").click()
+    page.get_by_label("Speak the questions aloud").check()
+    hearing = listen(page, file)
+    voice, state = page.locator("#voice-state"), page.locator("#chat-state")
+    box, said = page.get_by_label("Your answer"), page.locator(".you p")
+    page.get_by_label("Send what I say as soon as I stop").check()
+    expect(voice).to_have_text("Speaking…")
+
+    say("Repeat that.")
+    until_said(page, spoken, "Why?", "Why?")
+    expect(voice).to_have_text("Speaking…")
+    say("Wait.")
+    expect(voice).to_have_text("The voice is on.")
+    expect(state).to_contain_text("The interviewer waits for your answer.")
+    expect(box).to_have_value("")
+    expect(said).to_have_count(0)
+    assert len(writer.prompts) == 1  # no call to Claude for these two
+
+    box.fill("It is")
+    say("Skip.")  # what was written is not thrown away
+    expect(box).to_have_value("It is Skip.")
+    box.fill("")
+    say("Skip that.")
+    expect(said).to_have_text(["Skip that."])
+    expect(page.locator(".claude p").last).to_have_text("And how?")
+    expect(state).not_to_contain_text("waits")
+    page.get_by_label("Send what I say as soon as I stop").uncheck()
+    expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+    say("Can you rephrase?")
+    expect(said).to_have_text(["Skip that.", "Can you rephrase?"])
+    controls = [entry["control"] for entry in logged(tmp_path, "control.spoken")]
+    assert controls == ["repeat", "wait", "skip", "rephrase"]
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_after_wait_no_silence_counts(
+    whisper: Whisper, steps: Steps, page: Page, file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(controller, "SILENCE_SECONDS", 7)  # the page tells the app every 5
+    hearing = listen(page, file)
+    whisper.words = "Wait."
+    speak(page, whisper, True)
+    expect(hearing).to_contain_text("Hearing you")
+    speak(page, whisper, False)
+    page.keyboard.press("Escape")
+    expect(page.locator("#chat-state")).to_contain_text("waits")
+    page.wait_for_timeout(9000)
+    expect(page.locator(".claude p")).to_have_text(["Why?"])  # no prompt
 
 
 @pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])

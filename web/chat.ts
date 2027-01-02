@@ -2,7 +2,7 @@
 // src/interviewer/controller.py is the other side.
 import { ask, explain } from "./api";
 import { element, find } from "./dom";
-import type { ClientMessage, ServerMessage, State } from "./protocol";
+import type { ClientMessage, Control, ServerMessage, State } from "./protocol";
 import { follow } from "./results";
 import * as speaker from "./speaker";
 import * as voice from "./voice";
@@ -27,6 +27,7 @@ let last: HTMLElement | null = null; // what Claude said last
 let question = 0; // the number of the one to answer
 let timeUp = 0; // when, and how many seconds there are after that
 let grace = 0;
+let waiting = false; // the user said so: no silence counts until they answer
 let told = 0; // when the app was last told that the user is typing
 
 /** Change what the chat shows, and stay at its end unless the user has scrolled up. */
@@ -46,6 +47,7 @@ const tell = (message: ClientMessage) => socket?.send(JSON.stringify(message));
 
 function show(now: State["state"], what = ""): void {
   state = now;
+  waiting = false;
   if (state === "idle" || state === "busy") {
     if (speech) interrupted(speech);
     speech = null;
@@ -78,7 +80,8 @@ function timeLeft(): string {
     return `The time is up. Send your last answer within ${Math.max(0, seconds + grace)} seconds.`;
   }
   const minutes = Math.ceil(seconds / 60);
-  return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left.`;
+  const left = `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left.`;
+  return waiting ? `${left} The interviewer waits for your answer.` : left;
 }
 
 /** Else the app takes a slow answer for silence. */
@@ -93,9 +96,21 @@ function playing(): void {
   if (state === "listening") tell({ type: "playing", question });
 }
 
+/** What the user said is no answer, or one that needs no look at its text. */
+function control(said: Control, text: string): void {
+  tell({ type: "control", control: said, question });
+  if (said === "wait") {
+    waiting = true;
+    tick();
+  } else if (said !== "repeat") {
+    input.value = text;
+    form.requestSubmit();
+  }
+}
+
 function tick(): void {
   typing();
-  if (speaker.active()) playing();
+  if (speaker.active() || waiting) playing();
   if (state === "listening" && status.textContent !== timeLeft()) status.textContent = timeLeft();
 }
 
@@ -210,6 +225,7 @@ voice.start({
   tell,
   toAnswer: () => (state === "listening" ? question : 0),
   problem,
+  control,
 });
 speaker.start({ tell, done: playing, problem });
 input.addEventListener("input", () => {

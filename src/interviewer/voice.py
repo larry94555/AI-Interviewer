@@ -180,6 +180,16 @@ class Speaking:
         if not on:
             await self.stop()
 
+    @property
+    def on(self) -> bool:
+        return self._on
+
+    async def repeat(self, text: str) -> None:
+        """Say a complete text once more, which the page shows already."""
+        await self.stop()
+        await self.follow(Text(text=text))
+        await self.follow(End())
+
     async def follow(self, message: ServerMessage) -> None:
         """A message of the interview, after the page got it."""
         if isinstance(message, Text):

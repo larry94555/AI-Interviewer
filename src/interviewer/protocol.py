@@ -8,6 +8,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EncodedBytes, EncoderProtocol, Field, TypeAdapter
 
+from interviewer.controls import Control
+
 
 class _Message(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
@@ -165,6 +167,19 @@ class Heard(_Message):
     text: str  # all of the turn so far
     final: bool = False
     complete: bool = True  # False: some of the final text can be missing
+    control: Control | None = None  # the final text is this control, and no answer
+
+
+class SpokenControl(_Message):
+    """From the page: the user said this control (``Heard``), and the page acts on it.
+
+    For ``repeat``, the app says the question once more. For ``rephrase`` and ``skip``, what the
+    user said follows as their ``Answer``.
+    """
+
+    type: Literal["control"] = "control"
+    control: Control
+    question: int  # as in ``Answer``
 
 
 class Interrupt(_Message):
@@ -213,6 +228,7 @@ ClientMessage = Annotated[
     | EndTurn
     | Voice
     | Speech
+    | SpokenControl
     | BargeIn,
     Field(discriminator="type"),
 ]

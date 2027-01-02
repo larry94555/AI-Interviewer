@@ -249,6 +249,21 @@ def test_after_the_user_broke_in_the_rest_of_that_text_is_not_said() -> None:
     talk(script)
 
 
+def test_a_text_can_be_said_once_more() -> None:
+    async def script(page: Page) -> None:
+        await switched_on(page)
+        await page.follow(BUSY, "One. Two?", End())
+        assert [await page.next(), await page.next()] == [audio("One."), audio("Two?")]
+        for _ in range(2):  # also while it is being said
+            await page.speaking.repeat("One. Two?")
+            assert await page.next() == Interrupt()
+            assert [await page.next(), await page.next()] == [audio("One."), audio("Two?")]
+        assert await page.speaking.barge_in(0) == len("One. ")  # of it alone: that has no length
+        assert page.all.count(Speech(on=True)) == 3
+
+    talk(script)
+
+
 def test_the_last_words_are_said_but_not_a_sentence_that_was_broken_off() -> None:
     async def script(page: Page) -> None:
         await switched_on(page)

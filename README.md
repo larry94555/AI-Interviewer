@@ -85,6 +85,17 @@ To speak, press **Turn on the microphone** during the interview, and allow it if
 | Esc | What you say is over at once, and the text goes into the box. |
 | Enter | The same, and it is sent as soon as the text is complete. |
 
+You can also say one of these, and nothing else with it. It acts once you are silent for 2.5 seconds, or at once with Esc:
+
+| Say | What happens |
+|---|---|
+| "Wait", "Hold on", "Let me think" | No silence counts until you answer this question. The time of the interview runs on. |
+| "Repeat that", "Say that again" | The question is spoken once more, if **Speak the questions aloud** is ticked. |
+| "Can you rephrase?" | It is sent at once, and Claude asks the question in other words, once for each question. |
+| "Skip", "Next question" | It is sent at once, and Claude goes on. **The question counts as not known.** |
+
+The first two make no call to Claude. With any other word, such as in "Wait, it locks the file first", it is an answer. The last two are only text if there is something in the box already. This works in English only. The log has `control.spoken` with which one it was.
+
 With **Send what I say as soon as I stop** ticked, an answer is sent without waiting for you. That does not happen if some of the text can be missing, if there was text in the box already, or if you began to speak before there was a question, unless that interrupted the voice. While the voice speaks, you must be heard a little more clearly than otherwise, so that the microphone does not take the voice for you. If the interviewer still interrupts itself, use headphones. The microphone stays on, also while Claude thinks, until you turn it off or the interview ends. The sound goes only to the app on your computer, where Whisper turns it into text, and it is not saved; Claude gets only the text you send. The first time, Whisper is downloaded, about 150 MB. The log has `mic.on` and `mic.off`, and `mic.failed` if it did not work.
 
 The interview ends when its time is up, 30 minutes by default: no new question comes, and you have 2 more minutes to send your last answer. It ends earlier when every topic that it can still reach is covered, or when you press **End the interview**. Closing or reloading the page and stopping the app end it too, and you cannot go on with it later. Then the app grades it by itself and works out the scores, as `grade` and `gate` do (see below). If you leave the page **Interview** open meanwhile, the report opens there as soon as it is done. Else pick the interview on the page **Results**.

@@ -220,6 +220,23 @@ def test_what_was_heard_is_kept_when_whisper_fails(fake_models: Callable[[Any], 
     talk(script)
 
 
+@pytest.mark.parametrize(("complete", "control"), [(True, "repeat"), (False, None)])
+def test_a_control_is_recognized_in_a_complete_text(
+    fake_models: Callable[[Any], None], complete: bool, control: Any
+) -> None:
+    async def script(page: Page) -> None:
+        await switched_on(page)
+        page.take(sound(SPEECH, 1.1))
+        await page.heard(1)
+        partial = await page.next()
+        assert isinstance(partial, Heard) and partial.control is None  # more can follow
+        page.take(EndTurn())
+        assert (await page.heard(1, final=True)).control == control
+
+    fake_models(lambda heard, terms: Text("Repeat that.", complete))
+    talk(script)
+
+
 def test_why_it_cannot_be_switched_on_is_told_and_it_can_be_tried_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

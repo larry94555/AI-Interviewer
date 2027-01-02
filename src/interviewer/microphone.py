@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from interviewer.config import ConfigError, load_config
+from interviewer.controls import spoken_control
 from interviewer.jobs import Once
 from interviewer.logs import log_event
 from interviewer.protocol import (
@@ -237,5 +238,6 @@ class Listening:
             why = str(error) if known else "What you said could not be turned into text."
             self._out.put_nowait(Error(message=why))
             text, complete = spoken.text, False
-        last = Heard(turn=spoken.number, text=text, final=True, complete=complete)
+        control = spoken_control(text) if complete else None
+        last = Heard(turn=spoken.number, text=text, final=True, complete=complete, control=control)
         self._out.put_nowait(last)

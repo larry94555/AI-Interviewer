@@ -179,6 +179,10 @@ class Controller:
         """The user broke in after so many characters. Whether that stops Claude."""
         return bool(self._live and self._live.barge_in(spoken))
 
+    def repeat(self, question: int, *, aloud: bool) -> str:
+        """What to say once more when the user asks for it, if there is something."""
+        return self._live.repeat(question, aloud=aloud) if self._live else ""
+
     def close(self) -> None:
         """The page is gone."""
         self._gone = True
@@ -245,6 +249,7 @@ class LiveInterview:
         self.retry = asyncio.Event()  # the user wants to try again what failed
         self._said: asyncio.Queue[str | None] = asyncio.Queue()  # see ``Listener``
         self._question = 0  # the number of the last question's turn
+        self._question_text = ""  # empty if the user broke into it before it was complete
         self._listening: int | None = None  # for the answer to this question
         self._expired = False  # while listening: the time is up, with the grace period
         self._paused = False  # the clock: something failed
@@ -252,6 +257,8 @@ class LiveInterview:
         # How many characters were spoken of a turn when the user broke in, by its number.
         self._cuts: dict[int, int] = {}
         self._voiced: int | None = None  # the turn that is spoken, None while Claude writes it
+        # How many characters of it were spoken before it is repeated. None: all.
+        self._voiced_before: int | None = 0
         self._cut_at: int | None = None  # the same for the one that Claude writes
         self._writing: ModelSession | None = None  # while the user can stop it
         self._stopping: asyncio.Task[None] | None = None  # which is then on its way to Claude
@@ -280,10 +287,24 @@ class LiveInterview:
         self._said.put_nowait(answer.strip())
         return True
 
+    def repeat(self, question: int, *, aloud: bool) -> str:
+        """See ``Controller``. ``aloud``: it will be spoken, and not only looked up."""
+        if question != self._listening:
+            return ""
+        if not self._question_text:  # so there is nothing to repeat: Claude goes on
+            self.hear("", question)
+            return ""
+        self._said.put_nowait(None)  # the time to think begins anew
+        if aloud:  # the user hears the rest of it now
+            self._voiced = question
+            self._voiced_before = self._cuts.pop(question, None)
+        return self._question_text
+
     def barge_in(self, spoken: int) -> bool:
         """See ``Controller``. What is complete counts as asked, because the page shows it."""
         if self._voiced:
-            self._cuts[self._voiced] = spoken
+            if self._voiced_before is not None:
+                self._cuts[self._voiced] = max(spoken, self._voiced_before)
             return False
         if self._cut_at is None:
             self._cut_at = spoken
@@ -396,7 +417,7 @@ class LiveInterview:
         """The user broke into the response to this answer: what they say now belongs to it."""
         text, cut = response.text, response.cut_at
         turn = await self._save_broken_off(text, response.started, response.ended, cut)
-        self._question = turn.number
+        self._question, self._question_text = turn.number, ""
         await self._send(State(state="busy"))  # so the page knows that the text stays as it is
         more = await self._answer(last.claim_id, BARGE_IN_SECONDS)
         answer = "\n".join(filter(None, [last.answer, more]))
@@ -505,6 +526,7 @@ class LiveInterview:
             "interviewer", spoken.text, spoken.started, spoken.ended, spoken.asked.step
         )
         self._question = self._voiced = turn.number
+        self._question_text, self._voiced_before = spoken.text, 0
         if self._cut_at is not None:
             self._cuts[turn.number] = self._cut_at
         await self._send(End())
@@ -513,7 +535,7 @@ class LiveInterview:
         """What the app itself says after a silence."""
         now = datetime.now(UTC)
         turn = await self._save_turn("interviewer", text, now, now, "Silence prompt")
-        self._voiced = turn.number
+        self._voiced, self._voiced_before = turn.number, 0
         await self._send(Text(text=text))
         await self._send(End())
 

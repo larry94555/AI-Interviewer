@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: aec7369725fb25a1e2a21c22e1d3c7679f4bb8e82cdb07ae7fc8dbbfa2ece8ff
+// Built from web/*.ts by "npm run build": do not edit. Sources: 400eee021380705e797dd49c9ab144ac2aac1033c9bf15068b8bfc33da1ad389
 
 // api.ts
 var Refused = class extends Error {
@@ -458,6 +458,12 @@ function heard2(message4, brokeIn) {
     show3();
     return;
   }
+  if (message4.control && isControl(message4, message4.control)) {
+    if (message4.turn === turn) turn = sendFor = 0;
+    chat3.control(message4.control, message4.text);
+    show3();
+    return;
+  }
   if (message4.text) input.value = [input.value.trimEnd(), message4.text].filter(Boolean).join(" ");
   if (!message4.complete) {
     check2 = true;
@@ -468,6 +474,12 @@ function heard2(message4, brokeIn) {
     if (sendFor !== NEXT) sendIt();
   }
   show3();
+}
+function isControl(message4, control2) {
+  if (state !== "on" || !chat3.toAnswer()) return false;
+  if (control2 === "wait") return true;
+  if (message4.turn !== turn) return false;
+  return control2 === "repeat" || !input.value.trim();
 }
 function sendIt() {
   const send2 = sendFor && sendFor === chat3.toAnswer();
@@ -524,6 +536,7 @@ var last = null;
 var question = 0;
 var timeUp = 0;
 var grace = 0;
+var waiting = false;
 var told = 0;
 function change2(work) {
   const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
@@ -538,6 +551,7 @@ function add(who, name, text2) {
 var tell = (message4) => socket?.send(JSON.stringify(message4));
 function show4(now, what = "") {
   state2 = now;
+  waiting = false;
   if (state2 === "idle" || state2 === "busy") {
     if (speech2) interrupted(speech2);
     speech2 = null;
@@ -566,7 +580,8 @@ function timeLeft() {
     return `The time is up. Send your last answer within ${Math.max(0, seconds + grace)} seconds.`;
   }
   const minutes = Math.ceil(seconds / 60);
-  return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left.`;
+  const left = `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left.`;
+  return waiting ? `${left} The interviewer waits for your answer.` : left;
 }
 function typing() {
   if (state2 !== "listening" || !(input2.value.trim() || active2()) || Date.now() - told < TYPING_MS) return;
@@ -576,9 +591,19 @@ function typing() {
 function playing() {
   if (state2 === "listening") tell({ type: "playing", question });
 }
+function control(said, text2) {
+  tell({ type: "control", control: said, question });
+  if (said === "wait") {
+    waiting = true;
+    tick();
+  } else if (said !== "repeat") {
+    input2.value = text2;
+    form2.requestSubmit();
+  }
+}
 function tick() {
   typing();
-  if (active()) playing();
+  if (active() || waiting) playing();
   if (state2 === "listening" && status.textContent !== timeLeft()) status.textContent = timeLeft();
 }
 async function loadContents() {
@@ -683,7 +708,8 @@ var problem = (message4) => void add("problem-note", "App", message4);
 start2({
   tell,
   toAnswer: () => state2 === "listening" ? question : 0,
-  problem
+  problem,
+  control
 });
 start({ tell, done: playing, problem });
 input2.addEventListener("input", () => {
@@ -703,7 +729,7 @@ addEventListener("beforeunload", (event) => {
 // settings.ts
 var form3 = find("#settings");
 var fields = find("#settings-fields");
-var waiting = find("#waiting");
+var waiting2 = find("#waiting");
 var message2 = find("#settings-message");
 var state3 = find("#settings-state");
 var save = find("#settings-save");
@@ -753,8 +779,8 @@ function show5(view2) {
     )
   );
   find("#settings-file").textContent = view2.file;
-  waiting.hidden = view2.waiting.length === 0;
-  waiting.textContent = `The running app still uses the old value of ${view2.waiting.join(", ")}. To use the new one, press Ctrl+C in the console and start interviewer serve again. Other commands use it at once, when run in the same folder.`;
+  waiting2.hidden = view2.waiting.length === 0;
+  waiting2.textContent = `The running app still uses the old value of ${view2.waiting.join(", ")}. To use the new one, press Ctrl+C in the console and start interviewer serve again. Other commands use it at once, when run in the same folder.`;
   touch();
 }
 async function request(work, done) {
