@@ -35,14 +35,18 @@ from interviewer.controller import Controller
 from interviewer.ingest import ContentError
 from interviewer.interview_store import InterviewError
 from interviewer.logs import log_event
+from interviewer.microphone import Listening, SpeechModels
 from interviewer.model import ModelClient
 from interviewer.model_config import ModelConfig
 from interviewer.pipeline import Pipeline
 from interviewer.protocol import (
     Audio,
+    EndTurn,
     Error,
     Hello,
+    Hold,
     Interrupt,
+    Microphone,
     ServerMessage,
     client_message,
 )
@@ -121,7 +125,7 @@ def create_app(
     _add_settings_api(app, settings)
     _add_results_api(app, settings.interviews_dir, pipeline)
     new_controller = partial(Controller, settings, models, new_client, pipeline.start)
-    app.add_api_websocket_route("/ws", partial(_talk, new_controller))
+    app.add_api_websocket_route("/ws", partial(_talk, new_controller, SpeechModels()))
     app.mount("/", StaticFiles(directory=STATIC, html=True))
     return app
 
@@ -236,6 +240,7 @@ async def _always_check_for_a_new_version(
 
 async def _talk(
     new_controller: Callable[[Callable[[ServerMessage], Awaitable[None]]], Controller],
+    speech_models: SpeechModels,
     websocket: WebSocket,
 ) -> None:
     if not _from_the_page(websocket):
@@ -247,24 +252,28 @@ async def _talk(
     log_event(logging.INFO, "ws.connect")
     send = partial(_send, websocket)
     controller = new_controller(send)
+    microphone = Listening(speech_models, controller.key_terms, send)
 
     async def interview() -> None:
         await send(Hello(version=__version__))
         await controller.run()
 
     interviewing = asyncio.create_task(interview())
-    reading = asyncio.create_task(_read_all(websocket, controller, send))
+    reading = asyncio.create_task(_read_all(websocket, controller, microphone, send))
+    listening = asyncio.create_task(microphone.run())
+    tasks = (interviewing, reading, listening)
     try:
-        await asyncio.wait([interviewing, reading], return_when=asyncio.FIRST_COMPLETED)
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
         reading.cancel()
+        listening.cancel()
         controller.close()  # which ends ``interviewing``
         try:
-            await asyncio.wait([interviewing, reading])
+            await asyncio.wait(tasks)
         finally:  # also when the app stops meanwhile
             seconds = round(time.perf_counter() - start, 3)
             log_event(logging.INFO, "ws.disconnect", seconds=seconds)
-    for task in (interviewing, reading):
+    for task in tasks:
         error = None if task.cancelled() else task.exception()
         if error and not isinstance(error, WebSocketDisconnect):
             raise error
@@ -273,6 +282,7 @@ async def _talk(
 async def _read_all(
     websocket: WebSocket,
     controller: Controller,
+    microphone: Listening,
     send: Callable[[ServerMessage], Awaitable[None]],
 ) -> None:
     """Read all the time: else a page that is closed is only noticed when something is sent."""
@@ -285,7 +295,9 @@ async def _read_all(
             log_event(logging.WARNING, "ws.message.refused", problems=error.error_count())
             await send(Error(message="The app did not understand a message from its page."))
             continue
-        if isinstance(message, Audio | Interrupt):  # they come with the voice interview
+        if isinstance(message, Microphone | Audio | Hold | EndTurn):
+            microphone.take(message)
+        elif isinstance(message, Interrupt):  # it comes with the voice of the interviewer
             await send(Error(message=f"The app cannot do anything with {message.type} yet."))
         else:
             await controller.take(message)

@@ -48,7 +48,7 @@
       <h2>Interview</h2>
       <form id="begin" autocomplete="off" hidden>
         <p>
-          Claude asks you questions about the content, and you type your answers. <strong>Please do
+          Claude asks you questions about the content, and you type or speak your answers. <strong>Please do
           not look at the content during the interview.</strong> Take the time to answer in your own
           words: Claude never says how it rates an answer.
         </p>
@@ -69,12 +69,21 @@
       <!-- tabindex: so that the keys can scroll it. -->
       <div id="turns" role="log" aria-label="Interview" tabindex="0"></div>
       <form id="chat" autocomplete="off" hidden>
+        <p id="hearing" hidden></p>
         <textarea id="answer" rows="2" aria-label="Your answer"></textarea>
         <div class="row">
           <button id="send" disabled>Send</button>
           <button id="retry-turn" type="button" hidden>Try again</button>
+          <button id="microphone" type="button">Turn on the microphone</button>
           <button id="finish" type="button">End the interview</button>
           <span id="chat-state" role="status"></span>
+        </div>
+        <div id="speaking" hidden>
+          <label><input id="send-spoken" type="checkbox" /> Send what I say as soon as I stop</label>
+          <p>
+            A silence ends what you say. Hold <kbd>Ctrl</kbd> to think as long as you want, or press
+            <kbd>Esc</kbd> to end it at once and correct it, or <kbd>Enter</kbd> to end and send it.
+          </p>
         </div>
         <p>
           Enter sends, and Shift+Enter starts a new line. If you do not know, just say so. Closing

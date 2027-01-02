@@ -73,7 +73,17 @@ interviewer harness calibrate
 
 `serve` starts the app and opens it in your browser, at `http://127.0.0.1:8760`. The links at its top lead to your topic trees, where you can change them and have Claude write a part of one again (see below), to the interview, to the results (see `gate` below), and to the settings (see Settings). The app runs until you press Ctrl+C in the console, which then says `The app has stopped.` Start it again and an open page connects by itself. Only this computer can reach it: it refuses other computers, and other web sites that are open in your browser. If another program uses the port, change `port` (see Settings).
 
-**Interview** on that page interviews you about your content by typing. Pick the content: it needs a topic tree (see `topics build` below) that you have looked over, with that box ticked on the page Topic tree. Please do not look at the content during the interview; the app does not check it. Press Enter to send an answer, or Shift+Enter for a new line. If an answer is too vague, Claude asks one follow up. If a question is not clear, say so, and Claude asks it in other words. If you stay silent for 20 seconds there is a gentle prompt, and after another 20 the question comes in other words; while there is text in the box, the app waits.
+**Interview** on that page interviews you about your content. You type your answers, or speak them (see below). Pick the content: it needs a topic tree (see `topics build` below) that you have looked over, with that box ticked on the page Topic tree. Please do not look at the content during the interview; the app does not check it. Press Enter to send an answer, or Shift+Enter for a new line. If an answer is too vague, Claude asks one follow up. If a question is not clear, say so, and Claude asks it in other words. If you stay silent for 20 seconds there is a gentle prompt, and after another 20 the question comes in other words; while there is text in the box, or you are speaking, the app waits.
+
+To speak, press **Turn on the microphone** during the interview, and allow it if the browser asks. What you say appears above the box while you speak. Once you are silent for 2.5 seconds, the text goes into the box: correct it if needed, and press Enter to send it. If you go on speaking first, that is added. Meanwhile, these keys work:
+
+| Key | What it does |
+|---|---|
+| Ctrl, held down | Your silence ends nothing, however long you think. |
+| Esc | What you say is over at once, and the text goes into the box. |
+| Enter | The same, and it is sent as soon as the text is complete. |
+
+With **Send what I say as soon as I stop** ticked, an answer is sent without waiting for you. That does not happen if some of the text can be missing, if there was text in the box already, or if you began to speak before the question was complete. The microphone stays on, also while Claude thinks, until you turn it off or the interview ends. The sound goes only to the app on your computer, where Whisper turns it into text, and it is not saved; Claude gets only the text you send. The first time, Whisper is downloaded, about 150 MB. The log has `mic.on` and `mic.off`, and `mic.failed` if it did not work.
 
 The interview ends when its time is up, 30 minutes by default: no new question comes, and you have 2 more minutes to send your last answer. It ends earlier when every topic that it can still reach is covered, or when you press **End the interview**. Closing or reloading the page and stopping the app end it too, and you cannot go on with it later. Then the app grades it by itself and works out the scores, as `grade` and `gate` do (see below). If you leave the page **Interview** open meanwhile, the report opens there as soon as it is done. Else pick the interview on the page **Results**.
 
@@ -294,7 +304,7 @@ This does not change the app either. Its versions are in `src/interviewer/accura
 
 ## Speech to text
 
-The interview is typed so far. What will turn spoken answers into text can be tried on a recording:
+What turns spoken answers into text in an interview can also be tried on a recording:
 
 ```
 interviewer transcribe tests\fixtures\spoken_answer.wav
@@ -306,7 +316,7 @@ Whisper may take at most 3 seconds for the end of an answer, or longer if more t
 
 ### When an answer is over
 
-An answer ends after 2.5 seconds of silence, so a shorter pause to think does not end it. The setting `turn_pause_ms` changes that: a lower value gives faster replies, a higher one more time to think. The 2.5 seconds are only for now: the default is decided when the microphone comes. There will also be a key that ends the answer at once, and one to hold for as long as you want to keep talking; they come with the microphone (roadmap R59). All of it can be tried on a recording in which the voice is silent for 2 seconds:
+An answer ends after 2.5 seconds of silence, so a shorter pause to think does not end it. The setting `turn_pause_ms` changes that: a lower value gives faster replies, a higher one more time to think. In an interview, a change counts from the next time you turn on the microphone. All of it, and the keys, can be tried on a recording in which the voice is silent for 2 seconds:
 
 ```
 interviewer transcribe tests\fixtures\thinking_pause.wav
@@ -388,7 +398,7 @@ You can also write the file yourself, or set the environment variable, which win
 | `interview_minutes` | `INTERVIEWER_INTERVIEW_MINUTES` | `30` | How long an interview takes, 1 to 240. |
 | `target_accuracy` | `INTERVIEWER_TARGET_ACCURACY` | `90` | How sure, in percent, an interview wants to be of a topic before it leaves it, 1 to 100. Lower it if interviews reach too few topics in their time. |
 | `accuracy_margin` | `INTERVIEWER_ACCURACY_MARGIN` | `10` | How many points, up or down, the score of a topic may be off and still count as right for the Accuracy Score, 1 to 50. It was tested and corrected for 10 only. |
-| `turn_pause_ms` | `INTERVIEWER_TURN_PAUSE_MS` | `2500` | How long you can be silent before a spoken answer counts as finished, in milliseconds, 300 to 20000. Only `interviewer transcribe` uses it so far. |
+| `turn_pause_ms` | `INTERVIEWER_TURN_PAUSE_MS` | `2500` | How long you can be silent before a spoken answer counts as finished, in milliseconds, 300 to 20000. A change counts from the next time you turn on the microphone. |
 
 Example (single quotes, so the backslashes in Windows paths are kept):
 

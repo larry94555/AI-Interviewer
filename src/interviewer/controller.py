@@ -56,7 +56,8 @@ from interviewer.protocol import (
     Typing,
 )
 from interviewer.score import Grade, reported_mastery, topic_scores
-from interviewer.tree import TreeError
+from interviewer.speech import key_terms
+from interviewer.tree import TopicTree, TreeError
 from interviewer.usage import CapReached
 
 MINUTE = 60.0  # seconds
@@ -164,6 +165,10 @@ class Controller:
             log_event(logging.WARNING, "interview.message_too_late", type=message.type)
             await self._send(Error(message="Your last answer came too late, so it is not used."))
 
+    def key_terms(self) -> str:
+        """The words of the content that Whisper should expect. Empty without an interview."""
+        return key_terms(self._live.tree) if self._live else ""
+
     def close(self) -> None:
         """The page is gone."""
         self._gone = True
@@ -225,6 +230,10 @@ class LiveInterview:
         self._typing_since: datetime | None = None
         self._unsaved: InterviewError | None = None  # why something said could not be saved
         self._listener = Listener(self._said, self._prompt, SILENCE_SECONDS)
+
+    @property
+    def tree(self) -> TopicTree:
+        return self._interview.tree
 
     def typing(self, question: int) -> None:
         if question == self._listening:

@@ -267,3 +267,10 @@ nav a[aria-current] {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+#hearing {
+  margin: 0 0 0.4rem;
+  padding: 0.4rem 0.8rem;
+  border-left: 3px solid #15803d;
+  overflow-wrap: anywhere;
+}
