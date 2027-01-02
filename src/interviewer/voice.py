@@ -143,8 +143,11 @@ class Speaking:
         self._voice = voice
         self._send = send
         self._on = False  # wanted by the user
-        # What to say, one after the other. None: only get ready.
-        self._queue: asyncio.Queue[_Sentence | None] = asyncio.Queue()
+        # Raised each time it is switched on or off. What was begun before that, also a loading
+        # that fails only now, says nothing about the voice that the user wants since then.
+        self._wish = 0
+        # What to say, one after the other, each with its wish. None: only get ready.
+        self._queue: asyncio.Queue[tuple[int, _Sentence | None]] = asyncio.Queue()
         self._turn = 0  # ``stop`` raises it: what belongs to an earlier one is not said any more
         self._sent = False  # the page has sound of this turn
         self._sentences = Sentences()
@@ -153,9 +156,11 @@ class Speaking:
         self._began = 0.0
 
     async def switch(self, on: bool) -> None:
-        if on and not self._on:
-            self._queue.put_nowait(None)
-        self._on = on
+        if on != self._on:
+            self._on = on
+            self._wish += 1
+            if on:
+                self._queue.put_nowait((self._wish, None))
         if not on:
             await self.stop()
 
@@ -177,7 +182,8 @@ class Speaking:
     def _say(self, sentences: list[str]) -> None:
         for sentence in sentences if self._on else []:
             self._number += 1
-            self._queue.put_nowait(_Sentence(sentence, self._number, self._began, self._turn))
+            made = _Sentence(sentence, self._number, self._began, self._turn)
+            self._queue.put_nowait((self._wish, made))
 
     async def stop(self) -> None:
         """Say nothing more of what came until now."""
@@ -191,14 +197,16 @@ class Speaking:
     async def run(self) -> None:
         """Until it is cancelled, or ``send`` raises because the page is gone."""
         while True:
-            sentence = await self._queue.get()
-            if sentence and sentence.turn != self._turn:
+            wish, sentence = await self._queue.get()
+            if wish != self._wish or (sentence and sentence.turn != self._turn):
                 continue
             try:
                 speak = await self._voice.get()
                 made = await self._make(speak, sentence) if sentence else None
             except Exception as error:
-                await self._fail(error)
+                await self._fail(error, wish)
+                continue
+            if wish != self._wish:
                 continue
             if made and sentence and sentence.turn == self._turn:
                 self._sent = True
@@ -209,7 +217,7 @@ class Speaking:
                     log_event(
                         logging.INFO, "tts.first_audio", seconds=seconds, complete=self._complete
                     )
-            elif not sentence and self._on:  # else it was switched off meanwhile
+            elif not sentence:
                 await self._send(Voice(on=True))
 
     async def _make(self, speak: Speak, sentence: _Sentence) -> Audio:
@@ -227,10 +235,10 @@ class Speaking:
         )
         return Audio(rate=rate, pcm=base64.b64encode(pcm))
 
-    async def _fail(self, error: Exception) -> None:
+    async def _fail(self, error: Exception, wish: int) -> None:
         # Only the kind of an unknown one: Kokoro's own messages can have the sentence in them.
         log_event(logging.ERROR, "tts.failed", error=type(error).__name__)
-        if not self._on:
+        if wish != self._wish:
             return
         why = str(error) if isinstance(error, VoiceError) else "Kokoro failed. The log says more"
         await self.switch(False)

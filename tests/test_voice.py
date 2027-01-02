@@ -202,25 +202,28 @@ def test_a_failure_only_switches_the_voice_off(events: pytest.LogCaptureFixture)
     assert "Secret" not in str([vars(record) for record in events.records])
 
 
-def test_switched_off_while_it_loads_it_stays_off() -> None:
-    go_on, loads = threading.Event(), []
+def test_switched_off_and_on_while_it_loads_only_the_last_wish_counts() -> None:
+    began, go_on, loads = threading.Event(), threading.Event(), []
 
     def load() -> Speak:
-        assert go_on.wait(20)
         loads.append(1)
+        began.set()
+        assert go_on.wait(20)
         if len(loads) == 1:
             raise VoiceError("nobody waits for this")
         return fake_speak
 
     async def script(page: Page) -> None:
         await page.speaking.switch(True)
-        await asyncio.sleep(0)  # the loading begins
+        assert await asyncio.to_thread(began.wait, 20)
         await page.speaking.switch(False)
+        await page.speaking.switch(True)
+        await page.follow(BUSY)  # an interview that begins meanwhile changes nothing
         go_on.set()
-        while not loads:
-            await asyncio.sleep(0.01)
-        await switched_on(page)
-        assert page.got.empty()
+        assert await page.next() == Voice(on=True)
+        await page.follow("Hello.", End())
+        assert await page.next() == audio("Hello.")
+        assert page.got.empty() and len(loads) == 2
 
     talk(script, load)
 
