@@ -32,7 +32,7 @@ ATTEMPTS = 2
 MAX_SOURCE_CHARS = 4_000
 
 # For ``create_interview``. Change it with any change to what Claude is told below.
-PROMPTS_VERSION = "interviewer-4"
+PROMPTS_VERSION = "interviewer-5"
 
 SYSTEM_PROMPT = """\
 You interview a person to find out how well they understand some content, such as a code \
@@ -115,6 +115,11 @@ class Exchange:
     question: str
     answer: str  # empty if there was none
     step: Step | None = None  # ``Asked.step`` of the question. None: the first about the claim
+    # What was spoken of the question when the person broke in. The page showed all of it.
+    heard: str | None = None
+    # What was spoken of a response to this answer, which the person broke into before it was
+    # complete. What they said then is a part of the answer.
+    response_heard: str | None = None
 
 
 @dataclass(frozen=True)
@@ -171,13 +176,16 @@ class Listener:
         self._silence = silence
         self._prompted = prompted  # one is enough: the policy never goes back to a claim
 
-    async def answer(self, claim_id: str) -> str:
-        """The answer to the last question about this claim, or an empty one after a silence."""
+    async def answer(self, claim_id: str, patience: float | None = None) -> str:
+        """The answer to the last question about this claim, or an empty one after a silence.
+
+        ``patience``: the seconds of a silence that is not prompted, where no answer is needed.
+        """
         while True:
             try:
-                answer = await asyncio.wait_for(self._said.get(), self._silence)
+                answer = await asyncio.wait_for(self._said.get(), patience or self._silence)
             except TimeoutError:
-                if self._prompted == claim_id:
+                if patience or self._prompted == claim_id:
                     return ""
                 self._prompted = claim_id
                 log_event(logging.INFO, "ask.silence_prompt", claim=claim_id, seconds=self._silence)
@@ -238,10 +246,18 @@ class Interviewer:
         parts = []
         for exchange in exchanges:
             parts.append(f"{_ASKED[exchange.step]}\n{marked(f'{exchange.question}\n')}")
+            if exchange.heard is not None:
+                parts.append(f"{_cut_off(exchange.heard)} They could read the rest.")
             if exchange.answer.strip():
                 parts.append(f"The person's answer:\n{marked(f'{exchange.answer}\n')}")
             else:
                 parts.append("The person did not answer.")
+            if exchange.response_heard is not None:
+                parts.append(
+                    f"You had begun to respond to that. {_cut_off(exchange.response_heard)} They "
+                    "could also read what you had written by then. All they said is in the answer "
+                    "above, so respond anew to all of it."
+                )
         parts.append(f"All of that was about this statement:\n{self._statement(claim_id)}")
         parts.append(f"The first line can only be: {' or '.join(verdicts)}.")
         step = _possible_step(verdicts)
@@ -377,6 +393,12 @@ _ASKED: dict[Step | None, str] = {
     "Follow up": "You then asked this follow up:",
     "Rephrase": "You then asked it in other words:",
 }
+
+
+def _cut_off(heard: str) -> str:
+    if not heard.strip():
+        return "The person began to speak before they heard any of it."
+    return f"The person broke in when they had heard only this:\n{marked(f'{heard}\n')}"
 
 
 def _verdicts(exchanges: Sequence[Exchange], steps: bool) -> tuple[Grade | Step, ...]:

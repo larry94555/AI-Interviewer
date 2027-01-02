@@ -16,11 +16,12 @@ import pytest
 from fake_model import FakeModelClient, FakeModelSession, ScriptedAnswer, fake_app
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
+from test_grader import Grader
 from test_interview_store import events, models, save_tree, settings, workspace  # noqa: F401
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 from websockets.sync.client import ClientConnection, connect
 
-from interviewer import controller
+from interviewer import cli, controller, server
 from interviewer.accuracy import accuracy
 from interviewer.ask import PROMPTS_VERSION, SILENCE_PROMPT
 from interviewer.config import SETTINGS, Settings
@@ -31,7 +32,9 @@ from interviewer.pipeline import Pipeline
 from interviewer.policy import TARGET_ACCURACY
 from interviewer.regenerate import Regenerator
 from interviewer.score import Grade, reported_mastery, topic_scores
+from interviewer.scoring_inputs import load_grading
 from interviewer.server import HOST, new_server
+from interviewer.transcript_page import transcript_page
 from interviewer.tree import load_tree
 
 URL = f"http://{HOST}:8760"
@@ -87,7 +90,7 @@ class Claude(FakeModelClient):
         if over and entry in over[1].split(" or "):
             return [*line, "Thank you."]
         self.asked += 1
-        return [*line, "Well. ", f"Question {self.asked}?"]
+        return [*line, "Well. ", "Question ", f"{self.asked}?"]
 
 
 class _Broken(list[str]):
@@ -674,6 +677,209 @@ def test_why_an_interview_cannot_start_is_said(
 
 def test_the_default_target_is_the_one_that_the_policy_was_tested_with() -> None:
     assert SETTINGS["target_accuracy"].default == TARGET_ACCURACY == 90
+
+
+@pytest.fixture
+def voiced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A voice that needs a second for each sentence, with the silence after it."""
+    sound = bytes(2 * 1250), 1000
+    monkeypatch.setattr(server, "load_voice", lambda folder: lambda sentence: sound)
+
+
+def voice_on(websocket: WebSocketTestSession) -> None:
+    websocket.send_json({"type": "voice", "on": True})
+    assert websocket.receive_json() == {"type": "voice", "on": True}
+
+
+def barge_in(websocket: WebSocketTestSession, settings: Settings, played: float) -> None:  # noqa: F811
+    """Returns once the app has dealt with it."""
+    before = len(events(settings, "bargein.silent"))
+    websocket.send_json({"type": "barge_in", "by": "typing", "played": played, "delay": 0.02})
+    wait_for(lambda: len(events(settings, "bargein.silent")) > before)
+
+
+@pytest.fixture
+def pieces(monkeypatch: pytest.MonkeyPatch) -> threading.Semaphore:
+    """One for each piece that Claude may still send, and one for the end of its answer."""
+    pieces = threading.Semaphore(0)
+
+    async def wait(self: FakeModelSession) -> None:
+        while not pieces.acquire(blocking=False):
+            await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(FakeModelSession, "_wait", wait)
+    return pieces
+
+
+def until_text(websocket: WebSocketTestSession, text: str) -> None:
+    while websocket.receive_json().get("text") != text:
+        pass
+
+
+def texts(messages: list[Message]) -> str:
+    return "".join(message["text"] for message in messages if message["type"] == "text")
+
+
+def test_a_whole_question_that_the_user_breaks_into_counts_as_asked(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    voiced: None,
+) -> None:
+    claude = Claude("Met")
+    with page(claude) as websocket:
+        voice_on(websocket)
+        websocket.send_json({"type": "start", "content": workspace.name})
+        until(websocket, "listening")
+        while websocket.receive_json() != {"type": "speech", "on": False}:
+            pass  # until all the sound is sent
+        barge_in(websocket, settings, 1.5)
+        answer(websocket, "I know that one")
+        assert texts(until(websocket, "listening")) == "Well. Question 2?"
+        answer(websocket, "And this")
+        until(websocket, "listening")
+    first, known, second, other, _ = the_interview(settings).turns
+    assert (first.text, first.interrupted_at) == ("Well. Question 1?", None)
+    assert known.previous_cut_at == len("Well. ")  # a quarter of a second into the question
+    assert [turn.previous_cut_at for turn in (first, second, other)] == [None] * 3
+    assert "They could read the rest." in claude.prompts[1][1]
+    assert "They could read the rest." not in claude.prompts[2][1]
+    [silent] = events(settings, "bargein.silent")
+    assert silent["seconds"] == 0.02 and not silent["stops_claude"]
+
+
+@pytest.mark.parametrize("more", ["Also this", ""])
+def test_breaking_into_what_claude_is_writing_stops_it_and_adds_to_the_answer(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    voiced: None,
+    pieces: threading.Semaphore,
+    more: str,
+) -> None:
+    monkeypatch.setattr(controller, "BARGE_IN_SECONDS", 20 if more else 0.1)
+    claude = Claude("Met", "Partially met")
+    with page(claude) as websocket:
+        voice_on(websocket)
+        websocket.send_json({"type": "start", "content": workspace.name})
+        pieces.release(4)
+        until(websocket, "listening")
+        answer(websocket, "My answer")
+        pieces.release(3)  # the grade, and two pieces of the text
+        until_text(websocket, "Question ")
+        barge_in(websocket, settings, 0)
+        pieces.release(20)
+        assert texts(until(websocket, "listening")) == ""  # nothing more of it
+        if more:
+            answer(websocket, more)
+        assert texts(until(websocket, "listening")) == "Well. Question 3?"
+    interview = the_interview(settings)
+    turns = [(turn.speaker, turn.text, turn.interrupted_at) for turn in interview.turns]
+    assert turns == [
+        ("interviewer", "Well. Question 1?", None),
+        ("user", "My answer", None),
+        ("interviewer", "Well. Question ", 15),  # all that the page showed
+        *([("user", more, None)] if more else []),
+        ("interviewer", "Well. Question 3?", None),
+    ]
+    assert interview.turns[3].previous_cut_at == 0  # none of it was spoken
+    first, second = interview.moves  # the response that was broken off chose nothing
+    assert second.turn == len(turns) and second.live and second.live.grade == "Partially met"
+    prompt = claude.prompts[-1][1]
+    assert "\n".join(filter(None, ["My answer", more])) + "\n" in prompt
+    assert "You had begun to respond" in prompt
+    assert events(settings, "bargein.silent")[0]["stops_claude"]
+
+
+class LeakFinder(Grader):
+    """Finds that the third turn gave the first claim away, in words that were only shown."""
+
+    def next_answer(self, role: str, prompt: str) -> ScriptedAnswer:
+        answer = super().next_answer(role, prompt)
+        if not prompt.startswith("The statements:"):
+            return answer
+        claim = prompt.split("\n")[2].split(" ")[0]
+        return {"leaks": [{"claim": claim, "turn": 3, "words": "Question"}]}
+
+
+def test_a_leak_that_was_shown_but_not_spoken_is_found(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    voiced: None,
+    pieces: threading.Semaphore,
+) -> None:
+    with page(Claude("Met", "Met")) as websocket:
+        voice_on(websocket)
+        websocket.send_json({"type": "start", "content": workspace.name})
+        pieces.release(4)
+        until(websocket, "listening")
+        answer(websocket, "My answer")
+        pieces.release(3)
+        until_text(websocket, "Question ")
+        barge_in(websocket, settings, 0)
+        pieces.release(20)
+        until(websocket, "listening")
+        answer(websocket, "I read that it caches it")
+        until(websocket, "listening")
+        websocket.send_json({"type": "finish"})
+        until(websocket, "idle")
+    folder = the_interview(settings).folder
+    grader = LeakFinder()
+    monkeypatch.setattr(cli, "AgentSdkClient", lambda _: grader)
+    assert cli.main(["grade", str(folder)]) == 0
+    grading = load_grading(folder)
+    assert grading and grading.leaks
+    assert [(leak.turn, leak.quote) for leak in grading.leaks] == [(3, "Question")]
+    assert all("Well. Question " in prompt for prompt in grader.asked[:3])  # the final grades too
+    shown = transcript_page(the_interview(settings))
+    assert "only on the screen:</p><p>Well. Question</p>" in shown
+
+
+def test_the_first_question_is_written_to_its_end_when_the_user_breaks_in(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    voiced: None,
+    pieces: threading.Semaphore,
+) -> None:
+    with page(Claude()) as websocket:
+        voice_on(websocket)
+        websocket.send_json({"type": "start", "content": workspace.name})
+        pieces.release(2)
+        until_text(websocket, "Question ")
+        barge_in(websocket, settings, 0)
+        pieces.release(20)
+        assert texts(until(websocket, "listening")) == "1?"
+        answer(websocket, "My answer")
+        until(websocket, "listening")
+    first, second, *_ = the_interview(settings).turns
+    assert first.interrupted_at is None and second.previous_cut_at == 0
+
+
+def test_when_claude_cannot_be_stopped_the_rest_is_not_used(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    voiced: None,
+    pieces: threading.Semaphore,
+) -> None:
+    async def fail(self: FakeModelSession) -> None:
+        raise RuntimeError("no connection")
+
+    monkeypatch.setattr(FakeModelSession, "interrupt", fail)
+    with page(Claude()) as websocket:
+        voice_on(websocket)
+        websocket.send_json({"type": "start", "content": workspace.name})
+        pieces.release(4)
+        until(websocket, "listening")
+        answer(websocket, "My answer")
+        pieces.release(3)  # the grade, and two pieces of the text
+        until_text(websocket, "Question ")
+        barge_in(websocket, settings, 0)
+        pieces.release(20)
+        assert texts(until(websocket, "listening")) == ""
+        answer(websocket, "And more")
+        assert texts(until(websocket, "listening")) == "Well. Question 3?"
+    assert len(events(settings, "bargein.claude_goes_on")) == 1
 
 
 def wait_for(happened: Callable[[], object]) -> None:

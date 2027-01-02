@@ -97,6 +97,11 @@ class Turn(_Model):
     # If it was interrupted: how many characters of the text were said by then.
     interrupted_at: NonNegativeInt | None = None
     kind: Kind | None = None
+    # If the user broke into the turn before this one while it was spoken: how many characters of
+    # its text were spoken by then. The page showed all of that text, so the user could read it:
+    # what is graded and checked goes by the text, not by this. It is here because a complete turn
+    # is saved before it is spoken.
+    previous_cut_at: NonNegativeInt | None = None
 
     @model_validator(mode="after")
     def _within_the_text(self) -> Self:
@@ -254,6 +259,7 @@ class Interview:
         ended: datetime,
         interrupted_at: int | None = None,
         kind: Kind | None = None,
+        previous_cut_at: int | None = None,
     ) -> Turn:
         """Save what was said, once it is complete or interrupted."""
         if self.pending_move and speaker != "interviewer":
@@ -266,6 +272,7 @@ class Interview:
             ended=ended,
             interrupted_at=interrupted_at,
             kind=kind,
+            previous_cut_at=previous_cut_at,
         )
         self._save(self._turns, turn)
         return turn

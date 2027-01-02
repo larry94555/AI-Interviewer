@@ -23,6 +23,7 @@ const status = find("#chat-state");
 let socket: WebSocket | null = null; // while the app is connected
 let state: State["state"] = "idle";
 let speech: HTMLElement | null = null; // what Claude says, until it is complete
+let last: HTMLElement | null = null; // what Claude said last
 let question = 0; // the number of the one to answer
 let timeUp = 0; // when, and how many seconds there are after that
 let grace = 0;
@@ -46,7 +47,7 @@ const tell = (message: ClientMessage) => socket?.send(JSON.stringify(message));
 function show(now: State["state"], what = ""): void {
   state = now;
   if (state === "idle" || state === "busy") {
-    speech?.previousElementSibling!.append(" (interrupted)");
+    if (speech) interrupted(speech);
     speech = null;
   }
   begin.hidden = state !== "idle";
@@ -56,6 +57,19 @@ function show(now: State["state"], what = ""): void {
   retry.hidden = state !== "failed";
   if (state === "idle") voice.forget();
   status.textContent = what;
+}
+
+function interrupted(said: HTMLElement): void {
+  const name = said.previousElementSibling!;
+  if (!name.textContent!.endsWith(")")) name.append(" (interrupted)");
+}
+
+/** The user speaks or types: the interviewer is silent at once. Whether it was speaking. */
+function bargeIn(by: "speech" | "typing"): boolean {
+  if (!speaker.active()) return false;
+  speaker.bargeIn(by);
+  if (last) interrupted(last);
+  return true;
 }
 
 function timeLeft(): string {
@@ -119,14 +133,16 @@ export function receive(message: ServerMessage): void {
       timeUp = Date.now() + message.seconds_left! * 1000;
       grace = message.grace_seconds!;
       show("listening", timeLeft());
+      voice.canAnswer(question);
       told = 0;
       typing(); // it may have been typed before
     } else {
       show(message.state, message.state === "busy" ? "Claude is thinking…" : "");
+      if (message.state === "failed") voice.keepForLater();
     }
     if (message.state === "idle") void loadContents();
   } else if (message.type === "text") {
-    speech ??= add("claude", "Interviewer", "");
+    speech ??= last = add("claude", "Interviewer", "");
     change(() => speech!.append(message.text));
   } else if (message.type === "end") {
     speech = null;
@@ -148,7 +164,7 @@ export function receive(message: ServerMessage): void {
   } else if (message.type === "interrupt") {
     speaker.stop();
   } else if (message.type === "heard") {
-    voice.heard(message);
+    voice.heard(message, !message.final && bargeIn("speech"));
     typing();
   } else if (message.type === "error") {
     add("problem-note", "App", message.message);
@@ -171,6 +187,7 @@ form.addEventListener("submit", (event) => {
   if (state !== "listening" || voice.sendWhenOver(question)) return;
   const text = input.value.trim();
   if (!text) return;
+  bargeIn("typing"); // the text can be from before the voice began
   add("you", "You", text);
   turns.scrollTop = turns.scrollHeight;
   tell({ type: "answer", text, question });
@@ -192,12 +209,13 @@ const problem = (message: string) => void add("problem-note", "App", message);
 voice.start({
   tell,
   toAnswer: () => (state === "listening" ? question : 0),
-  // While the voice speaks, the question is not complete, and the microphone may hear the voice.
-  maySendItself: () => !speaker.active(),
   problem,
 });
 speaker.start({ tell, done: playing, problem });
-input.addEventListener("input", typing);
+input.addEventListener("input", () => {
+  bargeIn("typing");
+  typing();
+});
 setInterval(tick, TYPING_MS);
 input.addEventListener("keydown", (event) => {
   // isComposing: Enter then only picks a character, such as in Japanese.

@@ -32,7 +32,7 @@ from interviewer.protocol import (
     Text,
     Voice,
 )
-from interviewer.voice import Sentences, Speak, Speaking, VoiceError
+from interviewer.voice import Sentences, Speak, Speaking, VoiceError, to_speak
 
 # Of the user, before the tests get a home of their own: both are downloaded once and then kept.
 WHISPER = os.environ.get("HF_HOME") or str(Path.home() / ".cache" / "huggingface")
@@ -80,7 +80,10 @@ def test_a_text_becomes_sentences_however_it_is_cut(text: str, sentences: list[s
         cutter, got = Sentences(), []
         for at in range(0, len(text), size):
             got += cutter.feed(text[at : at + size])
-        assert got + cutter.rest() == ([text] if sentences is None else sentences)
+        got += cutter.rest()
+        assert "".join(got) == text  # so that it is known how much of it was spoken
+        cleaned = [to_speak(sentence) for sentence in got]
+        assert [s for s in cleaned if s] == ([text] if sentences is None else sentences)
         assert cutter.rest() == []
 
 
@@ -199,6 +202,51 @@ def test_the_page_knows_that_sound_comes_until_all_of_it_is_sent() -> None:
         may_speak.set()
 
     talk(script, lambda: slow)
+
+
+@pytest.mark.parametrize(
+    ("played", "heard"),
+    [
+        (0, ""),
+        (0.3, ""),  # in the middle of the first word, which does not count
+        (0.7, "**Well**"),
+        (1.1, "**Well** done. \n"),  # in the silence after it
+        (1.9, "**Well** done. \n- Why does"),
+        (9, "**Well** done. \n- Why does it wait?"),
+    ],
+)
+def test_it_is_known_how_much_was_spoken_when_the_user_breaks_in(played: float, heard: str) -> None:
+    text = "**Well** done. \n- Why does it wait?"
+
+    def speak(sentence: str) -> tuple[bytes, int]:  # a second for each, and the silence after it
+        return bytes(2 * round(RATE * (1 + voice.PAUSE))), RATE
+
+    async def script(page: Page) -> None:
+        assert await page.speaking.barge_in(1) is None  # nothing is spoken
+        await switched_on(page)
+        await page.follow(BUSY, "Before that.", End(), text[:20], text[20:], End())
+        for _ in range(3):
+            assert isinstance(await page.next(), Audio)
+        spoken = await page.speaking.barge_in(played)
+        assert text[:spoken] == heard and spoken is not None
+        assert await page.next() == Interrupt()
+        assert await page.speaking.barge_in(played) is None
+
+    talk(script, lambda: speak)
+
+
+def test_after_the_user_broke_in_the_rest_of_that_text_is_not_said() -> None:
+    async def script(page: Page) -> None:
+        await switched_on(page)
+        await page.follow(BUSY, "One. Two")
+        assert await page.next() == audio("One.")
+        await page.speaking.barge_in(0)
+        assert await page.next() == Interrupt()
+        await page.follow(" goes on. Three.", End(), "A new text.", End())
+        assert await page.next() == audio("A new text.")
+        assert page.got.empty()
+
+    talk(script)
 
 
 def test_the_last_words_are_said_but_not_a_sentence_that_was_broken_off() -> None:

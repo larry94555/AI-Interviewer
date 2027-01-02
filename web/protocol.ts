@@ -7,6 +7,7 @@ type Microphone = { type: "microphone"; on: boolean };
 type Voice = { type: "voice"; on: boolean };
 type Speech = { type: "speech"; on: boolean };
 type Interrupt = { type: "interrupt" };
+type BargeIn = { type: "barge_in"; by: "speech" | "typing"; played: number; delay: number };
 
 export type State = {
   type: "state";
@@ -29,8 +30,9 @@ export type ClientMessage =
   | { type: "hold"; on: boolean }
   | { type: "end_turn" }
   | Voice
+  | Speech
   | Audio
-  | Interrupt;
+  | BargeIn;
 export type ServerMessage =
   | { type: "hello"; version: string }
   | State

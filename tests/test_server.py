@@ -22,7 +22,7 @@ from interviewer import __version__
 from interviewer.cli import main
 from interviewer.config import load_config
 from interviewer.logs import setup_logging
-from interviewer.protocol import Answer, Audio, Interrupt, client_message
+from interviewer.protocol import Answer, Audio, client_message
 from interviewer.server import HOST, STATIC
 
 URL = f"http://{HOST}:8760"
@@ -163,9 +163,6 @@ def test_every_message_gets_an_answer_and_a_bad_one_does_not_end_the_connection(
             assert websocket.receive_json() == {"type": "error", "message": not_understood}
         websocket.send_bytes(b"\xff\0")
         assert websocket.receive_json() == {"type": "error", "message": not_understood}
-        websocket.send_json({"type": "interrupt"})
-        reply = websocket.receive_json()
-        assert reply["message"] == "The app cannot do anything with interrupt yet."
     entries = logged(tmp_path / "ai-interviewer-data")
     names = [entry["event"] for entry in entries]
     assert names == ["ws.connect", *["ws.message.refused"] * 5, "ws.disconnect"]
@@ -179,7 +176,6 @@ def test_messages_from_the_page() -> None:
     assert isinstance(audio, Audio)
     assert audio.pcm == b"\x00\x01\xff\x7f"
     assert json.loads(audio.model_dump_json())["pcm"] == "AAH/fw=="
-    assert client_message.validate_json('{"type": "interrupt"}') == Interrupt()
 
 
 @pytest.mark.parametrize(
@@ -194,7 +190,9 @@ def test_messages_from_the_page() -> None:
         '{"type": "audio", "rate": 16000, "pcm": "A"}',  # not base64: cut off
         '{"type": "audio", "rate": 16000, "pcm": "!!!!"}',  # not base64: other characters
         '{"type": "audio", "rate": 16000, "pcm": "AQ=="}',  # one byte, which is half a sample
-        '{"type": "interrupt", "now": true}',
+        '{"type": "interrupt"}',  # only the server sends this
+        '{"type": "barge_in", "by": "speech", "played": -1, "delay": 0}',
+        '{"type": "barge_in", "by": "speech", "played": 1, "delay": 1e999}',
     ],
 )
 def test_messages_the_page_may_not_send(bad: str) -> None:
@@ -208,4 +206,4 @@ def test_both_sides_know_the_same_messages() -> None:
     page = (folder / "web" / "protocol.ts").read_text("utf-8")
     types = set(re.findall(r'type: Literal\["(\w+)"\]', python))
     assert types == set(re.findall(r'type: "(\w+)"', page))
-    assert len(types) == 20
+    assert len(types) == 21

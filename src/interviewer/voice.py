@@ -115,25 +115,25 @@ class Sentences:
         self._text = ""  # since the last whole sentence
 
     def feed(self, piece: str) -> list[str]:
-        """The sentences that are complete with this piece."""
+        """The sentences that are complete with this piece. Together they are the whole text."""
         self._text += piece
         done, begin = [], 0
         for end in _END.finditer(self._text):
             done.append(self._text[begin : end.end()])
             begin = end.end()
         self._text = self._text[begin:]
-        return _spoken(done)
+        return done
 
     def rest(self) -> list[str]:
         """The last sentence, now that the text is complete."""
         last, self._text = self._text, ""
-        return _spoken([last])
+        return [last] if last else []
 
 
-def _spoken(sentences: list[str]) -> list[str]:
-    """Without signs that would be read out or have no sound, and what is nothing but such."""
-    cleaned = [re.sub(r"[*`]", "", sentence).strip() for sentence in sentences]
-    return [sentence for sentence in cleaned if re.search(r"\w", sentence)]
+def to_speak(sentence: str) -> str:
+    """Without signs that would be read out or have no sound. Empty if nothing else is in it."""
+    cleaned = re.sub(r"[*`]", "", sentence).strip()
+    return cleaned if re.search(r"\w", cleaned) else ""
 
 
 @dataclass(frozen=True)
@@ -142,6 +142,8 @@ class _Sentence:
     number: int  # in what Claude says at once
     began: float  # when the first of that text came
     turn: int  # of ``Speaking``
+    begin: int = 0  # in the whole text
+    end: int = 0
 
 
 class Speaking:
@@ -162,6 +164,10 @@ class Speaking:
         self._speaking = False  # the page was told so in this turn
         self._sentences = Sentences()
         self._complete = True  # the text that Claude is writing
+        self._muted = False  # the rest of it, because the user broke in
+        self._text = ""  # all of it so far
+        self._cut = 0  # how much of it is cut into sentences
+        self._sent: list[tuple[_Sentence, float]] = []  # of it, with the seconds of their sound
         self._number = 0
         self._began = 0.0
 
@@ -179,6 +185,8 @@ class Speaking:
         if isinstance(message, Text):
             if self._complete:
                 self._complete, self._number, self._began = False, 0, time.perf_counter()
+                self._muted, self._text, self._cut, self._sent = False, "", 0, []
+            self._text += message.text
             await self._say(self._sentences.feed(message.text))
         elif isinstance(message, End):
             self._complete = True
@@ -192,25 +200,67 @@ class Speaking:
             await self.stop()
 
     async def _say(self, sentences: list[str]) -> None:
-        for sentence in sentences if self._on else []:
+        for sentence in sentences:
+            begin, self._cut = self._cut, self._cut + len(sentence)
+            text = to_speak(sentence)
+            if not text or not self._on or self._muted:
+                continue
             self._number += 1
-            self._put(sentence)
+            self._put(text, begin)
             if self._number == 1:  # before the page can hear that the user may answer
                 self._speaking = True
                 await self._send(Speech(on=True))
 
-    def _put(self, sentence: str) -> None:
-        made = _Sentence(sentence, self._number, self._began, self._turn)
+    def _put(self, sentence: str, begin: int = 0) -> None:
+        made = _Sentence(sentence, self._number, self._began, self._turn, begin, self._cut)
         self._queue.put_nowait((self._wish, made))
 
     async def stop(self) -> None:
         """Say nothing more of what came until now."""
+        self._forget()
+        await self._silence()
+
+    def _forget(self) -> None:
         self._turn += 1
         self._sentences = Sentences()
         self._complete = True
+
+    async def _silence(self) -> None:
         if self._speaking:
             self._speaking = False
             await self._send(Interrupt())
+
+    async def barge_in(self, played: float) -> int | None:
+        """The user broke in when this many seconds of the text were heard.
+
+        Says nothing more of it, also of what Claude still writes. Gives how many characters of it
+        were spoken, in whole words: an estimate, from how long its sentence took. None if that
+        text is over already.
+        """
+        if not self._speaking:
+            return None
+        complete, spoken = self._complete, self._spoken(played)
+        self._forget()
+        # Before anything is sent: more of the text can come meanwhile.
+        self._complete, self._muted, self._number = complete, True, 0
+        await self._silence()
+        return spoken
+
+    def _spoken(self, played: float) -> int:
+        spoken = 0
+        for sentence, seconds in self._sent:
+            speech = max(seconds - PAUSE, 0)
+            if played < speech:
+                length = sentence.end - sentence.begin
+                spoken = sentence.begin + int(length * played / speech)
+                while spoken > sentence.begin and not self._text[spoken].isspace():
+                    spoken -= 1
+                break
+            played -= seconds
+            spoken = sentence.end
+            if played <= 0:
+                break
+        return spoken
 
     async def run(self) -> None:
         """Until it is cancelled, or ``send`` raises because the page is gone."""
@@ -230,6 +280,8 @@ class Speaking:
             if wish != self._wish:
                 continue
             if made and sentence and sentence.turn == self._turn:
+                if sentence.began == self._began:  # else another text has begun already
+                    self._sent.append((sentence, len(made.pcm) / 2 / made.rate))
                 await self._send(made)
                 if sentence.number == 1:
                     seconds = round(time.perf_counter() - sentence.began, 3)

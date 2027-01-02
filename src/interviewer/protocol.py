@@ -133,7 +133,8 @@ class Voice(_Message):
 
 class Speech(_Message):
     """From the server: the voice will say something, also if its sound takes a while, or all the
-    sound of it is sent. ``Interrupt`` ends it too."""
+    sound of it is sent. ``Interrupt`` ends it too. From the page: the voice begins to be heard, or
+    it is over."""
 
     type: Literal["speech"] = "speech"
     on: bool
@@ -167,9 +168,20 @@ class Heard(_Message):
 
 
 class Interrupt(_Message):
-    """From the page: stop the interviewer. From the server: play no more of the sound sent."""
+    """From the server: play no more of the sound sent."""
 
     type: Literal["interrupt"] = "interrupt"
+
+
+class BargeIn(_Message):
+    """From the page: the user began to speak or type while the voice spoke, so it is silent now."""
+
+    type: Literal["barge_in"] = "barge_in"
+    by: Literal["speech", "typing"]
+    # Seconds of the sound that were heard, without the silence between two sentences.
+    played: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+    # Seconds until the loudspeaker is silent too, which the browser estimates.
+    delay: Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
 
 class Note(_Message):
@@ -200,7 +212,8 @@ ClientMessage = Annotated[
     | Hold
     | EndTurn
     | Voice
-    | Interrupt,
+    | Speech
+    | BargeIn,
     Field(discriminator="type"),
 ]
 ServerMessage = (

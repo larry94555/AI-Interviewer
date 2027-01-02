@@ -36,20 +36,21 @@ from interviewer.ingest import ContentError
 from interviewer.interview_store import InterviewError
 from interviewer.jobs import Once
 from interviewer.logs import log_event
-from interviewer.microphone import Listening, SpeechModels
+from interviewer.microphone import Listening, SpeechModels, log_barge_in
 from interviewer.model import ModelClient
 from interviewer.model_config import ModelConfig
 from interviewer.pipeline import Pipeline
 from interviewer.protocol import (
     Audio,
+    BargeIn,
     EndTurn,
     Error,
     Finish,
     Hello,
     Hold,
-    Interrupt,
     Microphone,
     ServerMessage,
+    Speech,
     Voice,
     client_message,
 )
@@ -310,16 +311,34 @@ async def _read_all(
             log_event(logging.WARNING, "ws.message.refused", problems=error.error_count())
             await send(Error(message="The app did not understand a message from its page."))
             continue
-        if isinstance(message, Microphone | Audio | Hold | EndTurn):
+        if isinstance(message, Microphone | Audio | Hold | EndTurn | Speech):
             microphone.take(message)
         elif isinstance(message, Voice):
             await speaking.switch(message.on)
-        elif isinstance(message, Interrupt):  # it comes with barge in (roadmap R61)
-            await send(Error(message=f"The app cannot do anything with {message.type} yet."))
+        elif isinstance(message, BargeIn):
+            await _barge_in(message, controller, microphone, speaking)
         else:
             if isinstance(message, Finish):
                 await speaking.stop()
             await controller.take(message)
+
+
+async def _barge_in(
+    message: BargeIn, controller: Controller, microphone: Listening, speaking: Speaking
+) -> None:
+    """The page is silent already. Now the voice and Claude are stopped too."""
+    since = microphone.since_barge_in() if message.by == "speech" else None
+    if since is None:  # the page noticed it, also if the user spoke before the voice did
+        log_barge_in(message.by)
+    spoken = await speaking.barge_in(message.played)
+    stops_claude = spoken is not None and controller.barge_in(spoken)
+    log_event(
+        logging.INFO,
+        "bargein.silent",
+        seconds=round((since or 0) + message.delay, 3),
+        spoken_chars=spoken,
+        stops_claude=stops_claude,
+    )
 
 
 async def _receive(websocket: WebSocket) -> str | bytes:

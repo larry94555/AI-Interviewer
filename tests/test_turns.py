@@ -111,6 +111,26 @@ def test_speech_needs_a_clear_beginning_and_may_get_softer() -> None:
     assert turn.over
 
 
+def test_speech_over_the_voice_must_be_clearer_and_loses_no_beginning() -> None:
+    turn = made_up()
+    turn.over_voice(True)
+    turn.feed(frames(65, 2) + frames(95, 3 * FRAME_SECONDS) + frames(0, 1))  # an echo and a click
+    assert not turn.began
+    soft, clear = frames(40, 0.5), frames(70, 4 * FRAME_SECONDS)
+    heard = turn.feed(soft + clear)
+    assert turn.began and heard == frames(0, 6 * FRAME_SECONDS) + soft + clear
+    assert turn.noticed_after == round(20 * FRAME_SECONDS, 3)
+    turn.feed(frames(0, 1) + frames(65, PAUSE))  # an echo does not keep the turn open
+    assert turn.over
+
+    after = made_up()
+    after.over_voice(True)
+    after.feed(frames(60, 1))
+    after.over_voice(False)
+    after.feed(frames(60, FRAME_SECONDS))
+    assert after.began
+
+
 def test_the_end_key_ends_the_turn_at_once(events: pytest.LogCaptureFixture) -> None:
     turn = made_up()
     assert turn.end() == b"" and not turn.over  # there is no answer yet
