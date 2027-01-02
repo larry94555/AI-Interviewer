@@ -48,6 +48,7 @@ from interviewer.protocol import (
     Error,
     Finish,
     Note,
+    Playing,
     Retry,
     ServerMessage,
     Start,
@@ -144,7 +145,7 @@ class Controller:
         interview = create_interview(settings, self._models, content, PROMPTS_VERSION, questions)
         return interview, claim_sources(settings.content_dir / content, interview.tree)
 
-    async def take(self, message: Start | Answer | Typing | Retry | Finish) -> None:
+    async def take(self, message: Start | Answer | Typing | Playing | Retry | Finish) -> None:
         """A message of the page, which can come at any time."""
         if isinstance(message, Start):
             if self._idle:  # until the last interview is over, not only until this one began
@@ -160,6 +161,8 @@ class Controller:
             self._live.retry.set()
         elif isinstance(message, Typing):
             self._live.typing(message.question)
+        elif isinstance(message, Playing):
+            self._live.playing(message.question)
         elif not self._live.hear(message.text, message.question):
             # It crossed with the end of the wait.
             log_event(logging.WARNING, "interview.message_too_late", type=message.type)
@@ -238,6 +241,11 @@ class LiveInterview:
     def typing(self, question: int) -> None:
         if question == self._listening:
             self._typing_since = self._typing_since or datetime.now(UTC)
+            self._said.put_nowait(None)
+
+    def playing(self, question: int) -> None:
+        """The voice still speaks, so the silence of the user has not begun."""
+        if question == self._listening:
             self._said.put_nowait(None)
 
     def hear(self, answer: str, question: int) -> bool:

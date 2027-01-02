@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from interviewer.config import ConfigError, load_config
+from interviewer.jobs import Once
 from interviewer.logs import log_event
 from interviewer.protocol import (
     Audio,
@@ -38,19 +39,11 @@ from interviewer.turns import SpeechChance, SpokenTurn, load_vad
 Loaded = tuple[Recognizer, Callable[[], SpeechChance]]
 
 
-class SpeechModels:
-    """Whisper and Silero VAD: loaded when the microphone is first used, and then kept."""
+class SpeechModels(Once[Loaded]):
+    """Whisper and Silero VAD, for when the microphone is first used."""
 
     def __init__(self) -> None:
-        self._loading: asyncio.Task[Loaded] | None = None
-
-    async def get(self) -> Loaded:
-        if not self._loading or (self._loading.done() and self._loading.exception()):
-            self._loading = asyncio.create_task(
-                asyncio.to_thread(lambda: (load_speech(), load_vad()))
-            )
-        # Shielded: a page that is closed meanwhile does not stop it for the next one.
-        return await asyncio.shield(self._loading)
+        super().__init__(lambda: (load_speech(), load_vad()))
 
 
 @dataclass

@@ -75,6 +75,8 @@ interviewer harness calibrate
 
 **Interview** on that page interviews you about your content. You type your answers, or speak them (see below). Pick the content: it needs a topic tree (see `topics build` below) that you have looked over, with that box ticked on the page Topic tree. Please do not look at the content during the interview; the app does not check it. Press Enter to send an answer, or Shift+Enter for a new line. If an answer is too vague, Claude asks one follow up. If a question is not clear, say so, and Claude asks it in other words. If you stay silent for 20 seconds there is a gentle prompt, and after another 20 the question comes in other words; while there is text in the box, or you are speaking, the app waits.
 
+Tick **Speak the questions aloud** on that page to hear the interviewer. The first time, the app downloads the Kokoro voice, about 350 MB, or uses the one of the voice benchmark below if it is there; wait until the page says `The voice is on.` The voice begins with the first sentence while Claude still writes the rest. Sending an answer stops it, and so does taking the tick away. You have your full 20 seconds after it is done. Your browser remembers the tick. The sound is made on your computer and is not saved. If the voice fails, the page says why, and the interview goes on as text. The log has `tts.load`, `tts.sentence.start` and `tts.sentence.end` for each sentence, `tts.first_audio` with the seconds since Claude's first word, and `tts.failed`, never what was said.
+
 To speak, press **Turn on the microphone** during the interview, and allow it if the browser asks. What you say appears above the box while you speak. Once you are silent for 2.5 seconds, the text goes into the box: correct it if needed, and press Enter to send it. If you go on speaking first, that is added. Meanwhile, these keys work:
 
 | Key | What it does |
@@ -465,7 +467,7 @@ With the virtual environment active, run every check (tests with coverage, lint,
 scripts\check.bat
 ```
 
-It ends with `CHECK PASSED`, or with what failed, the names of the failed tests among it, and `CHECK FAILED`. The tests run on up to 8 cores at once. The few that depend on time are marked `alone` and run after the others, one at a time, so a busy computer does not fail them. At the end it compares the tests that ran with all tests there are, and fails if one did not run. A test that needs Claude or a microphone would be marked `manual`, left out and run by hand; there is none so far. Three tests use the real Whisper, which is downloaded the first time, about 150 MB. The tests of the page run it in Microsoft Edge, which is part of Windows, without showing a window.
+It ends with `CHECK PASSED`, or with what failed, the names of the failed tests among it, and `CHECK FAILED`. The tests run on up to 8 cores at once. The few that depend on time are marked `alone` and run after the others, one at a time, so a busy computer does not fail them. At the end it compares the tests that ran with all tests there are, and fails if one did not run. A test that needs Claude or a microphone would be marked `manual`, left out and run by hand; there is none so far. Four tests use the real Whisper, which is downloaded the first time, about 150 MB. One of them has the real Kokoro voice speak to it, without a sound, and downloads that too if it is not in `ai-interviewer-data\voice\models` in your user folder yet, about 350 MB. The tests of the page run it in Microsoft Edge, which is part of Windows, without showing a window.
 
 ## Changing the page
 

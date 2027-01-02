@@ -7,6 +7,7 @@ import type { ClientMessage, Heard } from "./protocol";
 type Chat = {
   tell: (message: ClientMessage) => void;
   toAnswer: () => number; // the number of the question that can be answered now, else 0
+  maySendItself: () => boolean; // whether what the user begins to say now can be a whole answer
   problem: (message: string) => void;
 };
 
@@ -112,7 +113,7 @@ export function heard(message: Heard): void {
     if (message.turn < turn) return; // its text is still being made, but the user goes on already
     // Only what is said after the question, and not when the user has written something.
     // Nor what the app tells only after the microphone is off: the user may not have been done.
-    const mayArm = state === "on" && message.turn > turn && sendSpoken.checked;
+    const mayArm = state === "on" && message.turn > turn && sendSpoken.checked && chat.maySendItself();
     if (mayArm && !input.value.trim()) sendFor ||= chat.toAnswer();
     turn = message.turn;
     text = message.text;

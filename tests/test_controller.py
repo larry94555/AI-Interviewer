@@ -327,6 +327,31 @@ def test_silence_gets_the_prompt_and_then_the_question_in_other_words(
     ]
 
 
+def test_while_the_voice_speaks_it_is_no_silence_and_no_answer_has_begun(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    again: list[bool] = []  # whether the silence starts again
+    playing = LiveInterview.playing
+
+    def watch(self: LiveInterview, question: int) -> None:
+        before = self._said.qsize()
+        playing(self, question)
+        again.append(self._said.qsize() > before)
+
+    monkeypatch.setattr(LiveInterview, "playing", watch)
+    with page(Claude()) as websocket:
+        begin(websocket, workspace)
+        number = asked[id(websocket)]
+        for question in (number, number - 1):
+            websocket.send_json({"type": "playing", "question": question})
+        say(websocket, "My answer")
+    assert again == [True, False]
+    spoken_answer = the_interview(settings).turns[1]
+    assert spoken_answer.started == spoken_answer.ended
+
+
 def test_a_question_that_is_not_clear_is_asked_in_other_words(
     settings: Settings,  # noqa: F811
     workspace: Path,  # noqa: F811
