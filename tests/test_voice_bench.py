@@ -330,6 +330,7 @@ def fake_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Pat
     stop.set()
 
 
+@pytest.mark.alone
 def test_run_prints_and_saves_the_table(
     fake_models: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

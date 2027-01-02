@@ -455,7 +455,7 @@ With the virtual environment active, run every check (tests with coverage, lint,
 scripts\check.bat
 ```
 
-It ends with `CHECK PASSED`, or with the names of the failed tests, if any, and `CHECK FAILED`. The tests run on up to 8 cores at once. The few that limit how long something may take are marked `alone` and run after the others, one at a time, so a busy computer does not fail them. A test that needs Claude or a microphone would be marked `manual`, left out and run by hand; there is none so far. Three tests use the real Whisper, which is downloaded the first time, about 150 MB. The tests of the page run it in Microsoft Edge, which is part of Windows, without showing a window.
+It ends with `CHECK PASSED`, or with what failed, the names of the failed tests among it, and `CHECK FAILED`. The tests run on up to 8 cores at once. The few that depend on time are marked `alone` and run after the others, one at a time, so a busy computer does not fail them. At the end it compares the tests that ran with all tests there are, and fails if one did not run. A test that needs Claude or a microphone would be marked `manual`, left out and run by hand; there is none so far. Three tests use the real Whisper, which is downloaded the first time, about 150 MB. The tests of the page run it in Microsoft Edge, which is part of Windows, without showing a window.
 
 ## Changing the page
 

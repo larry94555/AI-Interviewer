@@ -33,13 +33,13 @@ interviewer = ["accuracy_priors/*.json", "accuracy_calibration/*.json", "static/
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["spikes/voice"]
+pythonpath = ["spikes/voice", "scripts"]
 addopts = "--strict-markers"
 # Such as when the app's server, which tests run in a thread, fails while it stops.
 filterwarnings = ["error::pytest.PytestUnhandledThreadExceptionWarning"]
 markers = [
     "manual: needs Claude or a microphone; run by hand on Larry's laptop, never by check.bat",
-    "alone: fails when the computer is busy, because it limits the time something takes; check.bat runs it after the others",
+    "alone: can fail when the computer is busy, because it depends on time; check.bat runs it after the others",
 ]
 
 [tool.coverage.run]
@@ -60,7 +60,7 @@ select = ["E", "F", "W", "I", "B", "UP"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests", "spikes"]
+files = ["src", "tests", "spikes", "scripts"]
 
 # The voice spike's own packages, which the check does not need.
 [[tool.mypy.overrides]]
