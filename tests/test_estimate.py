@@ -158,6 +158,7 @@ def test_the_largest_prior_still_gives_chances_that_add_to_1() -> None:
     assert math.fsum(_estimate(15, [M], largest).pool_chances) == pytest.approx(1)
 
 
+@pytest.mark.alone
 def test_an_update_of_400_topics_takes_well_under_a_second(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

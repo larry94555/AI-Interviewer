@@ -416,6 +416,7 @@ def test_what_was_shown_of_a_question_is_saved_when_the_interview_is_ended(
     assert interview.end and interview.end.left_open == interview.moves[0].claim_id
 
 
+@pytest.mark.alone
 def test_a_draft_cannot_keep_the_interview_going_after_its_time(
     settings: Settings,  # noqa: F811
     workspace: Path,  # noqa: F811
