@@ -30,7 +30,7 @@ from test_regenerate import Writer, below, content_dir, workspace  # noqa: F401 
 from test_results import write_results
 from test_tree_edit import Json
 
-from interviewer import microphone, server, speech
+from interviewer import microphone, server, speech, turns
 from interviewer.controller import LiveInterview
 from interviewer.model import ModelError
 from interviewer.pipeline import Pipeline
@@ -898,6 +898,7 @@ def whisper(monkeypatch: pytest.MonkeyPatch) -> Whisper:
     """To be asked for before ``page``. Only the keys end an answer, so no test depends on time."""
     whisper = Whisper()
     monkeypatch.setenv("INTERVIEWER_TURN_PAUSE_MS", "20000")
+    monkeypatch.setattr(turns, "MAYBE_DONE", 20)  # nothing is prepared
     monkeypatch.setattr(microphone, "load_speech", lambda: Recognizer(whisper.hear))
     monkeypatch.setattr(microphone, "load_vad", lambda: lambda: whisper.chance)
     return whisper
@@ -1291,6 +1292,35 @@ def test_spoken_controls_act_at_once_and_are_no_text_in_the_box(
     expect(said).to_have_text(["Skip that.", "Can you rephrase?"])
     controls = [entry["control"] for entry in logged(tmp_path, "control.spoken")]
     assert controls == ["repeat", "wait", "skip", "rephrase"]
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_the_next_question_is_prepared_while_the_user_is_silent(
+    whisper: Whisper,
+    steps: Steps,
+    page: Page,
+    file: Path,
+    writer: FakeModelClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hearing = listen(page, file)
+    monkeypatch.setattr(turns, "MAYBE_DONE", 0.5)
+    box = page.get_by_label("Your answer")
+    box.fill("It is ")
+    speak(page, whisper, True)
+    expect(hearing).to_have_text("Hearing you: a cash")
+    speak(page, whisper, False)
+    give_up = time.monotonic() + 20
+    while not logged(tmp_path, "speculate.prepared"):
+        assert time.monotonic() < give_up
+        page.wait_for_timeout(20)
+    expect(page.locator(".claude p")).to_have_text(["Why?"])  # the user is not done
+    box.press("Enter")
+    expect(page.locator(".you p")).to_have_text(["It is a cash"])
+    expect(page.locator(".claude p")).to_have_text(["Why?", "And how?"])
+    assert len(writer.prompts) == 2
+    assert len(logged(tmp_path, "speculate.hit")) == 1
 
 
 @pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])

@@ -190,6 +190,7 @@ class Transcription:
         self._seconds = 0.0  # of sound in the whole answer
         self._work: asyncio.Task[None] | None = None
         self._failed = False
+        self._paused: Callable[[str], None] | None = None  # see ``pause``
 
     def feed(self, sound: bytes) -> None:
         """Take the next sound: whole 16-bit samples of one channel at SAMPLE_RATE."""
@@ -197,7 +198,21 @@ class Transcription:
             raise ValueError("the sound ends in the middle of a sample")
         self._sound += sound
         self._seconds += len(sound) / SECOND
-        if (self._work is None or self._work.done()) and self._due() and not self._failed:
+        if sound:
+            self._paused = None
+        if self._due():
+            self._go_on()
+
+    def pause(self, tell: Callable[[str], None]) -> None:
+        """The user is silent: make the text of all the sound now, and ``tell`` it.
+
+        Not if more sound comes first, or if some of the text can be missing.
+        """
+        self._paused = tell
+        self._go_on()
+
+    def _go_on(self) -> None:
+        if (self._work is None or self._work.done()) and not self._failed:
             self._work = asyncio.create_task(self._follow())
 
     async def finish(self) -> Heard:
@@ -224,7 +239,8 @@ class Transcription:
         return Heard(self._text, complete)
 
     def _due(self) -> bool:
-        return len(self._sound) - self._heard >= STEP * SECOND
+        new = len(self._sound) - self._heard
+        return new >= STEP * SECOND or (self._paused is not None and new > 0)
 
     async def _follow(self) -> None:
         """Make the text again while there is enough new sound."""
@@ -235,6 +251,9 @@ class Transcription:
                 seconds = round(time.perf_counter() - start, 3)
                 audio = round(self._seconds, 1)
                 log_event(logging.INFO, "stt.partial", seconds=seconds, audio_seconds=audio)
+            tell, self._paused = self._paused, None
+            if tell and self._complete:
+                tell(self._text)
         except SpeechError:  # logged already; ``finish`` tries again and then tells
             self._failed = True
 

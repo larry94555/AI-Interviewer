@@ -28,6 +28,10 @@ UNCLEAR = 30  # frames, about 1 s: the most that is kept of a beginning that is 
 # of speech are often soft, and Whisper cuts long answers at a pause. The rest of the silence is
 # left out, because Whisper can hear words in it that nobody said.
 KEPT_AFTER, KEPT_BEFORE = 0.3, 0.2
+# Seconds of silence after which the user may be done, so that the reply is prepared, or half of the
+# silence that ends the turn if that is less. By then all that goes to Whisper is there, and until
+# the usual end there is more time than Claude needs to begin, about 1 s (R25).
+MAYBE_DONE = 1.0
 
 # A frame of 16-bit sound, to how likely it is speech, from 0 to 1. It remembers the frames before.
 SpeechChance = Callable[[bytes], float]
@@ -93,6 +97,11 @@ class SpokenTurn:
             frame, self.rest = self.rest[:FRAME_BYTES], self.rest[FRAME_BYTES:]
             heard += self._frame(frame)
         return heard
+
+    @property
+    def paused(self) -> bool:
+        """Whether the user may be done, but the turn is not over. Never while it is held."""
+        return not self.over and self._waited >= min(MAYBE_DONE, self._pause / 2)
 
     def hold(self, on: bool) -> None:
         """While it is on, no silence ends the turn. The wait starts anew when it goes off."""

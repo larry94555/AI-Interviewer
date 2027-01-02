@@ -1193,3 +1193,144 @@ def test_the_app_stops_properly_while_a_page_is_closing(monkeypatch: pytest.Monk
         assert closing.wait(timeout=10)
         stop()
     assert ended == [True]  # the last step of the app, which an error before it would skip
+
+
+def prepare(websocket: WebSocketTestSession, text: str) -> None:
+    websocket.send_json({"type": "prepare", "text": text, "question": asked[id(websocket)]})
+
+
+def test_a_prepared_question_is_there_at_once_if_that_was_the_answer(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    claude = Claude("Partially met", "Met")
+    with page(claude) as websocket:
+        begin(websocket, workspace)
+        prepare(websocket, " My answer")
+        wait_for(lambda: events(settings, "speculate.prepared"))
+        prepare(websocket, "My answer ")  # it is there already
+        assert say(websocket, "My answer") == "Well. Question 2?"
+        websocket.send_json({"type": "prepare", "text": "Late", "question": 1})
+        assert say(websocket, "Another one") == "Well. Question 3?"
+    assert len(claude.prompts) == 3  # no more than without it
+    assert "never saw" not in claude.prompts[2][1]
+    interview = the_interview(settings)
+    assert [text for text, _ in said(interview)] == [
+        "Well. Question 1?",
+        "My answer",
+        "Well. Question 2?",
+        "Another one",
+        "Well. Question 3?",
+    ]
+    live = interview.moves[1].live
+    assert live and live.grade == "Partially met"
+    assert interview.turns[2].started >= interview.turns[1].ended  # not when it was written
+    [hit] = events(settings, "speculate.hit")
+    assert hit["ready"] and not events(settings, "speculate.miss")
+
+
+def test_a_prepared_question_is_used_while_claude_still_writes_it(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    pieces: threading.Semaphore,
+) -> None:
+    claude = Claude("Met")
+    with page(claude) as websocket:
+        websocket.send_json({"type": "start", "content": workspace.name})
+        pieces.release(4)
+        until(websocket, "listening")
+        prepare(websocket, "My answer")
+        pieces.release(2)
+        wait_for(lambda: len(claude.prompts) == 2)
+        answer(websocket, "My answer")
+        until_text(websocket, "Well. ")
+        pieces.release(3)
+        assert texts(until(websocket, "listening")) == "Question 2?"
+    [hit] = events(settings, "speculate.hit")
+    assert not hit["ready"] and len(claude.prompts) == 2
+
+
+def test_a_prepared_question_for_another_answer_is_never_seen(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    pieces: threading.Semaphore,
+) -> None:
+    claude = Claude("Not met", "Not met", "Met")
+    with page(claude) as websocket:
+        websocket.send_json({"type": "start", "content": workspace.name})
+        pieces.release(4)
+        until(websocket, "listening")
+        prepare(websocket, "My")
+        pieces.release(2)
+        wait_for(lambda: len(claude.prompts) == 2)
+        prepare(websocket, "My long")  # which stops the first one
+        pieces.release(2)
+        wait_for(lambda: len(claude.prompts) == 3)
+        pieces.release(20)
+        wait_for(lambda: events(settings, "speculate.prepared"))
+        assert say(websocket, "My long answer") == "Well. Question 4?"
+    interview = the_interview(settings)
+    assert [text for text, _ in said(interview)] == [
+        "Well. Question 1?",
+        "My long answer",
+        "Well. Question 4?",
+    ]
+    live = interview.moves[1].live
+    assert live and live.grade == "Met"
+    assert ["never saw" in prompt for _, prompt in claude.prompts] == [False, False, True, True]
+    misses = [miss["reason"] for miss in events(settings, "speculate.miss")]
+    assert misses == ["went on", "other answer"]
+    assert not events(settings, "speculate.hit")
+
+
+def test_not_every_pause_costs_a_call(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    claude = Claude()
+    with page(claude) as websocket:
+        begin(websocket, workspace)
+        for count in range(1, 6):
+            prepare(websocket, "word " * count)
+            needed = min(count, 3)
+            wait_for(lambda: len(events(settings, "speculate.prepared")) >= needed)  # noqa: B023
+        say(websocket, "All of it")
+        assert len(claude.prompts) == 1 + 3 + 1
+        prepare(websocket, "The next question has its own")
+        wait_for(lambda: len(events(settings, "speculate.prepared")) == 4)
+
+
+def test_when_preparing_fails_the_user_does_not_notice(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    claude = Claude(ModelError("no network"), "Met")
+    with page(claude) as websocket:
+        begin(websocket, workspace)
+        prepare(websocket, "My")
+        wait_for(lambda: events(settings, "ask.turn.end")[-1]["error"])
+        prepare(websocket, "My answer")  # in the same session, so that is not tried
+        assert say(websocket, "My answer") == "Well. Question 2?"
+    assert claude.events.count("starting") == 2  # a new session, as after any failure
+    assert len(claude.prompts) == 3
+    assert {miss["reason"] for miss in events(settings, "speculate.miss")} == {"failed"}
+
+
+@pytest.mark.parametrize("by", ["page", "user"])
+def test_ending_the_interview_also_ends_what_is_prepared(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    by: str,
+) -> None:
+    claude = Claude()
+    with page(claude) as websocket:
+        begin(websocket, workspace)
+        claude.delay = 60
+        prepare(websocket, "My")
+        prepare(websocket, "My answer")
+        wait_for(lambda: len(claude.prompts) == 2)
+        if by == "user":
+            websocket.send_json({"type": "finish"})
+            until(websocket, "idle")
+    wait_for(lambda: "closed" in claude.events)
+    assert said(the_interview(settings)) == [("Well. Question 1?", None)]

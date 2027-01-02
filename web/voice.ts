@@ -110,6 +110,9 @@ function hold(on: boolean): void {
   show();
 }
 
+/** What is in the box, and what was said after it. */
+const withBox = (said: string) => [input.value.trimEnd(), said].filter(Boolean).join(" ");
+
 /** `brokeIn`: with this, the user has stopped the interviewer. */
 export function heard(message: Heard, brokeIn: boolean): void {
   if (form.hidden) return; // the interview is over
@@ -122,6 +125,8 @@ export function heard(message: Heard, brokeIn: boolean): void {
     turn = message.turn;
     text = message.text;
     show();
+    const question = chat.toAnswer();
+    if (message.paused && question) chat.tell({ type: "prepare", text: withBox(text), question });
     return;
   }
   if (message.control && isControl(message, message.control)) {
@@ -130,7 +135,7 @@ export function heard(message: Heard, brokeIn: boolean): void {
     show();
     return;
   }
-  if (message.text) input.value = [input.value.trimEnd(), message.text].filter(Boolean).join(" ");
+  if (message.text) input.value = withBox(message.text);
   if (!message.complete) {
     check = true;
     sendFor = 0;
