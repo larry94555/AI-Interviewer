@@ -563,19 +563,32 @@ All that was said: [transcript.html](transcript.html)
 """
 
 
+class Steps(dict[str, str]):
+    """What the app does for each interview, by the name of its folder, as the test says it."""
+
+    started: list[Path]  # the interviews that the app wanted to have graded
+
+
+@pytest.fixture
+def steps(monkeypatch: pytest.MonkeyPatch) -> Steps:
+    """Nothing is graded. To be asked for before ``page``: the app takes ``start`` at its start."""
+    steps = Steps()
+    steps.started = []
+    monkeypatch.setattr(Pipeline, "start", lambda _, folder: steps.started.append(folder))
+    monkeypatch.setattr(Pipeline, "step", lambda _, name: steps.get(name))
+    return steps
+
+
 @pytest.mark.parametrize(
     "writer", [FakeModelClient({"interviewer": [["Why?"], ["Met\nAnd how?"], ["no grade"] * 99]})]
 )
 def test_a_new_report_is_shown_and_never_under_another_name(
+    steps: Steps,
     page: Page,
     file: Path,
     writer: FakeModelClient,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(Pipeline, "start", lambda *_: None)
-    monkeypatch.setattr(Pipeline, "step", lambda _, name: steps.get(name))
-    steps: dict[str, str] = {}
     results = page.locator("nav").get_by_role("link", name="Results")
     results.click()
     expect(page.locator("#no-interviews")).to_be_visible()
@@ -592,6 +605,8 @@ def test_a_new_report_is_shown_and_never_under_another_name(
     report = page.locator("#report")
     progress = page.locator("#grading")
     expect(progress).to_contain_text("Claude is giving the final grades")
+    # By the stand-in: the app's own grading would write over the results that the test writes.
+    assert [started.name for started in steps.started] == [folder.name]
 
     page.get_by_role("link", name="Interview").click()
     expect(report).to_be_hidden()
