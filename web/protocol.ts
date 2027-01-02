@@ -17,7 +17,15 @@ export type State = {
   grace_seconds: number | null;
 };
 
-export type Heard = { type: "heard"; turn: number; text: string; final: boolean; complete: boolean };
+export type Control = "wait" | "repeat" | "rephrase" | "skip";
+export type Heard = {
+  type: "heard";
+  turn: number;
+  text: string;
+  final: boolean;
+  complete: boolean;
+  control: Control | null;
+};
 
 export type ClientMessage =
   | { type: "start"; content: string }
@@ -32,6 +40,7 @@ export type ClientMessage =
   | Voice
   | Speech
   | Audio
+  | { type: "control"; control: Control; question: number }
   | BargeIn;
 export type ServerMessage =
   | { type: "hello"; version: string }

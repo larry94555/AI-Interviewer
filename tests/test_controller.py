@@ -835,6 +835,201 @@ def test_a_leak_that_was_shown_but_not_spoken_is_found(
     assert "only on the screen:</p><p>Well. Question</p>" in shown
 
 
+def repeat(websocket: WebSocketTestSession) -> None:
+    question = asked[id(websocket)]
+    websocket.send_json({"type": "control", "control": "repeat", "question": question})
+
+
+def until_sent(websocket: WebSocketTestSession) -> int:
+    """How many sentences come until all the sound of a text is sent."""
+    sounds = 0
+    while (message := websocket.receive_json()) != {"type": "speech", "on": False}:
+        assert message["type"] in ("speech", "audio", "interrupt")
+        sounds += message["type"] == "audio"
+    return sounds
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "heard"),
+    [
+        (0, None, None),  # the second time, the user hears all of it
+        (0, 1.5, len("Well. ")),
+        (1.5, 0, len("Well. ")),  # what they heard the first time still counts
+        (None, 0, None),
+    ],
+)
+def test_the_question_is_repeated_without_a_call_to_claude(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    voiced: None,
+    before: float | None,
+    after: float | None,
+    heard: int | None,
+) -> None:
+    claude = Claude("Met")
+    with page(claude) as websocket:
+        voice_on(websocket)
+        websocket.send_json({"type": "start", "content": workspace.name})
+        until(websocket, "listening")
+        until_sent(websocket)
+        if before is not None:
+            barge_in(websocket, settings, before)
+        repeat(websocket)
+        assert until_sent(websocket) == 2
+        if after is not None:
+            barge_in(websocket, settings, after)
+        websocket.send_json({"type": "speech", "on": False})  # as the page does in both cases
+        assert len(claude.prompts) == 1
+        answer(websocket, "I know that one")
+        assert texts(until(websocket, "listening")) == "Well. Question 2?"
+    first, known, *_ = the_interview(settings).turns
+    assert (first.text, known.text) == ("Well. Question 1?", "I know that one")
+    assert known.previous_cut_at == heard
+    assert ("They could read the rest." in claude.prompts[1][1]) == (heard is not None)
+    [control] = events(settings, "control.spoken")
+    assert control["control"] == "repeat"
+
+
+def test_the_question_is_repeated_and_not_the_prompt_after_it(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said: list[str] = []
+
+    def speak(sentence: str) -> tuple[bytes, int]:
+        said.append(sentence)
+        return bytes(2), 1000
+
+    monkeypatch.setattr(server, "load_voice", lambda folder: speak)
+    monkeypatch.setattr(controller, "SILENCE_SECONDS", 1)
+    with page(Claude()) as websocket:
+        voice_on(websocket)
+        websocket.send_json({"type": "start", "content": workspace.name})
+        until(websocket, "listening")
+        until_text(websocket, SILENCE_PROMPT)
+        repeat(websocket)
+        wait_for(lambda: said[-2:] == ["Well.", "Question 1?"] and len(said) > 3)
+
+
+@pytest.mark.parametrize(
+    ("end", "heard"),
+    [
+        ({"type": "speech", "on": False}, None),
+        ({"type": "barge_in", "by": "typing", "played": 1.5, "delay": 0}, len("Well. ")),
+        ({"type": "voice", "on": False}, 0),  # nobody knows how much was heard of it
+    ],
+)
+def test_what_is_heard_of_a_question_after_the_prompt_is_saved_too(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    voiced: None,
+    end: Message,
+    heard: int | None,
+) -> None:
+    monkeypatch.setattr(controller, "SILENCE_SECONDS", 1)
+    claude = Claude()
+    with page(claude) as websocket:
+        voice_on(websocket)
+        websocket.send_json({"type": "start", "content": workspace.name})
+        until(websocket, "listening")
+        until_sent(websocket)
+        barge_in(websocket, settings, 0)
+        until_text(websocket, SILENCE_PROMPT)  # with it, the cut of the question is saved
+        while websocket.receive_json() != {"type": "speech", "on": False}:
+            pass
+        wait(websocket)
+        repeat(websocket)
+        assert until_sent(websocket) == 2
+        websocket.send_json(end)
+        websocket.send_json({"type": "speech", "on": False})
+        answer(websocket, "I know that one")
+        until(websocket, "listening")
+    interview = the_interview(settings)
+    question, prompt, known, _ = interview.turns
+    assert (prompt.text, prompt.previous_cut_at) == (SILENCE_PROMPT, 0)
+    assert known.previous_cut_at is None  # of the prompt
+    changed = (known.repeated_turn, known.repeated_cut_at)
+    assert changed == ((None, None) if heard == 0 else (question.number, heard))
+    assert transcript_page(interview).count("only on the screen") == (heard is not None)
+    asked_next = claude.prompts[-1][1]
+    assert ("before they heard any of it" in asked_next) == (heard == 0)
+    assert ("when they had heard only this" in asked_next) == bool(heard)
+
+
+def wait(websocket: WebSocketTestSession) -> None:
+    question = asked[id(websocket)]
+    websocket.send_json({"type": "control", "control": "wait", "question": question})
+
+
+def test_after_wait_no_silence_counts_until_the_answer(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(controller, "SILENCE_SECONDS", 0.5)
+    with page(Claude()) as websocket:
+        begin(websocket, workspace)
+        wait(websocket)  # and nothing more comes from the page
+        time.sleep(1.5)
+        assert say(websocket, "Now I know") == "Well. Question 2?"
+        until_text(websocket, SILENCE_PROMPT)  # it was only for that question
+    assert said(the_interview(settings))[:2] == [("Well. Question 1?", None), ("Now I know", None)]
+
+
+def test_wait_does_not_stop_the_clock(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(controller, "MINUTE", 0.01)
+    monkeypatch.setattr(controller, "GRACE_SECONDS", 1)
+    with page(Claude()) as websocket:
+        begin(websocket, workspace)
+        wait(websocket)
+        assert "The time is up." in until(websocket, "idle")[-1]["message"]
+
+
+def test_without_the_voice_the_app_says_where_the_question_is(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+) -> None:
+    with page(Claude()) as websocket:
+        begin(websocket, workspace)
+        asked[id(websocket)] += 1
+        repeat(websocket)  # not the question that is open, so nothing comes
+        asked[id(websocket)] -= 1
+        repeat(websocket)
+        note = websocket.receive_json()
+        assert note["type"] == "note" and "only on the page" in note["message"]
+        assert say(websocket, "I read it") == "Well. Question 2?"
+
+
+def test_asked_to_repeat_what_was_not_complete_claude_goes_on_at_once(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    voiced: None,
+    pieces: threading.Semaphore,
+) -> None:
+    monkeypatch.setattr(controller, "BARGE_IN_SECONDS", 1000)
+    with page(Claude()) as websocket:
+        voice_on(websocket)
+        websocket.send_json({"type": "start", "content": workspace.name})
+        pieces.release(4)
+        until(websocket, "listening")
+        answer(websocket, "My answer")
+        pieces.release(3)
+        until_text(websocket, "Question ")
+        barge_in(websocket, settings, 0)
+        pieces.release(20)
+        until(websocket, "listening")
+        repeat(websocket)
+        assert texts(until(websocket, "listening")) == "Well. Question 3?"
+    assert [t.text for t in the_interview(settings).turns if t.speaker == "user"] == ["My answer"]
+
+
 def test_the_first_question_is_written_to_its_end_when_the_user_breaks_in(
     settings: Settings,  # noqa: F811
     workspace: Path,  # noqa: F811

@@ -2,12 +2,13 @@
 // text goes into the box, where it can be corrected. src/interviewer/microphone.py is the other side.
 import { find } from "./dom";
 import { open, RATE } from "./microphone";
-import type { ClientMessage, Heard } from "./protocol";
+import type { ClientMessage, Control, Heard } from "./protocol";
 
 type Chat = {
   tell: (message: ClientMessage) => void;
   toAnswer: () => number; // the number of the question that can be answered now, else 0
   problem: (message: string) => void;
+  control: (control: Control, text: string) => void;
 };
 
 const form = find<HTMLFormElement>("#chat");
@@ -123,6 +124,12 @@ export function heard(message: Heard, brokeIn: boolean): void {
     show();
     return;
   }
+  if (message.control && isControl(message, message.control)) {
+    if (message.turn === turn) turn = sendFor = 0;
+    chat.control(message.control, message.text);
+    show();
+    return;
+  }
   if (message.text) input.value = [input.value.trimEnd(), message.text].filter(Boolean).join(" ");
   if (!message.complete) {
     check = true;
@@ -133,6 +140,14 @@ export function heard(message: Heard, brokeIn: boolean): void {
     if (sendFor !== NEXT) sendIt(); // else the app is not ready for it yet
   }
   show();
+}
+
+/** Else it is text like any other, which the user can correct. */
+function isControl(message: Heard, control: Control): boolean {
+  if (state !== "on" || !chat.toAnswer()) return false;
+  if (control === "wait") return true;
+  if (message.turn !== turn) return false; // the user goes on already
+  return control === "repeat" || !input.value.trim(); // what the user has written is not skipped
 }
 
 function sendIt(): void {

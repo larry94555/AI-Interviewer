@@ -50,6 +50,9 @@ def _turns(interview: Interview) -> Iterator[str]:
     claim = None  # chosen by the policy, and its question has not come yet
     # Where the user broke in while a turn was spoken is saved with the next one.
     cuts = {turn.number - 1: turn.previous_cut_at for turn in interview.turns}
+    for turn in interview.turns:  # and more of it can be heard later
+        if turn.repeated_turn:
+            cuts[turn.repeated_turn] = turn.repeated_cut_at
     for turn in interview.turns:
         claim = claims.get(turn.number, claim)
         notes = [_time(turn, interview.turns[0])]

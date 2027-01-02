@@ -49,8 +49,10 @@ from interviewer.protocol import (
     Hello,
     Hold,
     Microphone,
+    Note,
     ServerMessage,
     Speech,
+    SpokenControl,
     Voice,
     client_message,
 )
@@ -313,14 +315,38 @@ async def _read_all(
             continue
         if isinstance(message, Microphone | Audio | Hold | EndTurn | Speech):
             microphone.take(message)
+            if isinstance(message, Speech) and not message.on and speaking.all_sent:
+                controller.heard_all()
         elif isinstance(message, Voice):
             await speaking.switch(message.on)
         elif isinstance(message, BargeIn):
             await _barge_in(message, controller, microphone, speaking)
+        elif isinstance(message, SpokenControl):
+            await _control(message, controller, speaking, send)
         else:
             if isinstance(message, Finish):
                 await speaking.stop()
             await controller.take(message)
+
+
+async def _control(
+    message: SpokenControl,
+    controller: Controller,
+    speaking: Speaking,
+    send: Callable[[ServerMessage], Awaitable[None]],
+) -> None:
+    """The page does the rest, see ``SpokenControl``."""
+    log_event(logging.INFO, "control.spoken", control=message.control)
+    if message.control == "wait":
+        controller.wait(message.question)
+    if message.control != "repeat":
+        return
+    text = controller.repeat(message.question, aloud=speaking.on)
+    if text and speaking.on:
+        await speaking.repeat(text)
+    elif text:
+        why = "The voice is off, so the question is only on the page."
+        await send(Note(message=f"{why} Tick Speak the questions aloud to hear it."))
 
 
 async def _barge_in(
