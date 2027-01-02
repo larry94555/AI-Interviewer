@@ -21,6 +21,8 @@ let context: AudioContext | null = null;
 let free = 0; // when all that came until now has been played
 let clock = -1; // of the context, when it was last checked
 const sounds = new Set<AudioBufferSourceNode>(); // those that are not over
+let played: { from: number; to: number }[] = []; // when each sound of this text is, by the context
+let heard = false; // the app knows that the voice can be heard
 
 /** Until all is said, also while nothing is heard because the next sound is still being made. */
 export const active = () => coming || sounds.size > 0;
@@ -35,12 +37,17 @@ function show(): void {
 function change(work: () => void): void {
   const before = active();
   work();
-  if (before && !active()) chat.done();
+  if (before && !active()) {
+    if (heard) chat.tell({ type: "speech", on: false });
+    heard = false;
+    chat.done();
+  }
   show();
 }
 
 /** The app begins to make the sound of something, or has sent all of it. */
 export function speech(on: boolean): void {
+  if (on) played = [];
   change(() => (coming = on && box.checked));
 }
 
@@ -60,6 +67,9 @@ export function play(audio: Audio): void {
     sound.start(from);
     free = from + buffer.duration;
     sounds.add(sound);
+    played.push({ from, to: free });
+    if (!heard) chat.tell({ type: "speech", on: true });
+    heard = true;
     show();
   } catch (error) {
     fail((error as Error).message);
@@ -73,6 +83,16 @@ export function stop(): void {
     coming = false;
     free = 0;
   });
+}
+
+/** The user breaks in: be silent at once, and tell the app how much was heard. */
+export function bargeIn(by: "speech" | "typing"): void {
+  const now = context?.currentTime ?? 0;
+  for (const sound of sounds) sound.stop();
+  const seconds = played.reduce((sum, { from, to }) => sum + Math.max(0, Math.min(now, to) - from), 0);
+  // Before `stop`, which tells the app that the voice is over.
+  chat.tell({ type: "barge_in", by, played: seconds, delay: context?.outputLatency ?? 0 });
+  stop();
 }
 
 /** The browser cannot play it. The interview goes on as text. */

@@ -1,7 +1,7 @@
 """``transcript.html``: all that was said, with the turn numbers that the audit files name."""
 
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from html import unescape
 from pathlib import Path
 
@@ -97,6 +97,20 @@ def test_an_interruption_is_marked_where_it_was(interview: Interview) -> None:  
     *_, second, third = shown(transcript_page(interview))
     assert second[3] == '<p>And why</p><p class="cut">Interrupted here</p>'
     assert third[3] == '<p class="cut">Interrupted here</p>'
+
+
+def test_what_was_not_spoken_of_a_whole_question_is_shown_as_such(
+    interview: Interview,  # noqa: F811
+) -> None:
+    ask(interview, "A-c1")
+    now = datetime.now(UTC)
+    interview.add_turn("user", "I know!", now, now, previous_cut_at=3)
+    question, answer = shown(transcript_page(interview))
+    text = interview.turns[0].text
+    cut = '<p class="cut">Interrupted here. The rest was only on the screen:</p>'
+    assert question[3] == f"<p>{text[:3]}</p>{cut}<p>{text[3:].strip()}</p>"
+    assert "about A-c1" in question[2]  # it counts as asked
+    assert answer[3] == "<p>I know!</p>"
 
 
 def test_a_question_that_was_cut_off_is_not_the_one_about_the_claim(

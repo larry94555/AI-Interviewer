@@ -26,6 +26,7 @@ from interviewer.protocol import (
     Hold,
     Microphone,
     ServerMessage,
+    Speech,
 )
 from interviewer.speech import (
     SAMPLE_RATE,
@@ -37,6 +38,11 @@ from interviewer.speech import (
 from interviewer.turns import SpeechChance, SpokenTurn, load_vad
 
 Loaded = tuple[Recognizer, Callable[[], SpeechChance]]
+
+
+def log_barge_in(by: str, speech: float = 0.0) -> None:
+    """``speech``: seconds that the user had been speaking when it was noticed."""
+    log_event(logging.INFO, "bargein.detected", by=by, speech=speech)
 
 
 class SpeechModels(Once[Loaded]):
@@ -77,6 +83,8 @@ class Listening:
         self._loaded: Loaded | None = None
         self._pause = 0.0
         self._held = False
+        self._over_voice = False  # the interviewer's voice plays
+        self._barged: float | None = None  # when speech began over it, until that is asked for
         self._spoken: _Spoken | None = None  # the answer that is heard, or that can begin
         self._count = 0
         self._since = 0.0
@@ -99,7 +107,7 @@ class Listening:
         while True:
             await self._send(await self._out.get())
 
-    def take(self, message: Microphone | Audio | Hold | EndTurn) -> None:
+    def take(self, message: Microphone | Audio | Hold | EndTurn | Speech) -> None:
         try:
             self._take(message)
         except Exception as error:  # such as of Silero VAD
@@ -110,7 +118,7 @@ class Listening:
                 self._work.put_nowait(partial(self._finish, spoken))
             self._fail(error)
 
-    def _take(self, message: Microphone | Audio | Hold | EndTurn) -> None:
+    def _take(self, message: Microphone | Audio | Hold | EndTurn | Speech) -> None:
         if isinstance(message, Microphone):
             if message.on and not self._wanted:
                 self._work.put_nowait(self._switch_on)
@@ -121,6 +129,12 @@ class Listening:
             self._held = message.on
             if self._spoken:
                 self._spoken.turn.hold(message.on)
+        elif isinstance(message, Speech):
+            self._over_voice = message.on
+            if message.on:  # not when it ends, because that is what a barge in does
+                self._barged = None
+            if self._spoken:
+                self._spoken.turn.over_voice(message.on)
         elif not self._spoken:
             pass  # it crossed with the end of the microphone
         elif isinstance(message, EndTurn):
@@ -133,6 +147,11 @@ class Listening:
             self._refuse(f"its sound must have {SAMPLE_RATE} Hz")
         else:
             self._hear(message.pcm)
+
+    def since_barge_in(self) -> float | None:
+        """Seconds since speech was noticed over the voice. Asked for once. None: it was not."""
+        barged, self._barged = self._barged, None
+        return None if barged is None else time.perf_counter() - barged
 
     async def _switch_on(self) -> None:
         start = time.perf_counter()
@@ -177,6 +196,7 @@ class Listening:
         self._count += 1
         turn = SpokenTurn(fresh_vad(), self._pause)
         turn.hold(self._held)
+        turn.over_voice(self._over_voice)
 
         def show(text: str) -> None:
             spoken.text = text
@@ -192,7 +212,10 @@ class Listening:
             spoken.transcription.feed(spoken.turn.feed(sound))
             if spoken.turn.began and not spoken.told:
                 spoken.told = True
-                self._tell(spoken)
+                if self._over_voice:
+                    self._barged = time.perf_counter()
+                    log_barge_in("speech", spoken.turn.noticed_after)
+                self._tell(spoken)  # the page stops the voice
             if not spoken.turn.over:
                 return
             self._work.put_nowait(partial(self._finish, spoken))

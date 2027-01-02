@@ -20,6 +20,10 @@ FRAME = 512  # samples, 32 ms: what Silero VAD works with at 16 kHz
 FRAME_BYTES = 2 * FRAME
 FRAME_SECONDS = FRAME / SAMPLE_RATE
 SPEECH, STILL_SPEECH = 0.5, 0.35  # Silero's own thresholds: to start, and to go on
+# To start while the interviewer's voice plays, which can leak into the microphone: so many of the
+# last frames must be this clear. A click or a short echo is not. Tried in the voice prototype.
+OVER_VOICE, CLEAR, LAST = 0.7, 4, 8
+UNCLEAR = 30  # frames, about 1 s: the most that is kept of a beginning that is not clear yet
 # Seconds of each silence that are kept at its beginning and at its end. The first and last sounds
 # of speech are often soft, and Whisper cuts long answers at a pause. The rest of the silence is
 # left out, because Whisper can hear words in it that nobody said.
@@ -65,7 +69,9 @@ class SpokenTurn:
         # turn in the same piece. The next turn begins with it.
         self.rest = b""
         # The end of the silence, which only counts if speech follows.
-        self._before: deque[bytes] = deque(maxlen=round(KEPT_BEFORE / FRAME_SECONDS))
+        self._before: deque[bytes] = deque()
+        self._maybe: list[float] = []  # the chances since it may be speech, while it is not clear
+        self._over_voice = False
         self._talking = False
         self._held = False
         self._seconds = 0.0  # since the turn began
@@ -73,6 +79,7 @@ class SpokenTurn:
         self._waited = 0.0  # the part of it that counts: not while the turn was held
         self._longest = 0.0  # silence that did not end the turn
         self.began = False
+        self.noticed_after = 0.0  # seconds of speech until it was clear enough to begin
         self.over = False
 
     def feed(self, sound: bytes) -> bytes:
@@ -91,6 +98,10 @@ class SpokenTurn:
         """While it is on, no silence ends the turn. The wait starts anew when it goes off."""
         self._held = on
 
+    def over_voice(self, on: bool) -> None:
+        """While it is on, the interviewer's voice plays, so speech must begin more clearly."""
+        self._over_voice = on
+
     def end(self) -> bytes:
         """End the turn now, also while it is held. Gives the last sound to be heard.
 
@@ -105,13 +116,14 @@ class SpokenTurn:
         return heard
 
     def _frame(self, frame: bytes) -> bytes:
-        self._talking = self._chance(frame) >= (STILL_SPEECH if self._talking else SPEECH)
+        self._talking = self._is_speech(self._chance(frame))
         if self.began:
             self._seconds += FRAME_SECONDS
         if self._talking:
             if not self.began:
                 self.began = True
                 self._seconds = FRAME_SECONDS
+                self.noticed_after = round(len(self._maybe) * FRAME_SECONDS, 3)
                 log_event(logging.INFO, "vad.speech_start")
             self._longest = max(self._longest, self._silence)
             self._silence = self._waited = 0.0
@@ -119,7 +131,7 @@ class SpokenTurn:
             self._before.clear()
             return heard
         if not self.began:
-            self._before.append(frame)
+            self._keep(frame)
             return b""
         self._silence += FRAME_SECONDS
         self._waited = 0.0 if self._held else self._waited + FRAME_SECONDS
@@ -127,8 +139,21 @@ class SpokenTurn:
             self._finish("silence")
         if self._silence <= KEPT_AFTER:
             return frame
-        self._before.append(frame)
+        self._keep(frame)
         return b""
+
+    def _is_speech(self, chance: float) -> bool:
+        if self._talking:
+            return chance >= STILL_SPEECH
+        self._maybe = [*self._maybe[1 - UNCLEAR :], chance] if chance >= STILL_SPEECH else []
+        if not self._over_voice:
+            return chance >= SPEECH
+        return sum(value >= OVER_VOICE for value in self._maybe[-LAST:]) >= CLEAR
+
+    def _keep(self, frame: bytes) -> None:
+        self._before.append(frame)
+        while len(self._before) > round(KEPT_BEFORE / FRAME_SECONDS) + len(self._maybe):
+            self._before.popleft()
 
     def _finish(self, reason: str) -> None:
         self.over = True

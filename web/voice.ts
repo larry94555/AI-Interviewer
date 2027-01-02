@@ -7,7 +7,6 @@ import type { ClientMessage, Heard } from "./protocol";
 type Chat = {
   tell: (message: ClientMessage) => void;
   toAnswer: () => number; // the number of the question that can be answered now, else 0
-  maySendItself: () => boolean; // whether what the user begins to say now can be a whole answer
   problem: (message: string) => void;
 };
 
@@ -25,7 +24,10 @@ let close = () => {}; // the microphone of the browser
 let turn = 0; // what the user says now, 0 if nothing
 let text = ""; // of it, so far
 let held = false;
-let sendFor = 0; // the question that is answered once the text is complete, 0: the user sends it
+const NEXT = -1;
+// The question that is answered once the text is complete. 0: the user sends it. NEXT: the one that
+// the app will give, because the user broke into what Claude was writing.
+let sendFor = 0;
 let check = false; // the text in the box can lack something
 
 function show(now = state): void {
@@ -107,14 +109,15 @@ function hold(on: boolean): void {
   show();
 }
 
-export function heard(message: Heard): void {
+/** `brokeIn`: with this, the user has stopped the interviewer. */
+export function heard(message: Heard, brokeIn: boolean): void {
   if (form.hidden) return; // the interview is over
   if (!message.final) {
     if (message.turn < turn) return; // its text is still being made, but the user goes on already
-    // Only what is said after the question, and not when the user has written something.
+    // Only what is said after the question or into it, and not when the user has written something.
     // Nor what the app tells only after the microphone is off: the user may not have been done.
-    const mayArm = state === "on" && message.turn > turn && sendSpoken.checked && chat.maySendItself();
-    if (mayArm && !input.value.trim()) sendFor ||= chat.toAnswer();
+    const mayArm = state === "on" && (message.turn > turn || brokeIn) && sendSpoken.checked;
+    if (mayArm && !input.value.trim()) sendFor ||= chat.toAnswer() || (brokeIn ? NEXT : 0);
     turn = message.turn;
     text = message.text;
     show();
@@ -132,6 +135,11 @@ export function heard(message: Heard): void {
     if (send) form.requestSubmit();
   }
   show();
+}
+
+/** The app waits for an answer to this question now. */
+export function canAnswer(question: number): void {
+  if (sendFor === NEXT) sendFor = turn ? question : 0;
 }
 
 /** Whether the user still speaks. Then that ends now, and the answer is sent with all of it. */

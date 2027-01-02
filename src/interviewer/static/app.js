@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: e298ed8fc061adca653eecc652a4180b6a7754125ce876fbbb26c5d11be94dd3
+// Built from web/*.ts by "npm run build": do not edit. Sources: 57d3740e763d3d1dde203c203c5df489e8ef1a145323c38ee599ed996301ab34
 
 // api.ts
 var Refused = class extends Error {
@@ -210,6 +210,8 @@ var context = null;
 var free = 0;
 var clock = -1;
 var sounds = /* @__PURE__ */ new Set();
+var played = [];
+var heard = false;
 var active = () => coming || sounds.size > 0;
 function show2() {
   if (!box.checked) line.textContent = "";
@@ -219,10 +221,15 @@ function show2() {
 function change(work) {
   const before = active();
   work();
-  if (before && !active()) chat2.done();
+  if (before && !active()) {
+    if (heard) chat2.tell({ type: "speech", on: false });
+    heard = false;
+    chat2.done();
+  }
   show2();
 }
 function speech(on) {
+  if (on) played = [];
   change(() => coming = on && box.checked);
 }
 function play(audio) {
@@ -240,6 +247,9 @@ function play(audio) {
     sound.start(from);
     free = from + buffer.duration;
     sounds.add(sound);
+    played.push({ from, to: free });
+    if (!heard) chat2.tell({ type: "speech", on: true });
+    heard = true;
     show2();
   } catch (error) {
     fail(error.message);
@@ -252,6 +262,13 @@ function stop() {
     coming = false;
     free = 0;
   });
+}
+function bargeIn(by) {
+  const now = context?.currentTime ?? 0;
+  for (const sound of sounds) sound.stop();
+  const seconds = played.reduce((sum, { from, to }) => sum + Math.max(0, Math.min(now, to) - from), 0);
+  chat2.tell({ type: "barge_in", by, played: seconds, delay: context?.outputLatency ?? 0 });
+  stop();
 }
 function fail(why) {
   chat2.tell({ type: "voice", on: false });
@@ -352,6 +369,7 @@ var close = () => {
 var turn = 0;
 var text = "";
 var held = false;
+var NEXT = -1;
 var sendFor = 0;
 var check2 = false;
 function show3(now = state) {
@@ -424,12 +442,12 @@ function hold(on) {
   chat3.tell({ type: "hold", on });
   show3();
 }
-function heard(message4) {
+function heard2(message4, brokeIn) {
   if (form.hidden) return;
   if (!message4.final) {
     if (message4.turn < turn) return;
-    const mayArm = state === "on" && message4.turn > turn && sendSpoken.checked && chat3.maySendItself();
-    if (mayArm && !input.value.trim()) sendFor ||= chat3.toAnswer();
+    const mayArm = state === "on" && (message4.turn > turn || brokeIn) && sendSpoken.checked;
+    if (mayArm && !input.value.trim()) sendFor ||= chat3.toAnswer() || (brokeIn ? NEXT : 0);
     turn = message4.turn;
     text = message4.text;
     show3();
@@ -447,6 +465,9 @@ function heard(message4) {
     if (send2) form.requestSubmit();
   }
   show3();
+}
+function canAnswer(question2) {
+  if (sendFor === NEXT) sendFor = turn ? question2 : 0;
 }
 function sendWhenOver(question2) {
   check2 = false;
@@ -486,6 +507,7 @@ var status = find("#chat-state");
 var socket = null;
 var state2 = "idle";
 var speech2 = null;
+var last = null;
 var question = 0;
 var timeUp = 0;
 var grace = 0;
@@ -504,7 +526,7 @@ var tell = (message4) => socket?.send(JSON.stringify(message4));
 function show4(now, what = "") {
   state2 = now;
   if (state2 === "idle" || state2 === "busy") {
-    speech2?.previousElementSibling.append(" (interrupted)");
+    if (speech2) interrupted(speech2);
     speech2 = null;
   }
   begin.hidden = state2 !== "idle";
@@ -514,6 +536,16 @@ function show4(now, what = "") {
   retry.hidden = state2 !== "failed";
   if (state2 === "idle") forget();
   status.textContent = what;
+}
+function interrupted(said) {
+  const name = said.previousElementSibling;
+  if (!name.textContent.endsWith(")")) name.append(" (interrupted)");
+}
+function bargeIn2(by) {
+  if (!active()) return false;
+  bargeIn(by);
+  if (last) interrupted(last);
+  return true;
 }
 function timeLeft() {
   const seconds = Math.ceil((timeUp - Date.now()) / 1e3);
@@ -567,6 +599,7 @@ function receive(message4) {
       timeUp = Date.now() + message4.seconds_left * 1e3;
       grace = message4.grace_seconds;
       show4("listening", timeLeft());
+      canAnswer(question);
       told = 0;
       typing();
     } else {
@@ -574,7 +607,7 @@ function receive(message4) {
     }
     if (message4.state === "idle") void loadContents();
   } else if (message4.type === "text") {
-    speech2 ??= add("claude", "Interviewer", "");
+    speech2 ??= last = add("claude", "Interviewer", "");
     change2(() => speech2.append(message4.text));
   } else if (message4.type === "end") {
     speech2 = null;
@@ -596,7 +629,7 @@ function receive(message4) {
   } else if (message4.type === "interrupt") {
     stop();
   } else if (message4.type === "heard") {
-    heard(message4);
+    heard2(message4, !message4.final && bargeIn2("speech"));
     typing();
   } else if (message4.type === "error") {
     add("problem-note", "App", message4.message);
@@ -617,6 +650,7 @@ form2.addEventListener("submit", (event) => {
   if (state2 !== "listening" || sendWhenOver(question)) return;
   const text2 = input2.value.trim();
   if (!text2) return;
+  bargeIn2("typing");
   add("you", "You", text2);
   turns.scrollTop = turns.scrollHeight;
   tell({ type: "answer", text: text2, question });
@@ -635,12 +669,13 @@ var problem = (message4) => void add("problem-note", "App", message4);
 start2({
   tell,
   toAnswer: () => state2 === "listening" ? question : 0,
-  // While the voice speaks, the question is not complete, and the microphone may hear the voice.
-  maySendItself: () => !active(),
   problem
 });
 start({ tell, done: playing, problem });
-input2.addEventListener("input", typing);
+input2.addEventListener("input", () => {
+  bargeIn2("typing");
+  typing();
+});
 setInterval(tick, TYPING_MS);
 input2.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
@@ -831,12 +866,12 @@ function showClaim(topic, claim) {
     claim.source = {
       file: file.value,
       first_line: Number(first.value),
-      last_line: Number(last.value)
+      last_line: Number(last2.value)
     };
   };
   const file = field(element("input", { value: source.file }), `File of ${id}`, place2, blank);
   const first = number(source.first_line, `First line of ${id}`, place2, line3);
-  const last = number(source.last_line, `Last line of ${id}`, place2, line3);
+  const last2 = number(source.last_line, `Last line of ${id}`, place2, line3);
   return element(
     "li",
     {},
@@ -850,7 +885,7 @@ function showClaim(topic, claim) {
       "lines",
       first,
       "to",
-      last,
+      last2,
       button2("Remove", `Remove claim ${id}`, () => {
         topic.claims = topic.claims.filter((other) => other !== claim);
         redraw();

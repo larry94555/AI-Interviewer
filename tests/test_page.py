@@ -1149,6 +1149,25 @@ def spoken(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return spoken
 
 
+# How many sounds were stopped.
+COUNT_SOUNDS = """() => {
+    window.stopped = 0;
+    const stop = AudioBufferSourceNode.prototype.stop;
+    const all = new Set();
+    AudioBufferSourceNode.prototype.stop = function () {
+        all.add(this);
+        window.stopped = all.size;
+        stop.apply(this);
+    };
+}"""
+
+
+def logged(tmp_path: Path, event: str) -> list[Json]:
+    [log] = tmp_path.glob("ai-interviewer-data/**/*.log")
+    lines = log.read_text("utf-8").splitlines()
+    return [entry for entry in map(json.loads, lines) if entry["event"] == event]
+
+
 def until_said(page: Page, spoken: list[str], *sentences: str) -> None:
     give_up = time.monotonic() + 20
     while spoken != list(sentences):
@@ -1195,20 +1214,85 @@ def test_the_questions_are_spoken_until_the_user_answers(
 
 
 @pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
-def test_what_the_microphone_hears_while_the_voice_speaks_is_not_sent_by_itself(
-    whisper: Whisper, spoken: list[str], steps: Steps, page: Page, file: Path
+def test_speaking_over_the_voice_stops_it_and_is_the_answer(
+    whisper: Whisper, spoken: list[str], steps: Steps, page: Page, file: Path, tmp_path: Path
 ) -> None:
     page.get_by_role("link", name="Interview").click()
     page.get_by_label("Speak the questions aloud").check()
     hearing = listen(page, file)
     expect(page.locator("#voice-state")).to_have_text("Speaking…")
     page.get_by_label("Send what I say as soon as I stop").check()
+    page.evaluate(COUNT_SOUNDS)
     speak(page, whisper, True)
+    expect(page.locator("#voice-state")).to_have_text("The voice is on.")
+    page.wait_for_function("window.stopped === 1")
+    expect(page.locator(".claude h3")).to_have_text("Interviewer (interrupted)")
     expect(hearing).to_have_text("Hearing you: a cash")
     speak(page, whisper, False)
     page.keyboard.press("Escape")
-    expect(page.get_by_label("Your answer")).to_have_value("a cash")
-    expect(page.locator(".you p")).to_have_count(0)
+    expect(page.locator(".you p")).to_have_text("a cash")  # sent by itself
+    expect(page.locator(".claude p").last).to_have_text("And how?")
+    [transcript] = tmp_path.glob("ai-interviewer-data/interviews/*/transcript.jsonl")
+    question, answer = map(json.loads, transcript.read_text("utf-8").splitlines()[:2])
+    assert question["text"] == "Why?" and question["interrupted_at"] is None
+    assert answer["previous_cut_at"] == 0  # of one word that takes a minute
+    [noticed], [silent] = logged(tmp_path, "bargein.detected"), logged(tmp_path, "bargein.silent")
+    assert noticed["by"] == "speech" and noticed["speech"] > 0.1
+    assert silent["seconds"] >= 0 and not silent["stops_claude"]
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_typing_stops_the_voice(
+    spoken: list[str], steps: Steps, page: Page, file: Path, tmp_path: Path
+) -> None:
+    set_reviewed(file, True)
+    start = open_interview(page)
+    page.get_by_label("Speak the questions aloud").check()
+    line = page.locator("#voice-state")
+    expect(line).to_have_text("The voice is on.")
+    start.click()
+    expect(line).to_have_text("Speaking…")
+    page.get_by_label("Your answer").press_sequentially("It")
+    expect(line).to_have_text("The voice is on.")
+    expect(page.locator(".claude h3")).to_have_text("Interviewer (interrupted)")
+    [noticed] = logged(tmp_path, "bargein.detected")  # only the first letter
+    assert noticed["by"] == "typing"
+
+
+class Waiting(FakeModelClient):
+    """Its second answer stops after the first sentence, until it is interrupted."""
+
+    def next_answer(self, role: str, prompt: str) -> ScriptedAnswer:
+        self.delay = 0.3 if len(self.prompts) == 1 else 0
+        return super().next_answer(role, prompt)
+
+
+@pytest.mark.parametrize(
+    "writer",
+    [Waiting({"interviewer": [["Why?"], ["Met\nRight. ", *["And "] * 99], ["Met\nAnd how?"]]})],
+)
+def test_speaking_into_what_claude_is_writing_stops_it_and_adds_to_the_answer(
+    whisper: Whisper, spoken: list[str], steps: Steps, page: Page, file: Path, writer: Waiting
+) -> None:
+    page.get_by_role("link", name="Interview").click()
+    page.get_by_label("Speak the questions aloud").check()
+    hearing = listen(page, file)
+    page.get_by_label("Send what I say as soon as I stop").check()
+    box = page.get_by_label("Your answer")
+    box.fill("It is quick.")
+    box.press("Enter")
+    until_said(page, spoken, "Why?", "Right.")
+    expect(page.locator("#voice-state")).to_have_text("Speaking…")
+    speak(page, whisper, True)
+    expect(hearing).to_have_text("Hearing you: a cash")
+    expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+    speak(page, whisper, False)
+    page.keyboard.press("Escape")
+    expect(page.locator(".you p").last).to_have_text("a cash")
+    expect(page.locator(".claude p").last).to_have_text("And how?")
+    cut = "Interviewer (interrupted)"
+    expect(page.locator(".claude h3")).to_have_text([cut, cut, "Interviewer"])
+    assert "It is quick.\na cash\n" in writer.prompts[-1][1]
 
 
 @pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
@@ -1228,8 +1312,7 @@ def test_enter_sends_what_was_said_while_the_voice_speaks(
 
 
 @pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Bye? ", "Why?"]]})])
-def test_waiting_for_the_sound_is_no_silence_and_no_answer(
-    whisper: Whisper,
+def test_waiting_for_the_sound_is_no_silence(
     steps: Steps,
     page: Page,
     file: Path,
@@ -1253,7 +1336,6 @@ def test_waiting_for_the_sound_is_no_silence_and_no_answer(
     monkeypatch.setattr(LiveInterview, "playing", lambda *_: playing.release())
     set_reviewed(file, True)
     page.clock.install()
-    page.add_init_script(FAKE_MICROPHONE)
     page.reload()
     start = open_interview(page)
     line = page.locator("#voice-state")
@@ -1277,17 +1359,6 @@ def test_waiting_for_the_sound_is_no_silence_and_no_answer(
     page.wait_for_function("window.played === 1")
     expect(line).to_have_text("Speaking…")  # between two
     waits_on()
-
-    page.get_by_role("button", name="Turn on the microphone").click()
-    hearing = page.locator("#hearing")
-    expect(hearing).to_have_text("The microphone is on. Just speak.")
-    page.get_by_label("Send what I say as soon as I stop").check()
-    speak(page, whisper, True)
-    expect(hearing).to_have_text("Hearing you: a cash")
-    speak(page, whisper, False)
-    page.keyboard.press("Escape")
-    expect(page.get_by_label("Your answer")).to_have_value("a cash")
-    expect(page.locator(".you p")).to_have_count(0)
 
     while playing.acquire(blocking=False):
         pass

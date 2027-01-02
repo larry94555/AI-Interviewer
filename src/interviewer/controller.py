@@ -66,6 +66,9 @@ MINUTE = 60.0  # seconds
 MINUTES_PER_QUESTION = 1.2
 # To finish the last answer once the time is up, however slowly the user types.
 GRACE_SECONDS = 120
+# Without a word after the user broke into what Claude was writing, until Claude goes on. Well above
+# the 5 seconds after which the page says again that the user is speaking or typing.
+BARGE_IN_SECONDS = 10
 
 _WHY: dict[EndReason, str] = {
     "target": "Every topic that it could reach is covered.",
@@ -172,6 +175,10 @@ class Controller:
         """The words of the content that Whisper should expect. Empty without an interview."""
         return key_terms(self._live.tree) if self._live else ""
 
+    def barge_in(self, spoken: int) -> bool:
+        """The user broke in after so many characters. Whether that stops Claude."""
+        return bool(self._live and self._live.barge_in(spoken))
+
     def close(self) -> None:
         """The page is gone."""
         self._gone = True
@@ -191,10 +198,21 @@ class _Spoken:
     asked: Asked
     started: datetime
     ended: datetime
+    # If the user broke in before the text was complete: how many characters were spoken. Then it is
+    # no question, whatever it says.
+    cut_at: int | None = None
 
     @property
     def text(self) -> str:
         return self.asked.text
+
+
+async def _interrupt(session: ModelSession) -> None:
+    """If it cannot be stopped, what it still writes is only not used."""
+    try:
+        await session.interrupt()
+    except Exception as error:
+        log_event(logging.ERROR, "bargein.claude_goes_on", error=type(error).__name__)
 
 
 class LiveInterview:
@@ -231,6 +249,12 @@ class LiveInterview:
         self._expired = False  # while listening: the time is up, with the grace period
         self._paused = False  # the clock: something failed
         self._typing_since: datetime | None = None
+        # How many characters were spoken of a turn when the user broke in, by its number.
+        self._cuts: dict[int, int] = {}
+        self._voiced: int | None = None  # the turn that is spoken, None while Claude writes it
+        self._cut_at: int | None = None  # the same for the one that Claude writes
+        self._writing: ModelSession | None = None  # while the user can stop it
+        self._stopping: asyncio.Task[None] | None = None  # which is then on its way to Claude
         self._unsaved: InterviewError | None = None  # why something said could not be saved
         self._listener = Listener(self._said, self._prompt, SILENCE_SECONDS)
 
@@ -255,6 +279,17 @@ class LiveInterview:
         self._listening = None
         self._said.put_nowait(answer.strip())
         return True
+
+    def barge_in(self, spoken: int) -> bool:
+        """See ``Controller``. What is complete counts as asked, because the page shows it."""
+        if self._voiced:
+            self._cuts[self._voiced] = spoken
+            return False
+        if self._cut_at is None:
+            self._cut_at = spoken
+            if self._writing:
+                self._stopping = asyncio.create_task(_interrupt(self._writing))
+        return bool(self._writing)
 
     def stop(self, reason: EndReason) -> None:
         """End the interview: now, or once what is being saved or closed is done."""
@@ -327,13 +362,19 @@ class LiveInterview:
             answer = await self._answer(move.claim_id)
             if answer is None:
                 return "time"
-            exchanges.append(Exchange(move.claim_id, spoken.text, answer, spoken.asked.step))
+            cut = self._cuts.get(self._question)
+            heard = None if cut is None else spoken.text[:cut]
+            exchanges.append(Exchange(move.claim_id, spoken.text, answer, spoken.asked.step, heard))
             next_question = partial(Interviewer.next_question, exchanges=exchanges)
             moves = policy.next_moves()
             # Whoever was asked a question in time can answer it, but no other comes after that.
             following = None
-            if self._now() < self._deadline:
+            while self._now() < self._deadline:
                 following = await self._turn(partial(next_question, moves=moves), in_time=True)
+                if following is None or following.cut_at is None:
+                    break
+                exchanges[-1] = await self._hear_out(exchanges[-1], following)
+                following = None
             time_is_up = following is None
             if following is None:
                 goodbye = partial(next_question, moves=dict.fromkeys(moves), steps=False)
@@ -350,6 +391,18 @@ class LiveInterview:
                     return "time" if move else "target"
                 await self._save(self._interview.add_move, move, self._live)
             await self._said_by_claude(spoken)
+
+    async def _hear_out(self, last: Exchange, response: _Spoken) -> Exchange:
+        """The user broke into the response to this answer: what they say now belongs to it."""
+        text, cut = response.text, response.cut_at
+        turn = await self._save_turn(
+            "interviewer", text, response.started, response.ended, interrupted_at=cut
+        )
+        self._question = turn.number
+        await self._send(State(state="busy"))  # so the page knows that the text stays as it is
+        more = await self._answer(last.claim_id, BARGE_IN_SECONDS)
+        answer = "\n".join(filter(None, [last.answer, more]))
+        return replace(last, answer=answer, response_heard=text[:cut])
 
     def _update_live(self, claim_id: str, grade: Grade) -> None:
         """The scores with this answer, from the same estimates that the policy goes by."""
@@ -382,16 +435,20 @@ class LiveInterview:
     ) -> _Spoken | None:
         """What Claude says. If it fails, it is asked again when the user says so.
 
-        ``in_time``: say nothing and return None if the time is up before the first word.
+        ``in_time``: say nothing and return None if the time is up before the first word. Only then
+        can the user stop it: else there is no answer that they can add to, or no time for that.
         """
+        self._voiced = None
         while True:
             await self._send(State(state="busy"))
             text = ""
             started = datetime.now(UTC)
             late = False
+            self._cut_at = self._stopping = None
             try:
                 with self._stoppable(True):
                     session, interviewer = await self._open_session()
+                    self._writing = session if in_time else None
                     async with aclosing(ask(interviewer)) as turn:
                         async for item in turn:
                             if isinstance(item, Asked):
@@ -400,11 +457,20 @@ class LiveInterview:
                                 if not late:
                                     await session.interrupt()  # and read it to its end
                                 late = True
+                            elif self._writing and self._cut_at is not None:
+                                pass  # it was on its way when the user broke in
                             else:
                                 started = started if text else datetime.now(UTC)
                                 text += item
                                 await self._send(Text(text=item))
-                return None if late else _Spoken(asked, started, datetime.now(UTC))
+                    if self._stopping:  # else it could stop the next turn
+                        await self._stopping
+                if late:
+                    return None
+                ended = datetime.now(UTC)
+                if self._writing and self._cut_at is not None:
+                    return _Spoken(replace(asked, text=text), started, ended, self._cut_at)
+                return _Spoken(asked, started, ended)
             except (ModelError, CapReached, ConfigError) as error:
                 await self._save_interrupted(text, started)
                 await self._close_session()  # it may not be able to go on
@@ -412,6 +478,8 @@ class LiveInterview:
             except Exception:  # stopped, or the page is gone
                 await self._save_interrupted(text, started)
                 raise
+            finally:
+                self._writing = None
 
     async def _open_session(self) -> tuple[ModelSession, Interviewer]:
         if self._open is None:
@@ -424,24 +492,31 @@ class LiveInterview:
         """The page has shown this, so it was said, but it is no question that was asked."""
         if text:
             now = datetime.now(UTC)
-            await self._save_turn("interviewer", text, started, now, interrupted_at=len(text))
+            cut = len(text) if self._cut_at is None else self._cut_at
+            await self._save_turn("interviewer", text, started, now, interrupted_at=cut)
 
     async def _said_by_claude(self, spoken: _Spoken) -> None:
         turn = await self._save_turn(
             "interviewer", spoken.text, spoken.started, spoken.ended, spoken.asked.step
         )
-        self._question = turn.number
+        self._question = self._voiced = turn.number
+        if self._cut_at is not None:
+            self._cuts[turn.number] = self._cut_at
         await self._send(End())
 
     async def _prompt(self, text: str) -> None:
         """What the app itself says after a silence."""
         now = datetime.now(UTC)
-        await self._save_turn("interviewer", text, now, now, "Silence prompt")
+        turn = await self._save_turn("interviewer", text, now, now, "Silence prompt")
+        self._voiced = turn.number
         await self._send(Text(text=text))
         await self._send(End())
 
-    async def _answer(self, claim_id: str) -> str | None:
-        """What the person answers, empty after a silence, None if the time ran out."""
+    async def _answer(self, claim_id: str, patience: float | None = None) -> str | None:
+        """What the person answers, empty after a silence, None if the time ran out.
+
+        ``patience``: as in ``Listener``, and such a silence is not saved either.
+        """
         self._typing_since = None
         self._expired = False
         self._listening = self._question
@@ -458,7 +533,7 @@ class LiveInterview:
         stopped = False
         try:
             with self._stoppable(True):
-                answer = await self._listener.answer(claim_id)
+                answer = await self._listener.answer(claim_id, patience)
         except _Stopped:
             stopped = True
         self._listening = None
@@ -473,6 +548,8 @@ class LiveInterview:
         if not answer:
             if self._expired:
                 return None
+            if patience:
+                return ""
             # At once, because the next turn of Claude can fail: the claim is not left open.
             now = datetime.now(UTC)
             await self._save_turn("app", "", now, now, "No answer")
@@ -504,9 +581,10 @@ class LiveInterview:
         kind: Kind | None = None,
         interrupted_at: int | None = None,
     ) -> Turn:
-        turn = await self._save(
-            partial(self._interview.add_turn, speaker, text, started, ended, interrupted_at, kind)
-        )
+        previous = self._interview.turns[-1].number if self._interview.turns else 0
+        cut = self._cuts.get(previous)
+        add = partial(self._interview.add_turn, speaker, text, started, ended)
+        turn = await self._save(partial(add, interrupted_at, kind, cut))
         log_event(
             logging.INFO,
             "interview.turn",

@@ -444,6 +444,21 @@ def test_what_an_answer_can_lead_to(
     assert ("Not answered, ask about" in prompt) == ("Not answered" in first_line)
 
 
+def test_claude_is_told_what_was_spoken_when_the_person_broke_in() -> None:
+    def prompt(exchange: Exchange) -> str:
+        claude = FakeModelClient({ROLE: [["Met\nWhy?"]]})
+        answer(claude, NEXT, [exchange], True)
+        return claude.prompts[0][1]
+
+    question = prompt(replace(UNCLEAR, heard="Why a"))
+    assert "heard only this:" in question and "\nWhy a\n" in question
+    assert "They could read the rest." in question and "begun to respond" not in question
+    response = prompt(replace(UNCLEAR, heard="", response_heard="I see. "))
+    assert "before they heard any of it. They could read the rest." in response
+    assert "You had begun to respond to that." in response and "\nI see. \n" in response
+    assert "heard" not in prompt(UNCLEAR) and "begun to" not in prompt(UNCLEAR)
+
+
 @pytest.mark.parametrize("line", ["Follow up", "follow-up", "**Follow Up**"])
 def test_a_step_that_was_taken_is_not_taken_again(line: str) -> None:
     once = [f"{line}\n", "Helps with what?"]
@@ -560,6 +575,20 @@ async def heard(
         group.create_task(person())
         answers = [await listener.answer(claim) for claim in claims]
     return answers, shown
+
+
+def test_a_wait_with_patience_is_not_prompted_and_uses_up_no_prompt() -> None:
+    async def waits() -> None:
+        shown: list[str] = []
+
+        async def say(text: str) -> None:
+            shown.append(text)
+
+        listener = Listener(asyncio.Queue(), say, silence=0.05)
+        assert await listener.answer("A-c1", patience=0.01) == "" and shown == []
+        assert await listener.answer("A-c1") == "" and shown == [SILENCE_PROMPT]
+
+    asyncio.run(waits())
 
 
 def test_the_wait_for_an_answer() -> None:

@@ -21,6 +21,7 @@ from interviewer.protocol import (
     Hold,
     Microphone,
     ServerMessage,
+    Speech,
 )
 from interviewer.speech import SAMPLE_RATE, SECOND, Recognizer, SpeechError
 from interviewer.speech import Heard as Text
@@ -139,6 +140,30 @@ def test_an_answer_is_held_open_and_ended_by_key() -> None:
         await page.heard(2, final=True)
 
     talk(script)
+
+
+def test_speech_over_the_voice_is_noticed_once(events: pytest.LogCaptureFixture) -> None:
+    async def script(page: Page) -> None:
+        await switched_on(page)
+        for over in (True, False):
+            page.take(Speech(on=over))
+            page.take(sound(SPEECH, 0.1))  # with the voice, that is too short
+            if over:
+                assert page.got.empty() and page.listening.since_barge_in() is None
+            page.take(sound(SPEECH, 0.5))
+            page.take(Speech(on=False))  # the page has stopped it
+            since = page.listening.since_barge_in()
+            assert (since is not None and since >= 0) == over
+            assert page.listening.since_barge_in() is None
+            page.take(EndTurn())
+        page.take(Speech(on=True))
+        page.take(sound(SPEECH, 0.1))  # also in an answer that began to be waited for before
+        await page.heard(2, final=True)
+        assert page.got.empty()
+
+    talk(script)
+    [noticed] = [r for r in events.records if r.getMessage() == "bargein.detected"]
+    assert vars(noticed)["fields"] == {"by": "speech", "speech": 0.128}
 
 
 def test_text_comes_while_the_user_speaks_and_the_last_words_when_it_is_switched_off() -> None:

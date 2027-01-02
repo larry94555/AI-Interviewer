@@ -48,6 +48,8 @@ def transcript_page(interview: Interview) -> str:
 def _turns(interview: Interview) -> Iterator[str]:
     claims = {move.turn: move.claim_id for move in interview.moves}
     claim = None  # chosen by the policy, and its question has not come yet
+    # Where the user broke in while a turn was spoken is saved with the next one.
+    cuts = {turn.number - 1: turn.previous_cut_at for turn in interview.turns}
     for turn in interview.turns:
         claim = claims.get(turn.number, claim)
         notes = [_time(turn, interview.turns[0])]
@@ -56,7 +58,7 @@ def _turns(interview: Interview) -> Iterator[str]:
         if claim and turn.asks_first:
             notes.append(f"Question about {claim}")
             claim = None
-        yield _turn(turn, " · ".join(notes))
+        yield _turn(turn, " · ".join(notes), cuts.get(turn.number))
 
 
 def _time(turn: Turn, first: Turn) -> str:
@@ -65,9 +67,14 @@ def _time(turn: Turn, first: Turn) -> str:
     return f"{seconds // 60}:{seconds % 60:02}"
 
 
-def _turn(turn: Turn, notes: str) -> str:
-    text = f"<p>{escape(turn.said)}</p>" if turn.said else ""
+def _turn(turn: Turn, notes: str, spoken: int | None) -> str:
+    """``spoken``: how many characters were, if the user broke into the sound of a whole text."""
+    said = turn.said[:spoken]
+    text = f"<p>{escape(said)}</p>" if said else ""
     cut = '<p class="cut">Interrupted here</p>' if turn.interrupted_at is not None else ""
+    if spoken is not None and (rest := turn.said[spoken:].strip()):
+        cut = '<p class="cut">Interrupted here. The rest was only on the screen:</p>'
+        cut += f"<p>{escape(rest)}</p>"
     return (
         f'<section class="{turn.speaker}" id="turn-{turn.number}">'
         f'<a class="number" href="#turn-{turn.number}">{turn.number}</a>'
