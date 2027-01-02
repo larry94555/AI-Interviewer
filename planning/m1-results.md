@@ -70,6 +70,6 @@ Larry's run of 2027-01-01, on this project's own code (20 topics, 268 claims), w
 - **1 claim that was not asked** has the right grade in place of the grader's, because no answer to it passed the check.
 - The leak check named 4 claims that the interviewer had given away.
 
-With this many, hardly any interview would be fully checked. So R72a first makes the candidate's partly correct answers and the interviewer's questions better, and R72b then runs more interviews for T-2 and T-3, both before the comparisons of Milestone 14.
+With this many, hardly any interview would be fully checked. So, once the topic modeler is settled (R72c), R72a makes the candidate's partly correct answers and the interviewer's questions better, and R72b then runs more interviews for T-2 and T-3, all before the comparisons of Milestone 14.
 
 **The grader in this run:** for the other 53 claims of the topics reached, 52 answers passed the check, and the grader was right about 45 of them (86.5%). All 7 mistakes were about partly correct answers: 4 were graded Met and 3 Not met. That is a little under the 90% of the model check above, which was met exactly.

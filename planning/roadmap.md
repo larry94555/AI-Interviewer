@@ -615,7 +615,7 @@ Realistic answers with known outcomes test the real grader and the whole scoring
 - A Tier 1 interview with the real Claude on this project's repository; its results are recorded in `planning/m1-results.md` against the 7.1 targets, or the gaps named.
 - The typed 30 minute interview by Larry moved to R69a (Larry, 2027-01-01). Its criteria stay open in `planning/m1-results.md`.
 - **Can show:** `planning/m1-results.md` shows the M1 exit criteria, each pass, fail, a named gap or open until R69a.
-- **Built:** the measuring is built in [PR #73](https://github.com/larry94555/ai-interviewer/pull/73), the results came later ([PR #74](https://github.com/larry94555/ai-interviewer/pull/74) and [PR #78](https://github.com/larry94555/ai-interviewer/pull/78) were merged before Larry's runs were done). `interviewer measure interview` (`src/interviewer/measure.py`) prints what a finished interview shows about each exit criterion, as a table for `planning/m1-results.md`: both scores, the files, the scores worked out again from the grades, the numbers of the audit files added up, the answers in 30 minutes (T-15) and the time to the results (T-17). Silences are shown but do not count as answers, a retry by the user does not count for T-17 (`pipeline.done` and `pipeline.failed` now have `automatic`), and the formulas themselves (T-5) are tried in a spreadsheet by hand (Codex's review). `interviewer harness interview` now also prints what T-2 covers and the bands of T-3 (Codex's review). T-15 is only judged if the interview ran its full 30 minutes *(default)*. Log line: `measure.interview`. **Results** (Larry's runs of 2027-01-01, in `planning/m1-results.md`): no default model changes. The interviewer and the grader have exactly the 90% that they need; the topic modeler is a gap, as neither model reached 75%. One Tier 1 interview ran from end to end with a Mastery Score 4.46 above M\*, but it was not fully checked, so T-2 and T-3 are named gaps. Claude as the candidate is often fully correct where it should be partly correct, and some questions are not fair: R72a works on both, R72b measures T-2 and T-3 again, and R72c does the topic modeler (Codex's review).
+- **Built:** the measuring is built in [PR #73](https://github.com/larry94555/ai-interviewer/pull/73), the results came later ([PR #74](https://github.com/larry94555/ai-interviewer/pull/74) and [PR #78](https://github.com/larry94555/ai-interviewer/pull/78) were merged before Larry's runs were done). `interviewer measure interview` (`src/interviewer/measure.py`) prints what a finished interview shows about each exit criterion, as a table for `planning/m1-results.md`: both scores, the files, the scores worked out again from the grades, the numbers of the audit files added up, the answers in 30 minutes (T-15) and the time to the results (T-17). Silences are shown but do not count as answers, a retry by the user does not count for T-17 (`pipeline.done` and `pipeline.failed` now have `automatic`), and the formulas themselves (T-5) are tried in a spreadsheet by hand (Codex's review). `interviewer harness interview` now also prints what T-2 covers and the bands of T-3 (Codex's review). T-15 is only judged if the interview ran its full 30 minutes *(default)*. Log line: `measure.interview`. **Results** (Larry's runs of 2027-01-01, in `planning/m1-results.md`): no default model changes. The interviewer and the grader have exactly the 90% that they need; the topic modeler is a gap, as neither model reached 75%. One Tier 1 interview ran from end to end with a Mastery Score 4.46 above M\*, but it was not fully checked, so T-2 and T-3 are named gaps. Claude as the candidate is often fully correct where it should be partly correct, and some questions are not fair: R72c checks the topic modeler again, R72a then works on both, and R72b measures T-2 and T-3 (Codex's review).
 
 ## Milestone 12: Voice interview
 
@@ -718,7 +718,7 @@ The routine part of ingest: each format is normalized into Markdown or a timesta
 
 ## Milestone 14: Comparisons
 
-The M4 comparisons on the harness: first Tier 1 runs that can count as evidence (R72a to R72c), the remaining policy and Accuracy methods, then a report that confirms or replaces each default on evidence.
+The M4 comparisons on the harness: first Tier 1 runs that can count as evidence (built in the order R72c, R72a, R72b, so that no costly run is made before what it depends on is settled), the remaining policy and Accuracy methods, then a report that confirms or replaces each default on evidence.
 
 **Milestone test:** `interviewer harness compare` followed by the report gives a recommendation for every default.
 
@@ -734,22 +734,25 @@ The M4 comparisons on the harness: first Tier 1 runs that can count as evidence 
 - Bootstrap over each topic's asked answers as a third per topic method, with the same rule for fewer than 2 answers.
 - **Can show:** the harness reports the bootstrap method's per topic reliability beside the other two.
 
+### R72c. Topic modeler checked again (Simple) · item MODEL-4
+- Added from Codex's review of PR #80, 2027-01-01. In R56 neither model reached 75% usable answers, so the default is not confirmed.
+- Built before R72a and R72b: with another model or prompt the topic tree changes, and Tier 1 runs on the old tree would have to be made again.
+- Logs why an answer is unusable, corrects the prompt or the check where that is the cause, and runs `interviewer harness models --role topic_modeler` again.
+- **Can show:** a model with at least 75% usable answers is the confirmed default, or Larry has accepted the gap, recorded as a decision.
+
 ### R72a. Fully checked Tier 1 interviews (Medium) · items EVAL-2, ASK-1
 - Added from Codex's review of PR #80, 2027-01-01. Needed before R72b, R73 and R75, which use Tier 1 runs as evidence: in the first run (R56) 7 of 25 answers did not pass the check and 5 of 25 questions were not fair, so it does not count.
 - The candidate's partly correct answers are partly correct: in that run Claude mostly gave fully correct ones.
 - The interviewer's questions test their claim and do not give it away. This is the interviewer of the app, so real interviews get better questions too.
+- If this changes the prompt or the model of the interviewer, `interviewer harness models --role interviewer` must show at least 90% right grades again, before R72b.
 - **Can show:** `interviewer harness interview` on this project's repository gives a fully checked interview, and the share of failed answers and unfair questions stands beside that of R56.
 
 ### R72b. Tier 1 targets measured again (Simple) · item EVAL-3
 - Added from Codex's review of PR #80, 2027-01-01. Needed before R73.
 - Runs enough fully checked interviews to judge T-2, for every one of the 7 profiles, and T-3, with at least 100 topics in each band; results in `planning/m1-results.md`. What is missed is fixed or named before the comparisons start.
+- Starts only when R72c and R72a are done. The topic tree, models, prompts, policy and score settings are then fixed and recorded with the results. If one of them changes later, the results no longer count until the runs are made again.
 - **Before this starts, Larry decides how many interviews are run.** The one of R56 took about 450 Claude calls and reached 7 topics, so one for each profile is about 3,000 calls, and T-3 needs many more.
 - **Can show:** `planning/m1-results.md` shows T-2 and T-3 each as pass or fail, or as a gap that Larry accepted.
-
-### R72c. Topic modeler checked again (Simple) · item MODEL-4
-- Added from Codex's review of PR #80, 2027-01-01. In R56 neither model reached 75% usable answers, so the default is not confirmed.
-- Logs why an answer is unusable, corrects the prompt or the check where that is the cause, and runs `interviewer harness models --role topic_modeler` again.
-- **Can show:** a model with at least 75% usable answers is the confirmed default, or Larry has accepted the gap, recorded as a decision.
 
 ### R73. Comparison runner and configurations (Medium) · item EVAL-7 (part 1)
 - Needs R72a and R72b: only fully checked Tier 1 runs count.
