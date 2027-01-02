@@ -1109,3 +1109,26 @@ def test_the_interview_goes_on_by_typing_when_the_microphone_cannot_start(
     box.fill("typed")
     box.press("Enter")
     expect(page.locator(".claude p").last).to_have_text("And how?")
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_what_arrives_after_the_microphone_is_off_is_not_sent_by_itself(
+    whisper: Whisper, steps: Steps, page: Page, file: Path
+) -> None:
+    connections: list[WebSocketRoute] = []
+
+    def pass_on(route: WebSocketRoute) -> None:
+        route.connect_to_server()
+        connections.append(route)
+
+    page.route_web_socket(re.compile("/ws$"), pass_on)
+    line = listen(page, file)
+    page.get_by_label("Send what I say as soon as I stop").check()
+    page.get_by_role("button", name="Turn off the microphone").click()
+    # The app had the sound before that, but its messages about it come only now.
+    late = {"type": "heard", "turn": 1, "text": "", "final": False, "complete": True}
+    connections[-1].send(json.dumps(late))
+    expect(line).to_have_text("Hearing you: …")
+    connections[-1].send(json.dumps({**late, "text": "half an answer", "final": True}))
+    expect(page.get_by_label("Your answer")).to_have_value("half an answer")
+    expect(page.locator(".you p")).to_have_count(0)

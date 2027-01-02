@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 3b568da8aaf2068d6bf2b3f9a1139e0b4f4d70579284ac69894012d1c13e1d72
+// Built from web/*.ts by "npm run build": do not edit. Sources: 5e5bd1bb5a05485be841af3a3932eabcf2974edb23957696784979019b6e6c21
 
 // api.ts
 var Refused = class extends Error {
@@ -156,7 +156,8 @@ function heard(message4) {
   if (form.hidden) return;
   if (!message4.final) {
     if (message4.turn < turn) return;
-    if (message4.turn > turn && sendSpoken.checked && !input.value.trim()) sendFor ||= chat.toAnswer();
+    const mayArm = state === "on" && message4.turn > turn && sendSpoken.checked;
+    if (mayArm && !input.value.trim()) sendFor ||= chat.toAnswer();
     turn = message4.turn;
     text = message4.text;
     show();
