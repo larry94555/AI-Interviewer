@@ -8,15 +8,15 @@ What milestone M1, the typed interview, shows against its exit criteria in [prop
 
 | Exit item | Target | Measured | Result |
 |---|---|---|---|
-| A typed 30 minute interview on a repository gives both scores | Not provisional | Not yet | **Open**, R69a |
+| A typed 30 minute interview on content that the app reads gives both scores | Not provisional | Not yet | **Open**, R69a |
 | It gives a transcript, a report and the audit files | All there | Not yet | **Open**, R69a |
 | The scores follow from the grades (`interviewer audit verify`) | Identical | Not yet | **Open**, R69a |
 | The two formulas give the reported scores in a spreadsheet, from the audit files (T-5) | The same | Not yet | **Open**, R69a |
 | Answers in 30 minutes, the exchanges of T-15 | 25 to 40 | Not yet | **Open**, R69a |
 | Results after the interview (T-17) | At most 3 minutes | Not yet | **Open**, R69a |
-| Tier 1: Mastery Score against M\* (T-2) | Bias within 5 points, average error at most 8, for every profile | One interview, not fully checked: bias +4.46, error 4.46. Covered: 0 of 7 profiles | **Gap:** not judged |
-| Tier 1: confidence in each topic (T-3) | Within 10 points in every band, over all profiles together | No topics in any band | **Gap:** not judged |
-| Each checked role has a model that is good enough (MODEL-4) | 90% right grades, or 75% usable answers for the topic modeler | `grader` 90.0%, `interviewer` 90.0%, `topic_modeler` 69.2% | **Gap:** not met for the topic modeler |
+| Tier 1: Mastery Score against M\* (T-2) | Bias within 5 points, average error at most 8, for every profile | One interview, not fully checked: bias +4.46, error 4.46. Covered: 0 of 7 profiles | **Gap:** not judged, R72b |
+| Tier 1: confidence in each topic (T-3) | Within 10 points in every band, over all profiles together | No topics in any band | **Gap:** not judged, R72b |
+| Each checked role has a model that is good enough in the role check (MODEL-4) | 90% right grades, or 75% usable answers for the topic modeler | `grader` 90.0%, `interviewer` 90.0%, `topic_modeler` 69.2% | **Gap:** not met for the topic modeler, R72c |
 
 ## Models of the roles
 
@@ -34,8 +34,8 @@ Larry's runs of 2027-01-01, on this project's own code (23 parts, 20 topics, 268
 | | `claude-opus-5-6` | 8 of 12 (66.7%) | 4 | 20 | 344,548 | 404,654 | 48,678 | |
 
 - **No default changes.**
-- **The interviewer and the grader are just good enough**, at exactly the 90% that is needed. With 30 answers, one more wrong grade would have been too few, so this is no proof that they stay above 90%.
-- **Gap: the topic modeler.** Neither model reached 75% usable answers, and the stronger one was no better. Both did finish a whole topic tree, because an unusable answer is asked for again: that costs calls and time, and no wrong tree. `claude-sonnet-5-6` stays as the default without being confirmed.
+- **The interviewer and the grader are just good enough at grading**, at exactly the 90% that is needed. The check does not judge how good the interviewer's questions are; the Tier 1 interview below found 5 unfair ones of 25. With 30 answers, one more wrong grade would have been too few, so this is no proof that they stay above 90%.
+- **Gap: the topic modeler.** Neither model reached 75% usable answers, and the stronger one was no better. Both did finish a topic tree that passes the shape checks, because an unusable answer is asked for again, which costs calls and time. Whether its topics and claims are right was not checked. `claude-sonnet-5-6` stays as the default without being confirmed, until R72c.
 
 This came first: with another model, the interviews below would have to be held again. `chunk_summarizer` and `tier1_answerer` are not checked, as planned.
 
@@ -70,6 +70,6 @@ Larry's run of 2027-01-01, on this project's own code (20 topics, 268 claims), w
 - **1 claim that was not asked** has the right grade in place of the grader's, because no answer to it passed the check.
 - The leak check named 4 claims that the interviewer had given away.
 
-With this many, hardly any interview would be fully checked. So before more of them are run for T-2 and T-3, the candidate's partly correct answers must get better, and so must the interviewer's questions.
+With this many, hardly any interview would be fully checked. So R72a first makes the candidate's partly correct answers and the interviewer's questions better, and R72b then runs more interviews for T-2 and T-3, both before the comparisons of Milestone 14.
 
 **The grader in this run:** for the other 53 claims of the topics reached, 52 answers passed the check, and the grader was right about 45 of them (86.5%). All 7 mistakes were about partly correct answers: 4 were graded Met and 3 Not met. That is a little under the 90% of the model check above, which was met exactly.
