@@ -4,18 +4,18 @@ What milestone M1, the typed interview, shows against its exit criteria in [prop
 
 ## M1 exit
 
-**Result: open.** Measured with the real Claude so far: the models of the roles. The figures come from Larry's runs on his laptop, and no criterion counts as passed before its run.
+**Result: not passed yet.** Milestone 11 closes with these gaps, as Larry decided on 2027-01-01. Measured with the real Claude, on Larry's laptop: the models of the roles, and one Tier 1 interview. The typed interview by Larry is R69a in the [roadmap](roadmap.md), on a topic that he wants to learn, and its six criteria stay open until then.
 
 | Exit item | Target | Measured | Result |
 |---|---|---|---|
-| A typed 30 minute interview on a repository gives both scores | Not provisional | Not yet | **Open** |
-| It gives a transcript, a report and the audit files | All there | Not yet | **Open** |
-| The scores follow from the grades (`interviewer audit verify`) | Identical | Not yet | **Open** |
-| The two formulas give the reported scores in a spreadsheet, from the audit files (T-5) | The same | Not yet | **Open** |
-| Answers in 30 minutes, the exchanges of T-15 | 25 to 40 | Not yet | **Open** |
-| Results after the interview (T-17) | At most 3 minutes | Not yet | **Open** |
-| Tier 1: Mastery Score against M\* (T-2) | Bias within 5 points, average error at most 8, for every profile | Not yet: 0 of 7 profiles, 0 interviews | **Open** |
-| Tier 1: confidence in each topic (T-3) | Within 10 points in every band, over all profiles together | Not yet: no topics in any band | **Open** |
+| A typed 30 minute interview on a repository gives both scores | Not provisional | Not yet | **Open**, R69a |
+| It gives a transcript, a report and the audit files | All there | Not yet | **Open**, R69a |
+| The scores follow from the grades (`interviewer audit verify`) | Identical | Not yet | **Open**, R69a |
+| The two formulas give the reported scores in a spreadsheet, from the audit files (T-5) | The same | Not yet | **Open**, R69a |
+| Answers in 30 minutes, the exchanges of T-15 | 25 to 40 | Not yet | **Open**, R69a |
+| Results after the interview (T-17) | At most 3 minutes | Not yet | **Open**, R69a |
+| Tier 1: Mastery Score against M\* (T-2) | Bias within 5 points, average error at most 8, for every profile | One interview, not fully checked: bias +4.46, error 4.46. Covered: 0 of 7 profiles | **Gap:** not judged |
+| Tier 1: confidence in each topic (T-3) | Within 10 points in every band, over all profiles together | No topics in any band | **Gap:** not judged |
 | Each checked role has a model that is good enough (MODEL-4) | 90% right grades, or 75% usable answers for the topic modeler | `grader` 90.0%, `interviewer` 90.0%, `topic_modeler` 69.2% | **Gap:** not met for the topic modeler |
 
 ## Models of the roles
@@ -37,7 +37,7 @@ Larry's runs of 2027-01-01, on this project's own code (23 parts, 20 topics, 268
 - **The interviewer and the grader are just good enough**, at exactly the 90% that is needed. With 30 answers, one more wrong grade would have been too few, so this is no proof that they stay above 90%.
 - **Gap: the topic modeler.** Neither model reached 75% usable answers, and the stronger one was no better. Both did finish a whole topic tree, because an unusable answer is asked for again: that costs calls and time, and no wrong tree. `claude-sonnet-5-6` stays as the default without being confirmed.
 
-This comes first: with another model, the interviews below would have to be held again. `chunk_summarizer` and `tier1_answerer` are not checked, as planned.
+This came first: with another model, the interviews below would have to be held again. `chunk_summarizer` and `tier1_answerer` are not checked, as planned.
 
 ## The typed interview
 
@@ -51,4 +51,25 @@ Not measured yet.
 
 From `interviewer harness interview`, with Claude as a candidate whose knowledge is known. Only fully checked interviews count. T-2 needs every one of the 7 profiles, on a topic tree of at most 60 topics, and T-3 at least 100 topics in each band. One interview takes several hundred calls, so with a single one both targets stay **open**: it is a first look and never a pass. What is recorded here is the bias and the error, how many profiles and interviews they cover, the size of the tree, and the bands with their number of topics. The Tier 0 harness covers all 7 profiles with 150 interviews each, but with a simulated grader ([m0-results.md](m0-results.md#mastery-score-against-m)).
 
-Not measured yet.
+Larry's run of 2027-01-01, on this project's own code (20 topics, 268 claims), with the profile `uniform_partial`, seed 1, and the default models. The whole path worked with the real Claude: interviewer, policy, final grading, scoring gate and the comparison.
+
+| | Result |
+|---|---|
+| Claims asked | 25, in 7 of the 20 topics |
+| Mastery Score | 50.00 |
+| M\*, if every claim of the topics reached had been asked | 45.54 |
+| True mastery, over all topics | 51.46 |
+| Accuracy Score | 70.75 |
+| Bias and error against M\* | +4.46 and 4.46 |
+| Covered for the targets | 0 of 7 profiles, 0 fully checked interviews, no topics in the bands of T-3 |
+
+**Gap: T-2 and T-3 are not judged.** The bias and the error of this interview are inside the limits of T-2, but it is one interview with one profile, and it was not fully checked, so it is no evidence:
+
+- **7 of the 25 answers did not pass the check** in 3 tries, but were given all the same. In each, Claude should have been partly correct, and mostly gave a fully correct answer.
+- **5 of the 25 claims had a question that was not fair**: it gave the answer away or did not test the claim. One of them is also among the 7.
+- **1 claim that was not asked** has the right grade in place of the grader's, because no answer to it passed the check.
+- The leak check named 4 claims that the interviewer had given away.
+
+With this many, hardly any interview would be fully checked. So before more of them are run for T-2 and T-3, the candidate's partly correct answers must get better, and so must the interviewer's questions.
+
+**The grader in this run:** for the other 53 claims of the topics reached, 52 answers passed the check, and the grader was right about 45 of them (86.5%). All 7 mistakes were about partly correct answers: 4 were graded Met and 3 Not met. That is a little under the 90% of the model check above, which was met exactly.
