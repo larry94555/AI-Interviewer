@@ -98,8 +98,9 @@ class Turn(_Model):
     interrupted_at: NonNegativeInt | None = None
     kind: Kind | None = None
     # If the user broke into the turn before this one while it was spoken: how many characters of
-    # its text were spoken by then. That turn was complete and the page showed it, so it counts.
-    # It is here because that turn was saved before it was spoken.
+    # its text were spoken by then. The page showed all of that text, so the user could read it:
+    # what is graded and checked goes by the text, not by this. It is here because a complete turn
+    # is saved before it is spoken.
     previous_cut_at: NonNegativeInt | None = None
 
     @model_validator(mode="after")

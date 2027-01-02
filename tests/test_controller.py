@@ -16,11 +16,12 @@ import pytest
 from fake_model import FakeModelClient, FakeModelSession, ScriptedAnswer, fake_app
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
+from test_grader import Grader
 from test_interview_store import events, models, save_tree, settings, workspace  # noqa: F401
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 from websockets.sync.client import ClientConnection, connect
 
-from interviewer import controller, server
+from interviewer import cli, controller, server
 from interviewer.accuracy import accuracy
 from interviewer.ask import PROMPTS_VERSION, SILENCE_PROMPT
 from interviewer.config import SETTINGS, Settings
@@ -31,7 +32,9 @@ from interviewer.pipeline import Pipeline
 from interviewer.policy import TARGET_ACCURACY
 from interviewer.regenerate import Regenerator
 from interviewer.score import Grade, reported_mastery, topic_scores
+from interviewer.scoring_inputs import load_grading
 from interviewer.server import HOST, new_server
+from interviewer.transcript_page import transcript_page
 from interviewer.tree import load_tree
 
 URL = f"http://{HOST}:8760"
@@ -774,16 +777,62 @@ def test_breaking_into_what_claude_is_writing_stops_it_and_adds_to_the_answer(
     assert turns == [
         ("interviewer", "Well. Question 1?", None),
         ("user", "My answer", None),
-        ("interviewer", "Well. Question ", 0),
+        ("interviewer", "Well. Question ", 15),  # all that the page showed
         *([("user", more, None)] if more else []),
         ("interviewer", "Well. Question 3?", None),
     ]
+    assert interview.turns[3].previous_cut_at == 0  # none of it was spoken
     first, second = interview.moves  # the response that was broken off chose nothing
     assert second.turn == len(turns) and second.live and second.live.grade == "Partially met"
     prompt = claude.prompts[-1][1]
     assert "\n".join(filter(None, ["My answer", more])) + "\n" in prompt
     assert "You had begun to respond" in prompt
     assert events(settings, "bargein.silent")[0]["stops_claude"]
+
+
+class LeakFinder(Grader):
+    """Finds that the third turn gave the first claim away, in words that were only shown."""
+
+    def next_answer(self, role: str, prompt: str) -> ScriptedAnswer:
+        answer = super().next_answer(role, prompt)
+        if not prompt.startswith("The statements:"):
+            return answer
+        claim = prompt.split("\n")[2].split(" ")[0]
+        return {"leaks": [{"claim": claim, "turn": 3, "words": "Question"}]}
+
+
+def test_a_leak_that_was_shown_but_not_spoken_is_found(
+    settings: Settings,  # noqa: F811
+    workspace: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    voiced: None,
+    pieces: threading.Semaphore,
+) -> None:
+    with page(Claude("Met", "Met")) as websocket:
+        voice_on(websocket)
+        websocket.send_json({"type": "start", "content": workspace.name})
+        pieces.release(4)
+        until(websocket, "listening")
+        answer(websocket, "My answer")
+        pieces.release(3)
+        until_text(websocket, "Question ")
+        barge_in(websocket, settings, 0)
+        pieces.release(20)
+        until(websocket, "listening")
+        answer(websocket, "I read that it caches it")
+        until(websocket, "listening")
+        websocket.send_json({"type": "finish"})
+        until(websocket, "idle")
+    folder = the_interview(settings).folder
+    grader = LeakFinder()
+    monkeypatch.setattr(cli, "AgentSdkClient", lambda _: grader)
+    assert cli.main(["grade", str(folder)]) == 0
+    grading = load_grading(folder)
+    assert grading and grading.leaks
+    assert [(leak.turn, leak.quote) for leak in grading.leaks] == [(3, "Question")]
+    assert all("Well. Question " in prompt for prompt in grader.asked[:3])  # the final grades too
+    shown = transcript_page(the_interview(settings))
+    assert "only on the screen:</p><p>Well. Question</p>" in shown
 
 
 def test_the_first_question_is_written_to_its_end_when_the_user_breaks_in(

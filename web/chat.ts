@@ -138,6 +138,7 @@ export function receive(message: ServerMessage): void {
       typing(); // it may have been typed before
     } else {
       show(message.state, message.state === "busy" ? "Claude is thinking…" : "");
+      if (message.state === "failed") voice.keepForLater();
     }
     if (message.state === "idle") void loadContents();
   } else if (message.type === "text") {

@@ -254,8 +254,9 @@ class Interviewer:
                 parts.append("The person did not answer.")
             if exchange.response_heard is not None:
                 parts.append(
-                    f"You had begun to respond to that. {_cut_off(exchange.response_heard)} All "
-                    "they said is in the answer above, so respond anew to all of it."
+                    f"You had begun to respond to that. {_cut_off(exchange.response_heard)} They "
+                    "could also read what you had written by then. All they said is in the answer "
+                    "above, so respond anew to all of it."
                 )
         parts.append(f"All of that was about this statement:\n{self._statement(claim_id)}")
         parts.append(f"The first line can only be: {' or '.join(verdicts)}.")

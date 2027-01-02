@@ -130,16 +130,27 @@ export function heard(message: Heard, brokeIn: boolean): void {
   }
   if (message.turn === turn) {
     turn = 0; // else the user goes on already
-    const send = sendFor && sendFor === chat.toAnswer();
-    sendFor = 0;
-    if (send) form.requestSubmit();
+    if (sendFor !== NEXT) sendIt(); // else the app is not ready for it yet
   }
   show();
 }
 
+function sendIt(): void {
+  const send = sendFor && sendFor === chat.toAnswer();
+  sendFor = 0;
+  if (send) form.requestSubmit();
+}
+
 /** The app waits for an answer to this question now. */
 export function canAnswer(question: number): void {
-  if (sendFor === NEXT) sendFor = turn ? question : 0;
+  if (sendFor !== NEXT) return;
+  sendFor = question;
+  if (!turn) sendIt(); // the text was complete before the app was ready
+}
+
+/** Claude failed, so the next question is not the one that the user broke into. */
+export function keepForLater(): void {
+  if (sendFor === NEXT) sendFor = 0;
 }
 
 /** Whether the user still speaks. Then that ends now, and the answer is sent with all of it. */

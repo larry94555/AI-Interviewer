@@ -395,9 +395,7 @@ class LiveInterview:
     async def _hear_out(self, last: Exchange, response: _Spoken) -> Exchange:
         """The user broke into the response to this answer: what they say now belongs to it."""
         text, cut = response.text, response.cut_at
-        turn = await self._save_turn(
-            "interviewer", text, response.started, response.ended, interrupted_at=cut
-        )
+        turn = await self._save_broken_off(text, response.started, response.ended, cut)
         self._question = turn.number
         await self._send(State(state="busy"))  # so the page knows that the text stays as it is
         more = await self._answer(last.claim_id, BARGE_IN_SECONDS)
@@ -491,9 +489,16 @@ class LiveInterview:
     async def _save_interrupted(self, text: str, started: datetime) -> None:
         """The page has shown this, so it was said, but it is no question that was asked."""
         if text:
-            now = datetime.now(UTC)
-            cut = len(text) if self._cut_at is None else self._cut_at
-            await self._save_turn("interviewer", text, started, now, interrupted_at=cut)
+            await self._save_broken_off(text, started, datetime.now(UTC), self._cut_at)
+
+    async def _save_broken_off(
+        self, text: str, started: datetime, ended: datetime, spoken: int | None
+    ) -> Turn:
+        """``text``: what the page showed of it. ``spoken``: how much of that was, if known."""
+        turn = await self._save_turn("interviewer", text, started, ended, interrupted_at=len(text))
+        if spoken is not None:
+            self._cuts[turn.number] = spoken
+        return turn
 
     async def _said_by_claude(self, spoken: _Spoken) -> None:
         turn = await self._save_turn(

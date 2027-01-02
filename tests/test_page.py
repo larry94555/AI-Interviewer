@@ -1259,6 +1259,9 @@ def test_typing_stops_the_voice(
     assert noticed["by"] == "typing"
 
 
+LONG = ["Met\nRight. ", *["And "] * 99]
+
+
 class Waiting(FakeModelClient):
     """Its second answer stops after the first sentence, until it is interrupted."""
 
@@ -1269,7 +1272,7 @@ class Waiting(FakeModelClient):
 
 @pytest.mark.parametrize(
     "writer",
-    [Waiting({"interviewer": [["Why?"], ["Met\nRight. ", *["And "] * 99], ["Met\nAnd how?"]]})],
+    [Waiting({"interviewer": [["Why?"], LONG, ["Met\nAnd how?"]]})],
 )
 def test_speaking_into_what_claude_is_writing_stops_it_and_adds_to_the_answer(
     whisper: Whisper, spoken: list[str], steps: Steps, page: Page, file: Path, writer: Waiting
@@ -1293,6 +1296,120 @@ def test_speaking_into_what_claude_is_writing_stops_it_and_adds_to_the_answer(
     cut = "Interviewer (interrupted)"
     expect(page.locator(".claude h3")).to_have_text([cut, cut, "Interviewer"])
     assert "It is quick.\na cash\n" in writer.prompts[-1][1]
+
+
+class Held:
+    """The connection of the page, where messages of the app can be held back."""
+
+    def __init__(self, page: Page) -> None:
+        self.what = ""  # those that have this in them are held back
+        self.messages: list[str] = []
+        page.route_web_socket(re.compile("/ws$"), self._connect)
+
+    def _connect(self, route: WebSocketRoute) -> None:
+        self.route = route
+        route.connect_to_server().on_message(self._pass_on)
+
+    def _pass_on(self, message: str | bytes) -> None:
+        assert isinstance(message, str)
+        if self.what and self.what in message:
+            self.messages.append(message)
+        else:
+            self.route.send(message)
+
+    def wait(self, page: Page) -> None:
+        give_up = time.monotonic() + 20
+        while not self.messages:
+            assert time.monotonic() < give_up
+            page.wait_for_timeout(20)
+
+    def let_go(self) -> None:
+        self.what = ""
+        messages, self.messages = self.messages, []
+        for message in messages:
+            self.route.send(message)
+
+
+@pytest.mark.parametrize(
+    ("corrected", "writer"),
+    [
+        (corrected, Waiting({"interviewer": [["Why?"], LONG, ["Met\nAnd how?"]]}))
+        for corrected in (False, True)
+    ],
+)
+def test_a_short_interruption_is_sent_once_the_app_is_ready_for_it(
+    whisper: Whisper,
+    spoken: list[str],
+    steps: Steps,
+    page: Page,
+    file: Path,
+    writer: Waiting,
+    corrected: bool,
+) -> None:
+    held = Held(page)
+    page.get_by_role("link", name="Interview").click()
+    page.get_by_label("Speak the questions aloud").check()
+    hearing = listen(page, file)
+    page.get_by_label("Send what I say as soon as I stop").check()
+    box = page.get_by_label("Your answer")
+    box.fill("It is quick.")
+    box.press("Enter")
+    until_said(page, spoken, "Why?", "Right.")
+    expect(page.locator("#voice-state")).to_have_text("Speaking…")
+    held.what = '"state":"listening"'
+    speak(page, whisper, True)
+    expect(hearing).to_have_text("Hearing you: a cash")
+    held.wait(page)  # as if Claude took longer to stop
+    speak(page, whisper, False)
+    page.keyboard.press("Escape")
+    expect(box).to_have_value("a cash")
+    said = page.locator(".you p")
+    expect(said).to_have_count(1)
+    if corrected:
+        box.press_sequentially("e")
+    held.let_go()
+    if corrected:  # then the user sends it
+        expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+        expect(said).to_have_count(1)
+    else:
+        expect(said.last).to_have_text("a cash")
+        expect(page.locator(".claude p").last).to_have_text("And how?")
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_sound_that_arrives_after_the_user_broke_in_is_not_played(
+    spoken: list[str], steps: Steps, page: Page, file: Path
+) -> None:
+    held = Held(page)
+    set_reviewed(file, True)
+    page.reload()
+    start = open_interview(page)
+    page.get_by_label("Speak the questions aloud").check()
+    line = page.locator("#voice-state")
+    expect(line).to_have_text("The voice is on.")
+    page.evaluate("""() => {
+        window.started = 0;
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...from) {
+            window.started++;
+            start.apply(this, from);
+        };
+    }""")
+    start.click()
+    page.wait_for_function("window.started === 1")
+    held.what = '"interrupt"'
+    box = page.get_by_label("Your answer")
+    box.press_sequentially("It")
+    held.wait(page)  # the page does not know yet that the app has stopped
+    held.route.send(json.dumps({"type": "audio", "rate": 8000, "pcm": "AAAA" * 8000}))
+    held.route.send(json.dumps({"type": "note", "message": "after it", "interview": None}))
+    expect(page.locator(".note p")).to_have_text("after it")
+    assert page.evaluate("started") == 1
+    expect(line).to_have_text("The voice is on.")
+    held.let_go()
+    box.press("Enter")
+    page.wait_for_function("window.started === 2")  # the next question
+    expect(line).to_have_text("Speaking…")
 
 
 @pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])

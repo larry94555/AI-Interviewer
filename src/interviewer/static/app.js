@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 57d3740e763d3d1dde203c203c5df489e8ef1a145323c38ee599ed996301ab34
+// Built from web/*.ts by "npm run build": do not edit. Sources: aec7369725fb25a1e2a21c22e1d3c7679f4bb8e82cdb07ae7fc8dbbfa2ece8ff
 
 // api.ts
 var Refused = class extends Error {
@@ -211,6 +211,7 @@ var free = 0;
 var clock = -1;
 var sounds = /* @__PURE__ */ new Set();
 var played = [];
+var brokenOff = false;
 var heard = false;
 var active = () => coming || sounds.size > 0;
 function show2() {
@@ -229,11 +230,14 @@ function change(work) {
   show2();
 }
 function speech(on) {
-  if (on) played = [];
+  if (on) {
+    played = [];
+    brokenOff = false;
+  }
   change(() => coming = on && box.checked);
 }
 function play(audio) {
-  if (!box.checked) return;
+  if (!box.checked || brokenOff) return;
   try {
     const bytes = Uint8Array.from(atob(audio.pcm), (character) => character.charCodeAt(0));
     const samples = Float32Array.from(new Int16Array(bytes.buffer), (sample) => sample / 32768);
@@ -264,6 +268,7 @@ function stop() {
   });
 }
 function bargeIn(by) {
+  brokenOff = true;
   const now = context?.currentTime ?? 0;
   for (const sound of sounds) sound.stop();
   const seconds = played.reduce((sum, { from, to }) => sum + Math.max(0, Math.min(now, to) - from), 0);
@@ -460,14 +465,22 @@ function heard2(message4, brokeIn) {
   }
   if (message4.turn === turn) {
     turn = 0;
-    const send2 = sendFor && sendFor === chat3.toAnswer();
-    sendFor = 0;
-    if (send2) form.requestSubmit();
+    if (sendFor !== NEXT) sendIt();
   }
   show3();
 }
+function sendIt() {
+  const send2 = sendFor && sendFor === chat3.toAnswer();
+  sendFor = 0;
+  if (send2) form.requestSubmit();
+}
 function canAnswer(question2) {
-  if (sendFor === NEXT) sendFor = turn ? question2 : 0;
+  if (sendFor !== NEXT) return;
+  sendFor = question2;
+  if (!turn) sendIt();
+}
+function keepForLater() {
+  if (sendFor === NEXT) sendFor = 0;
 }
 function sendWhenOver(question2) {
   check2 = false;
@@ -604,6 +617,7 @@ function receive(message4) {
       typing();
     } else {
       show4(message4.state, message4.state === "busy" ? "Claude is thinking\u2026" : "");
+      if (message4.state === "failed") keepForLater();
     }
     if (message4.state === "idle") void loadContents();
   } else if (message4.type === "text") {
