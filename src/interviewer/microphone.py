@@ -3,6 +3,9 @@
 The sound comes in all the time while the microphone is on, also while Claude speaks. Each spoken
 answer is a ``SpokenTurn``, and a ``Transcription`` makes the text of it. Nothing here answers a
 question: the page shows the text, and what the user sends is an ordinary ``Answer``.
+
+Whatever fails here, also in the libraries of the models, only switches the microphone off: the
+interview goes on by typing.
 """
 
 import asyncio
@@ -103,6 +106,16 @@ class Listening:
             await self._send(await self._out.get())
 
     def take(self, message: Microphone | Audio | Hold | EndTurn) -> None:
+        try:
+            self._take(message)
+        except Exception as error:  # such as of Silero VAD
+            spoken, self._spoken = self._spoken, None
+            if spoken and spoken.told:  # what was said until now is not lost
+                spoken.transcription.feed(spoken.turn.end())
+                self._work.put_nowait(partial(self._finish, spoken))
+            self._fail(error)
+
+    def _take(self, message: Microphone | Audio | Hold | EndTurn) -> None:
         if isinstance(message, Microphone):
             if message.on and not self._wanted:
                 self._work.put_nowait(self._switch_on)
@@ -132,18 +145,24 @@ class Listening:
             self._loaded = await self._models.get()
             # Each time, so that the user can change it and go on with the same interview.
             self._pause = (await asyncio.to_thread(load_config)).settings.turn_pause_ms / 1000
-        except (SpeechError, ConfigError) as error:
-            self._wanted = False
-            log_event(logging.ERROR, "mic.failed", error=type(error).__name__)
-            self._refuse(str(error))
-            return
-        if not self._wanted or self._spoken:  # switched off meanwhile, or off and on
+            if not self._wanted or self._spoken:  # switched off meanwhile, or off and on
+                return
+            self._spoken = self._next()
+        except Exception as error:
+            self._fail(error)
             return
         self._since = time.perf_counter()
-        self._spoken = self._next()
         seconds = round(self._since - start, 3)
         log_event(logging.INFO, "mic.on", pause=self._pause, seconds=seconds)
         self._out.put_nowait(Microphone(on=True))
+
+    def _fail(self, error: Exception) -> None:
+        self._wanted = False
+        # The detail only for what has no message for the user. It never has what was said.
+        known = isinstance(error, SpeechError | ConfigError)
+        detail = {} if known else {"detail": str(error)}
+        log_event(logging.ERROR, "mic.failed", error=type(error).__name__, **detail)
+        self._refuse(str(error) if known else "the speech models failed. The log says more")
 
     def _refuse(self, why: str) -> None:
         self._out.put_nowait(Error(message=f"The microphone is off: {why}"))
@@ -183,6 +202,7 @@ class Listening:
                 return
             self._work.put_nowait(partial(self._finish, spoken))
             sound = spoken.turn.rest  # the next answer begins with it
+            self._spoken = None  # in case that the next one fails
             self._spoken = self._next()
 
     def _tell(self, spoken: _Spoken) -> None:
@@ -192,8 +212,12 @@ class Listening:
         try:
             heard = await spoken.transcription.finish()
             text, complete = heard.text, heard.complete
-        except SpeechError as error:
-            self._out.put_nowait(Error(message=str(error)))
+        except Exception as error:
+            known = isinstance(error, SpeechError)
+            if not known:  # else it is logged already
+                log_event(logging.ERROR, "mic.text_failed", error=type(error).__name__)
+            why = str(error) if known else "What you said could not be turned into text."
+            self._out.put_nowait(Error(message=why))
             text, complete = spoken.text, False
         last = Heard(turn=spoken.number, text=text, final=True, complete=complete)
         self._out.put_nowait(last)

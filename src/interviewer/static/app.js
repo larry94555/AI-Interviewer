@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 1d411ba4ad1e28bb36b579a3b06cc841336bd74f07e8aa6e2155cc47c3630b76
+// Built from web/*.ts by "npm run build": do not edit. Sources: 73ddcbd723d21b8dd00a14905c6aba0f89e4527eced281359401a2700af5e01f
 
 // api.ts
 var Refused = class extends Error {
@@ -44,12 +44,13 @@ async function open(hear, lost) {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
   });
-  const context = new AudioContext({ sampleRate: RATE });
+  let context;
   const close2 = () => {
     for (const track of stream.getTracks()) track.stop();
-    void context.close();
+    void context?.close();
   };
   try {
+    context = new AudioContext({ sampleRate: RATE });
     const address2 = URL.createObjectURL(new Blob([COLLECT], { type: "text/javascript" }));
     await context.audioWorklet.addModule(address2);
     URL.revokeObjectURL(address2);
@@ -153,6 +154,7 @@ function hold(on) {
 function heard(message4) {
   if (form.hidden) return;
   if (!message4.final) {
+    if (message4.turn < turn) return;
     if (message4.turn > turn && sendSpoken.checked && !input.value.trim()) sendFor ||= chat.toAnswer();
     turn = message4.turn;
     text = message4.text;

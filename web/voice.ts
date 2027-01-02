@@ -108,6 +108,7 @@ function hold(on: boolean): void {
 export function heard(message: Heard): void {
   if (form.hidden) return; // the interview is over
   if (!message.final) {
+    if (message.turn < turn) return; // its text is still being made, but the user goes on already
     // Only what is said after the question, and not when the user has written something.
     if (message.turn > turn && sendSpoken.checked && !input.value.trim()) sendFor ||= chat.toAnswer();
     turn = message.turn;

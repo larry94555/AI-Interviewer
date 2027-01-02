@@ -24,12 +24,13 @@ export async function open(hear: (pcm: string) => void, lost: () => void): Promi
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   });
-  const context = new AudioContext({ sampleRate: RATE });
+  let context: AudioContext | undefined;
   const close = () => {
     for (const track of stream.getTracks()) track.stop();
-    void context.close();
+    void context?.close();
   };
   try {
+    context = new AudioContext({ sampleRate: RATE });
     const address = URL.createObjectURL(new Blob([COLLECT], { type: "text/javascript" }));
     await context.audioWorklet.addModule(address);
     URL.revokeObjectURL(address);

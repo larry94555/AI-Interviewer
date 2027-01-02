@@ -30,7 +30,7 @@ from test_regenerate import Writer, below, content_dir, workspace  # noqa: F401 
 from test_results import write_results
 from test_tree_edit import Json
 
-from interviewer import microphone
+from interviewer import microphone, speech
 from interviewer.model import ModelError
 from interviewer.pipeline import Pipeline
 from interviewer.server import HOST, new_server
@@ -870,12 +870,25 @@ class Whisper:
     complete = True
     talking = False  # the last sound that the app got was no silence
 
+    broken = False  # the voice detection
+
     def chance(self, frame: bytes) -> float:
+        if self.broken:
+            raise RuntimeError("ONNX")
         self.talking = any(frame)
         return float(self.talking)
 
+    def __init__(self) -> None:
+        self.may_answer = threading.Event()
+        self.may_answer.set()
+        self.waits = threading.Event()
+
     def hear(self, sound: bytes, terms: str) -> Heard:
-        return Heard(self.words, self.complete)
+        heard = Heard(self.words, self.complete)
+        if not self.may_answer.is_set():
+            self.waits.set()
+            self.may_answer.wait(30)
+        return heard
 
 
 @pytest.fixture
@@ -888,15 +901,20 @@ def whisper(monkeypatch: pytest.MonkeyPatch) -> Whisper:
     return whisper
 
 
-def listen(page: Page, file: Path, question: str = "Why?") -> Locator:
-    """Begin an interview and turn the microphone on. Gives the line that shows what is heard."""
+def begin_to_speak(page: Page, file: Path) -> None:
+    """Begin an interview, and press the button of the microphone."""
     set_reviewed(file, True)
     page.add_init_script(FAKE_MICROPHONE)
     page.reload()
     open_interview(page).click()
-    expect(page.locator(".claude p")).to_have_text(question)
+    expect(page.locator(".claude p")).to_have_text("Why?")
     expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
     page.get_by_role("button", name="Turn on the microphone").click()
+
+
+def listen(page: Page, file: Path) -> Locator:
+    """The same, until it is on. Gives the line that shows what is heard."""
+    begin_to_speak(page, file)
     line = page.locator("#hearing")
     expect(line).to_have_text("The microphone is on. Just speak.")
     return line
@@ -1001,3 +1019,89 @@ def test_the_page_says_why_there_is_no_microphone(
     page.get_by_role("button", name="Turn on the microphone").click()
     expect(page.locator(".problem-note p")).to_contain_text("the microphone: denied")
     expect(page.get_by_role("button", name="Turn on the microphone")).to_be_enabled()
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_an_answer_waits_for_what_is_said_before_its_first_part_is_text(
+    whisper: Whisper,
+    steps: Steps,
+    page: Page,
+    file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(speech, "LIMIT", 60.0)  # Whisper is as slow as the test wants
+    line = listen(page, file)
+    page.get_by_label("Send what I say as soon as I stop").check()
+    speak(page, whisper, True)
+    expect(line).to_have_text("Hearing you: a cash")
+    whisper.words = "a cache"  # so the first part still changes, once the second has begun
+    whisper.may_answer.clear()
+    while not whisper.waits.is_set():
+        page.wait_for_timeout(20)
+    speak(page, whisper, False)
+    page.keyboard.press("Escape")
+    speak(page, whisper, True)
+    expect(line).to_have_text("Hearing you: …")  # the second part, without text so far
+    whisper.may_answer.set()
+    box = page.get_by_label("Your answer")
+    expect(box).to_have_value("a cache")
+    expect(line).to_contain_text("Hearing you")
+    said = page.locator(".you p")
+    expect(said).to_have_count(0)  # the user still speaks
+    speak(page, whisper, False)
+    page.keyboard.press("Escape")
+    expect(said).to_have_text("a cache a cache")
+    expect(box).to_have_value("")
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_the_interview_goes_on_by_typing_when_the_voice_detection_fails(
+    whisper: Whisper, steps: Steps, page: Page, file: Path
+) -> None:
+    line = listen(page, file)
+    speak(page, whisper, True)
+    expect(line).to_have_text("Hearing you: a cash")
+    whisper.broken = True  # while the user speaks
+    problem = page.locator(".problem-note p")
+    expect(problem).to_contain_text("The microphone is off: the speech models failed.")
+    box = page.get_by_label("Your answer")
+    expect(box).to_have_value("a cash")  # what was said until then
+    box.fill("typed")
+    box.press("Enter")
+    expect(page.locator(".you p")).to_have_text("typed")
+    expect(page.locator(".claude p").last).to_have_text("And how?")
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_the_interview_goes_on_by_typing_when_the_microphone_cannot_start(
+    whisper: Whisper, steps: Steps, page: Page, file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken() -> None:
+        raise RuntimeError("no model")
+
+    monkeypatch.setattr(microphone, "load_vad", broken)
+    begin_to_speak(page, file)
+    problem = page.locator(".problem-note p")
+    expect(problem).to_contain_text("The microphone is off: the speech models failed.")
+    button = page.get_by_role("button", name="Turn on the microphone")
+    expect(button).to_be_enabled()
+
+    # The browser gives the microphone, but then cannot take its sound.
+    page.evaluate(
+        """() => {
+          const open = navigator.mediaDevices.getUserMedia;
+          navigator.mediaDevices.getUserMedia = async () => (window.given = await open());
+          const Real = AudioContext;
+          window.AudioContext = function (options) {
+            if (options) throw new Error("no sound here");
+            return new Real();
+          };
+        }"""
+    )
+    button.click()
+    expect(problem.last).to_contain_text("no sound here")
+    assert page.evaluate("given.getTracks().map((track) => track.readyState)") == ["ended"]
+    box = page.get_by_label("Your answer")
+    box.fill("typed")
+    box.press("Enter")
+    expect(page.locator(".claude p").last).to_have_text("And how?")

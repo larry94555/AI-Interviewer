@@ -256,3 +256,56 @@ def test_the_page_reaches_it_over_its_connection() -> None:
         while not (heard := websocket.receive_json())["final"]:
             pass
         assert heard["text"] == "5"
+
+
+def test_a_failure_of_the_voice_detection_only_switches_it_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def chance(frame: bytes) -> float:
+        if frame[0] == 1:
+            raise RuntimeError("ONNX")
+        return float(any(frame))
+
+    def cannot_load() -> None:
+        raise ImportError("no module")
+
+    async def script(page: Page) -> None:
+        for name, works in (("load_vad", lambda: lambda: chance), ("load_speech", fake)):
+            monkeypatch.setattr(microphone, name, cannot_load)
+            page.take(ON)
+            assert isinstance(await page.next(), Error) and await page.next() == OFF
+            monkeypatch.setattr(microphone, name, works)
+        await switched_on(page)
+        page.take(sound(SPEECH, 0.5))
+        await page.heard(1)
+        page.take(sound(b"\x01\x01", 0.5))
+        error = await page.next()
+        assert isinstance(error, Error) and "speech models failed" in error.message
+        assert await page.next() == OFF
+        # Whisper hears also what came after the piece that it failed on.
+        assert await page.heard(1, final=True) == Heard(turn=1, text="9", final=True)
+        await switched_on(page)  # and it can be tried again
+
+    def fake() -> Recognizer:
+        return Recognizer(loud)
+
+    talk(script)
+
+
+def test_an_unexpected_failure_of_whisper_ends_nothing(
+    fake_models: Callable[[Any], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def hear(heard: bytes, terms: str) -> Text:
+        raise RuntimeError("unexpected")
+
+    async def script(page: Page) -> None:
+        await switched_on(page)
+        page.take(sound(SPEECH, 0.5))
+        page.take(EndTurn())
+        await page.heard(1)
+        error = await page.next()
+        assert error == Error(message="What you said could not be turned into text.")
+        assert await page.heard(1, final=True) == Heard(turn=1, text="", final=True, complete=False)
+
+    fake_models(hear)
+    talk(script)
