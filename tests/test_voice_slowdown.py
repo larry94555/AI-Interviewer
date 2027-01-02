@@ -49,6 +49,7 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bench, "browser_busy", lambda: busy("The tab"))
 
 
+@pytest.mark.alone
 @pytest.mark.usefixtures("fakes")
 def test_each_load_is_measured_by_itself_and_with_the_other(
     full_speed: list[bool], tmp_path: Path, capsys: pytest.CaptureFixture[str]
