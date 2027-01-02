@@ -30,11 +30,12 @@ from test_regenerate import Writer, below, content_dir, workspace  # noqa: F401 
 from test_results import write_results
 from test_tree_edit import Json
 
-from interviewer import microphone, speech
+from interviewer import microphone, server, speech
 from interviewer.model import ModelError
 from interviewer.pipeline import Pipeline
 from interviewer.server import HOST, new_server
 from interviewer.speech import Heard, Recognizer
+from interviewer.voice import VoiceError
 
 
 @pytest.fixture(scope="module")
@@ -1132,3 +1133,91 @@ def test_what_arrives_after_the_microphone_is_off_is_not_sent_by_itself(
     connections[-1].send(json.dumps({**late, "text": "half an answer", "final": True}))
     expect(page.get_by_label("Your answer")).to_have_value("half an answer")
     expect(page.locator(".you p")).to_have_count(0)
+
+
+@pytest.fixture
+def spoken(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What the voice said. Each sentence takes a minute, or no time at all if it is "Bye?"."""
+    spoken: list[str] = []
+
+    def speak(sentence: str) -> tuple[bytes, int]:
+        spoken.append(sentence)
+        return bytes(2 * 8000 * (0 if sentence == "Bye?" else 60) + 2), 8000
+
+    monkeypatch.setattr(server, "load_voice", lambda folder: speak)
+    return spoken
+
+
+def until_said(page: Page, spoken: list[str], *sentences: str) -> None:
+    give_up = time.monotonic() + 20
+    while spoken != list(sentences):
+        assert time.monotonic() < give_up, spoken
+        page.wait_for_timeout(20)
+
+
+@pytest.mark.parametrize(
+    "writer", [FakeModelClient({"interviewer": [["Hello. ", "Why?"], ["Met\nBye?"], *ANSWERED]})]
+)
+def test_the_questions_are_spoken_until_the_user_answers(
+    spoken: list[str], steps: Steps, page: Page, file: Path, writer: FakeModelClient
+) -> None:
+    set_reviewed(file, True)
+    start = open_interview(page)
+    box = page.get_by_label("Speak the questions aloud")
+    line = page.locator("#voice-state")
+    expect(box).not_to_be_checked()
+    expect(line).to_have_text("")
+    box.check()
+    expect(line).to_have_text("The voice is on.")
+    page.reload()
+    expect(box).to_be_checked()  # the browser remembers it
+    expect(line).to_have_text("The voice is on.")
+    start.click()
+    answer = page.get_by_label("Your answer")
+    send = page.get_by_role("button", name="Send", exact=True)
+    expect(line).to_have_text("Speaking…")
+    expect(send).to_be_enabled()  # the user can answer before it is done
+    until_said(page, spoken, "Hello.", "Why?")
+    answer.fill("It is quick.")
+    answer.press("Enter")
+    expect(page.locator(".claude p").last).to_have_text("Bye?")
+    until_said(page, spoken, "Hello.", "Why?", "Bye?")
+    expect(line).to_have_text("The voice is on.")  # it was stopped, and "Bye?" is over
+    expect(send).to_be_enabled()
+    answer.fill("Really.")
+    answer.press("Enter")
+    expect(line).to_have_text("Speaking…")
+    box.uncheck()
+    expect(line).to_have_text("")
+    page.reload()
+    expect(box).not_to_be_checked()
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_what_the_microphone_hears_while_the_voice_speaks_is_not_sent_by_itself(
+    whisper: Whisper, spoken: list[str], steps: Steps, page: Page, file: Path
+) -> None:
+    page.get_by_role("link", name="Interview").click()
+    page.get_by_label("Speak the questions aloud").check()
+    hearing = listen(page, file)
+    expect(page.locator("#voice-state")).to_have_text("Speaking…")
+    page.get_by_label("Send what I say as soon as I stop").check()
+    speak(page, whisper, True)
+    expect(hearing).to_have_text("Hearing you: a cash")
+    speak(page, whisper, False)
+    page.keyboard.press("Escape")
+    expect(page.get_by_label("Your answer")).to_have_value("a cash")
+    expect(page.locator(".you p")).to_have_count(0)
+
+
+def test_the_page_says_why_there_is_no_voice(page: Page, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(folder: Path) -> None:
+        raise VoiceError("no download")
+
+    monkeypatch.setattr(server, "load_voice", fail)
+    open_interview(page)
+    box = page.get_by_label("Speak the questions aloud")
+    box.click()
+    expect(page.locator(".problem-note p")).to_have_text("The voice is off: no download")
+    expect(box).not_to_be_checked()
+    expect(page.locator("#voice-state")).to_have_text("")

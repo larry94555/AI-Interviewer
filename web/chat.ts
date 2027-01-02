@@ -3,8 +3,9 @@
 import { ask, explain } from "./api";
 import { element, find } from "./dom";
 import type { ClientMessage, ServerMessage, State } from "./protocol";
-import * as voice from "./voice";
 import { follow } from "./results";
+import * as speaker from "./speaker";
+import * as voice from "./voice";
 
 const TYPING_MS = 5000; // well below the silence after which the interview goes on
 
@@ -73,8 +74,14 @@ function typing(): void {
   tell({ type: "typing", question });
 }
 
+/** Else the time that the voice needs for a question counts as silence too. */
+function playing(): void {
+  if (state === "listening") tell({ type: "playing", question });
+}
+
 function tick(): void {
   typing();
+  if (speaker.playing()) playing();
   if (state === "listening" && status.textContent !== timeLeft()) status.textContent = timeLeft();
 }
 
@@ -93,10 +100,12 @@ async function loadContents(): Promise<void> {
 
 export function connected(now: WebSocket): void {
   socket = now;
+  speaker.connected();
 }
 
 export function disconnected(): void {
   socket = null;
+  speaker.disconnected();
   if (state !== "idle") {
     add("problem-note", "App", "The connection to the app was lost, so the interview is over. What was said until then is saved.");
   }
@@ -130,6 +139,12 @@ export function receive(message: ServerMessage): void {
     }
   } else if (message.type === "microphone") {
     voice.switched(message.on);
+  } else if (message.type === "voice") {
+    speaker.switched(message.on);
+  } else if (message.type === "audio") {
+    speaker.play(message);
+  } else if (message.type === "interrupt") {
+    speaker.stop();
   } else if (message.type === "heard") {
     voice.heard(message);
     typing();
@@ -172,9 +187,11 @@ finish.addEventListener("click", () => {
 
 voice.start({
   tell,
-  toAnswer: () => (state === "listening" ? question : 0),
+  // While the voice speaks, the question is not complete, and the microphone may hear the voice.
+  toAnswer: () => (state === "listening" && !speaker.playing() ? question : 0),
   problem: (message) => void add("problem-note", "App", message),
 });
+speaker.start(tell, playing);
 input.addEventListener("input", typing);
 setInterval(tick, TYPING_MS);
 input.addEventListener("keydown", (event) => {

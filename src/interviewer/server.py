@@ -34,6 +34,7 @@ from interviewer.config import ConfigError, Settings
 from interviewer.controller import Controller
 from interviewer.ingest import ContentError
 from interviewer.interview_store import InterviewError
+from interviewer.jobs import Once
 from interviewer.logs import log_event
 from interviewer.microphone import Listening, SpeechModels
 from interviewer.model import ModelClient
@@ -43,11 +44,13 @@ from interviewer.protocol import (
     Audio,
     EndTurn,
     Error,
+    Finish,
     Hello,
     Hold,
     Interrupt,
     Microphone,
     ServerMessage,
+    Voice,
     client_message,
 )
 from interviewer.regenerate import Regeneration, RegenerationRequest, Regenerator
@@ -78,6 +81,7 @@ from interviewer.tree_edit import (
     save_edit,
     tree_names,
 )
+from interviewer.voice import Speak, Speaking, load_voice
 
 HOST = "127.0.0.1"
 STATIC = Path(__file__).parent / "static"
@@ -125,7 +129,8 @@ def create_app(
     _add_settings_api(app, settings)
     _add_results_api(app, settings.interviews_dir, pipeline)
     new_controller = partial(Controller, settings, models, new_client, pipeline.start)
-    app.add_api_websocket_route("/ws", partial(_talk, new_controller, SpeechModels()))
+    voice = Once(lambda: load_voice(settings.voice_models_dir))
+    app.add_api_websocket_route("/ws", partial(_talk, new_controller, SpeechModels(), voice))
     app.mount("/", StaticFiles(directory=STATIC, html=True))
     return app
 
@@ -241,6 +246,7 @@ async def _always_check_for_a_new_version(
 async def _talk(
     new_controller: Callable[[Callable[[ServerMessage], Awaitable[None]]], Controller],
     speech_models: SpeechModels,
+    voice: Once[Speak],
     websocket: WebSocket,
 ) -> None:
     if not _from_the_page(websocket):
@@ -251,7 +257,13 @@ async def _talk(
     await websocket.accept()
     log_event(logging.INFO, "ws.connect")
     send = partial(_send, websocket)
-    controller = new_controller(send)
+    speaking = Speaking(voice, send)
+
+    async def say(message: ServerMessage) -> None:
+        await send(message)
+        await speaking.follow(message)
+
+    controller = new_controller(say)
     microphone = Listening(speech_models, controller.key_terms, send)
 
     async def interview() -> None:
@@ -259,14 +271,16 @@ async def _talk(
         await controller.run()
 
     interviewing = asyncio.create_task(interview())
-    reading = asyncio.create_task(_read_all(websocket, controller, microphone, send))
+    reading = asyncio.create_task(_read_all(websocket, controller, microphone, speaking, send))
     listening = asyncio.create_task(microphone.run())
-    tasks = (interviewing, reading, listening)
+    voicing = asyncio.create_task(speaking.run())
+    tasks = (interviewing, reading, listening, voicing)
     try:
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
         reading.cancel()
         listening.cancel()
+        voicing.cancel()
         controller.close()  # which ends ``interviewing``
         try:
             await asyncio.wait(tasks)
@@ -283,6 +297,7 @@ async def _read_all(
     websocket: WebSocket,
     controller: Controller,
     microphone: Listening,
+    speaking: Speaking,
     send: Callable[[ServerMessage], Awaitable[None]],
 ) -> None:
     """Read all the time: else a page that is closed is only noticed when something is sent."""
@@ -297,9 +312,13 @@ async def _read_all(
             continue
         if isinstance(message, Microphone | Audio | Hold | EndTurn):
             microphone.take(message)
-        elif isinstance(message, Interrupt):  # it comes with the voice of the interviewer
+        elif isinstance(message, Voice):
+            await speaking.switch(message.on)
+        elif isinstance(message, Interrupt):  # it comes with barge in (roadmap R61)
             await send(Error(message=f"The app cannot do anything with {message.type} yet."))
         else:
+            if isinstance(message, Finish):
+                await speaking.stop()
             await controller.take(message)
 
 

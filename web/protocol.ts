@@ -2,8 +2,9 @@
 // src/interviewer/protocol.py holds the same messages, and says what each is for: change both together.
 
 type Text = { type: "text"; text: string };
-type Audio = { type: "audio"; rate: number; pcm: string }; // pcm is base64
+export type Audio = { type: "audio"; rate: number; pcm: string }; // pcm is base64
 type Microphone = { type: "microphone"; on: boolean };
+type Voice = { type: "voice"; on: boolean };
 type Interrupt = { type: "interrupt" };
 
 export type State = {
@@ -20,11 +21,13 @@ export type ClientMessage =
   | { type: "start"; content: string }
   | { type: "answer"; text: string; question: number }
   | { type: "typing"; question: number }
+  | { type: "playing"; question: number }
   | { type: "retry" }
   | { type: "finish" }
   | Microphone
   | { type: "hold"; on: boolean }
   | { type: "end_turn" }
+  | Voice
   | Audio
   | Interrupt;
 export type ServerMessage =
@@ -34,6 +37,7 @@ export type ServerMessage =
   | { type: "end" }
   | Microphone
   | Heard
+  | Voice
   | Audio
   | Interrupt
   | { type: "note"; message: string; interview: string | null }

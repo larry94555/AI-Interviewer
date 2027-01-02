@@ -64,6 +64,14 @@ class Typing(_Message):
     question: int  # as in ``Answer``
 
 
+class Playing(_Message):
+    """From the page, every few seconds while the voice still speaks, and when it is done: the user
+    needs no time to think before that."""
+
+    type: Literal["playing"] = "playing"
+    question: int  # as in ``Answer``
+
+
 class Retry(_Message):
     """From the page: try again what failed (``State`` "failed")."""
 
@@ -112,6 +120,14 @@ class Microphone(_Message):
     on, or it is off although the user wanted it on. An ``Error`` before that says why."""
 
     type: Literal["microphone"] = "microphone"
+    on: bool
+
+
+class Voice(_Message):
+    """From the page: the user wants to hear the interviewer, or not. From the server: the voice is
+    ready, or it is off although the user wanted it. An ``Error`` before that says why."""
+
+    type: Literal["voice"] = "voice"
     on: bool
 
 
@@ -165,9 +181,22 @@ class Error(_Message):
 
 
 ClientMessage = Annotated[
-    Start | Answer | Typing | Retry | Finish | Microphone | Audio | Hold | EndTurn | Interrupt,
+    Start
+    | Answer
+    | Typing
+    | Playing
+    | Retry
+    | Finish
+    | Microphone
+    | Audio
+    | Hold
+    | EndTurn
+    | Voice
+    | Interrupt,
     Field(discriminator="type"),
 ]
-ServerMessage = Hello | State | Text | End | Microphone | Heard | Audio | Interrupt | Note | Error
+ServerMessage = (
+    Hello | State | Text | End | Microphone | Heard | Voice | Audio | Interrupt | Note | Error
+)
 
 client_message: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)

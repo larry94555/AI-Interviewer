@@ -1,4 +1,4 @@
-"""Work that runs side by side, such as several Claude sessions."""
+"""Work that runs side by side, such as several Claude sessions or the loading of a model."""
 
 import asyncio
 from collections.abc import Callable, Coroutine, Iterable
@@ -6,6 +6,20 @@ from typing import Any
 
 from interviewer.model import ModelError
 from interviewer.usage import CapReached
+
+
+class Once[Loaded]:
+    """What takes long to load: loaded in a thread when it is first needed, and then kept."""
+
+    def __init__(self, load: Callable[[], Loaded]) -> None:
+        self._load = load
+        self._loading: asyncio.Task[Loaded] | None = None
+
+    async def get(self) -> Loaded:
+        if not self._loading or (self._loading.done() and self._loading.exception()):
+            self._loading = asyncio.create_task(asyncio.to_thread(self._load))
+        # Shielded: a page that is closed meanwhile does not stop it for the next one.
+        return await asyncio.shield(self._loading)
 
 
 async def together(jobs: list[Coroutine[Any, Any, None]]) -> None:

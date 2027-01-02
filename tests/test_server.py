@@ -208,4 +208,4 @@ def test_both_sides_know_the_same_messages() -> None:
     page = (folder / "web" / "protocol.ts").read_text("utf-8")
     types = set(re.findall(r'type: Literal\["(\w+)"\]', python))
     assert types == set(re.findall(r'type: "(\w+)"', page))
-    assert len(types) == 17
+    assert len(types) == 19

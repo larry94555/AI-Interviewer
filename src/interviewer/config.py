@@ -51,6 +51,10 @@ class Settings:
         return self.data_dir / "interviews"
 
     @property
+    def voice_models_dir(self) -> Path:
+        return self.data_dir / "voice" / "models"  # where the voice spike has them too
+
+    @property
     def harness_file(self) -> Path:
         return self.data_dir / "harness" / "results.jsonl"
 
