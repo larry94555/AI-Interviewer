@@ -23,6 +23,7 @@ export type Heard = {
   turn: number;
   text: string;
   final: boolean;
+  paused: boolean;
   complete: boolean;
   control: Control | null;
 };
@@ -30,6 +31,7 @@ export type Heard = {
 export type ClientMessage =
   | { type: "start"; content: string }
   | { type: "answer"; text: string; question: number }
+  | { type: "prepare"; text: string; question: number }
   | { type: "typing"; question: number }
   | { type: "playing"; question: number }
   | { type: "retry" }

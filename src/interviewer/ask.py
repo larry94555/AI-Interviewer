@@ -32,7 +32,7 @@ ATTEMPTS = 2
 MAX_SOURCE_CHARS = 4_000
 
 # For ``create_interview``. Change it with any change to what Claude is told below.
-PROMPTS_VERSION = "interviewer-5"
+PROMPTS_VERSION = "interviewer-6"
 
 SYSTEM_PROMPT = """\
 You interview a person to find out how well they understand some content, such as a code \
@@ -218,6 +218,14 @@ class Interviewer:
         self._session = session
         self._claims = {claim.id: claim for _, topic in tree.walk() for claim in topic.claims}
         self._sources = sources
+        self._not_shown = False
+
+    def last_was_not_shown(self) -> None:
+        """The last turn was prepared for an answer that was not the whole one, see ``Draft``.
+
+        It is still in the session, so Claude must know that it does not count.
+        """
+        self._not_shown = True
 
     def first_question(self, move: Move, refused: str = "") -> AsyncGenerator[str | Asked]:
         """Stream the greeting with the question, then one ``Asked``.
@@ -305,6 +313,9 @@ class Interviewer:
         ``verdicts``: what the first line can be. None if there is no answer to grade.
         ``last``: the grades after which the interview is over, so that no question follows.
         """
+        if self._not_shown:
+            prompt = f"{_NOT_SHOWN}\n\n{prompt}"
+            self._not_shown = False
         start = time.perf_counter()
         log_event(logging.INFO, "ask.turn.start", claims=claims, chars=len(prompt))
         verdict: Grade | Step | None = None
@@ -405,6 +416,12 @@ _ASKED: dict[Step | None, str] = {
     "Follow up": "You then asked this follow up:",
     "Rephrase": "You then asked it in other words:",
 }
+
+
+_NOT_SHOWN = (
+    "The person never saw your last message, because their answer was not complete yet. Forget its "
+    "grade and its question. What follows has the whole answer."
+)
 
 
 def _cut_off(heard: str) -> str:

@@ -59,6 +59,14 @@ class Answer(_Message):
     question: int  # of the ``State`` that it answers: a late one must not answer the next question
 
 
+class Prepare(_Message):
+    """From the page: what the user has said is the answer, unless they go on or change it."""
+
+    type: Literal["prepare"] = "prepare"
+    text: str  # as it would be in ``Answer``
+    question: int  # as in ``Answer``
+
+
 class Typing(_Message):
     """From the page, every few seconds while there is an answer that is not sent yet."""
 
@@ -166,6 +174,7 @@ class Heard(_Message):
     turn: int  # the number of the spoken answer
     text: str  # all of the turn so far
     final: bool = False
+    paused: bool = False  # not final, but the text has all that was said until now
     complete: bool = True  # False: some of the final text can be missing
     control: Control | None = None  # the final text is this control, and no answer
 
@@ -218,6 +227,7 @@ class Error(_Message):
 ClientMessage = Annotated[
     Start
     | Answer
+    | Prepare
     | Typing
     | Playing
     | Retry

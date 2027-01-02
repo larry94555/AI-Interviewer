@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: 69fe4e88fe34484c6e8945cc3a247fe3d12c2e80c8241af1392ec88d6189407d
+// Built from web/*.ts by "npm run build": do not edit. Sources: a59f2f896b16bbe620085507f0f4c98d28ae22c6415188facef02ddc1200e860
 
 // api.ts
 var Refused = class extends Error {
@@ -447,6 +447,7 @@ function hold(on) {
   chat3.tell({ type: "hold", on });
   show3();
 }
+var withBox = (said) => [input.value.trimEnd(), said].filter(Boolean).join(" ");
 function heard2(message4, brokeIn) {
   if (form.hidden) return;
   if (!message4.final) {
@@ -456,6 +457,8 @@ function heard2(message4, brokeIn) {
     turn = message4.turn;
     text = message4.text;
     show3();
+    const question2 = chat3.toAnswer();
+    if (message4.paused && question2) chat3.tell({ type: "prepare", text: withBox(text), question: question2 });
     return;
   }
   if (message4.control && isControl(message4, message4.control)) {
@@ -464,7 +467,7 @@ function heard2(message4, brokeIn) {
     show3();
     return;
   }
-  if (message4.text) input.value = [input.value.trimEnd(), message4.text].filter(Boolean).join(" ");
+  if (message4.text) input.value = withBox(message4.text);
   if (!message4.complete) {
     check2 = true;
     sendFor = 0;

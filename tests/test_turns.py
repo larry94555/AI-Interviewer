@@ -238,3 +238,21 @@ def test_seconds_must_be_a_number(wrong: str, capsys: pytest.CaptureFixture[str]
     with pytest.raises(SystemExit):
         main(["transcribe", "a.wav", f"--end-at={wrong}"])
     assert "must be a number of seconds" in capsys.readouterr().err
+
+
+def test_the_user_may_be_done_before_the_turn_is_over() -> None:
+    for pause, maybe in ((2.5, 1.0), (0.8, 0.4)):
+        turn = made_up(pause)
+        turn.feed(frames(0, 5))
+        assert not turn.paused  # nothing was said
+        for _ in range(2):
+            turn.feed(frames(90, 1) + frames(0, maybe - 0.1))
+            assert not turn.paused
+            turn.feed(frames(0, 0.2))
+            assert turn.paused
+        turn.hold(True)
+        turn.feed(frames(0, 5))
+        assert not turn.paused
+        turn.hold(False)
+        turn.feed(frames(0, 5))
+        assert turn.over and not turn.paused

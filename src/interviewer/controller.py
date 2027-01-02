@@ -7,7 +7,7 @@ the interview goes on.
 import asyncio
 import logging
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
 from contextlib import AsyncExitStack, aclosing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -27,6 +27,7 @@ from interviewer.ask import (
     system_prompt,
 )
 from interviewer.config import SETTINGS, ConfigError, Settings, load_config
+from interviewer.draft import MAX_DRAFTS, Draft, interrupt
 from interviewer.ingest import ContentError
 from interviewer.interview_store import (
     EndReason,
@@ -41,7 +42,7 @@ from interviewer.interview_store import (
 from interviewer.logs import log_event
 from interviewer.model import ModelClient, ModelError, ModelSession
 from interviewer.model_config import ModelConfig
-from interviewer.policy import POLICIES, PolicyRun
+from interviewer.policy import POLICIES, Move, PolicyRun
 from interviewer.protocol import (
     Answer,
     End,
@@ -49,6 +50,7 @@ from interviewer.protocol import (
     Finish,
     Note,
     Playing,
+    Prepare,
     Retry,
     ServerMessage,
     Start,
@@ -148,7 +150,9 @@ class Controller:
         interview = create_interview(settings, self._models, content, PROMPTS_VERSION, questions)
         return interview, claim_sources(settings.content_dir / content, interview.tree)
 
-    async def take(self, message: Start | Answer | Typing | Playing | Retry | Finish) -> None:
+    async def take(
+        self, message: Start | Answer | Prepare | Typing | Playing | Retry | Finish
+    ) -> None:
         """A message of the page, which can come at any time."""
         if isinstance(message, Start):
             if self._idle:  # until the last interview is over, not only until this one began
@@ -162,6 +166,8 @@ class Controller:
             self._live.stop("user")
         elif isinstance(message, Retry):
             self._live.retry.set()
+        elif isinstance(message, Prepare):
+            self._live.prepare(message.text, message.question)
         elif isinstance(message, Typing):
             self._live.typing(message.question)
         elif isinstance(message, Playing):
@@ -221,14 +227,6 @@ class _Spoken:
         return self.asked.text
 
 
-async def _interrupt(session: ModelSession) -> None:
-    """If it cannot be stopped, what it still writes is only not used."""
-    try:
-        await session.interrupt()
-    except Exception as error:
-        log_event(logging.ERROR, "bargein.claude_goes_on", error=type(error).__name__)
-
-
 class LiveInterview:
     """One interview, from its first question to its saved end. Its messages go to ``send``."""
 
@@ -275,6 +273,9 @@ class LiveInterview:
         self._stopping: asyncio.Task[None] | None = None  # which is then on its way to Claude
         self._unsaved: InterviewError | None = None  # why something said could not be saved
         self._listener = Listener(self._said, self._prompt, SILENCE_SECONDS)
+        # To prepare the reply to an answer: what gives the exchanges with it, and the next moves.
+        self._ahead: tuple[Callable[[str], list[Exchange]], dict[Grade, Move | None]] | None = None
+        self._draft: Draft | None = None  # the last one for this question
 
     @property
     def tree(self) -> TopicTree:
@@ -297,6 +298,20 @@ class LiveInterview:
         self._listening = None
         self._said.put_nowait(answer.strip())
         return True
+
+    def prepare(self, answer: str, question: int) -> None:
+        """Let Claude reply to this already. It counts only if it becomes the answer."""
+        if question != self._listening or not self._ahead or not self._open or self._reason:
+            return
+        with_answer, moves = self._ahead
+        exchanges = with_answer(answer.strip())
+        before = self._draft
+        if before and (before.exchanges == exchanges or before.number >= MAX_DRAFTS):
+            return
+        if self._now() < self._deadline:  # else no other question comes
+            session, interviewer = self._open
+            turn = interviewer.next_question(exchanges, moves)
+            self._draft = Draft(session, interviewer, exchanges, turn, before)
 
     def repeat(self, question: int, *, aloud: bool) -> str:
         """See ``Controller``. ``aloud``: it will be spoken, and not only looked up."""
@@ -329,7 +344,9 @@ class LiveInterview:
         if self._cut_at is None:
             self._cut_at = spoken
             if self._writing:
-                self._stopping = asyncio.create_task(_interrupt(self._writing))
+                self._stopping = asyncio.create_task(
+                    interrupt(self._writing, "bargein.claude_goes_on")
+                )
         return bool(self._writing)
 
     def stop(self, reason: EndReason) -> None:
@@ -400,18 +417,20 @@ class LiveInterview:
         self._deadline = self._now() + info.minutes * MINUTE
         exchanges: list[Exchange] = []  # about the current claim
         while True:
+            moves = policy.next_moves()
+            with_answer = partial(self._with_answer, exchanges, move.claim_id, spoken)
+            self._ahead = with_answer, moves
             answer = await self._answer(move.claim_id)
+            self._ahead = None
             if answer is None:
                 return "time"
-            cut = self._cuts.get(self._question)
-            heard = None if cut is None else spoken.text[:cut]
-            exchanges.append(Exchange(move.claim_id, spoken.text, answer, spoken.asked.step, heard))
+            exchanges = with_answer(answer)
             next_question = partial(Interviewer.next_question, exchanges=exchanges)
-            moves = policy.next_moves()
             # Whoever was asked a question in time can answer it, but no other comes after that.
             following = None
             while self._now() < self._deadline:
-                following = await self._turn(partial(next_question, moves=moves), in_time=True)
+                ask = partial(next_question, moves=moves)
+                following = await self._turn(ask, in_time=True, exchanges=exchanges)
                 if following is None or following.cut_at is None:
                     break
                 exchanges[-1] = await self._hear_out(exchanges[-1], following)
@@ -432,6 +451,14 @@ class LiveInterview:
                     return "time" if move else "target"
                 await self._save(self._interview.add_move, move, self._live)
             await self._said_by_claude(spoken)
+
+    def _with_answer(
+        self, before: list[Exchange], claim_id: str, spoken: _Spoken, answer: str
+    ) -> list[Exchange]:
+        """All exchanges about the claim, with this answer to the current question."""
+        cut = self._cuts.get(self._question)
+        heard = None if cut is None else spoken.text[:cut]
+        return [*before, Exchange(claim_id, spoken.text, answer, spoken.asked.step, heard)]
 
     async def _hear_out(self, last: Exchange, response: _Spoken) -> Exchange:
         """The user broke into the response to this answer: what they say now belongs to it."""
@@ -471,11 +498,13 @@ class LiveInterview:
         ask: Callable[[Interviewer], AsyncGenerator[str | Asked]],
         *,
         in_time: bool = False,
+        exchanges: Sequence[Exchange] = (),
     ) -> _Spoken | None:
         """What Claude says. If it fails, it is asked again when the user says so.
 
         ``in_time``: say nothing and return None if the time is up before the first word. Only then
         can the user stop it: else there is no answer that they can add to, or no time for that.
+        ``exchanges``: what Claude replies to, if that can have been prepared.
         """
         self._voiced = None
         while True:
@@ -486,9 +515,11 @@ class LiveInterview:
             self._cut_at = self._stopping = None
             try:
                 with self._stoppable(True):
+                    draft = await self._prepared(exchanges)
                     session, interviewer = await self._open_session()
                     self._writing = session if in_time else None
-                    async with aclosing(ask(interviewer)) as turn:
+                    reply = draft.stream() if draft else ask(interviewer)
+                    async with aclosing(reply) as turn:
                         async for item in turn:
                             if isinstance(item, Asked):
                                 asked = item
@@ -504,6 +535,7 @@ class LiveInterview:
                                 await self._send(Text(text=item))
                     if self._stopping:  # else it could stop the next turn
                         await self._stopping
+                    self._draft = None
                 if late:
                     return None
                 ended = datetime.now(UTC)
@@ -519,6 +551,18 @@ class LiveInterview:
                 raise
             finally:
                 self._writing = None
+
+    async def _prepared(self, exchanges: Sequence[Exchange]) -> Draft | None:
+        """The draft for just these exchanges. Any other is stopped, and never shown."""
+        draft = self._draft
+        if draft and draft.exchanges == exchanges and not draft.failed:
+            return draft  # kept, so that it ends with the session if this turn does not end well
+        if draft:
+            await draft.drop("other answer" if exchanges else "time is up")
+            if draft.broken:
+                await self._close_session()
+            self._draft = None
+        return None
 
     async def _open_session(self) -> tuple[ModelSession, Interviewer]:
         if self._open is None:
@@ -688,7 +732,10 @@ class LiveInterview:
 
     async def _close_session(self) -> None:
         self._open = None
+        draft, self._draft = self._draft, None
         with self._stoppable(False):
+            if draft:
+                await draft.close()
             await self._session.aclose()
 
     async def _finish(self, reason: EndReason, start: float) -> None:

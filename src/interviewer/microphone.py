@@ -60,6 +60,7 @@ class _Spoken:
     transcription: Transcription
     text: str = ""  # the last partial one
     told: bool = False  # the page knows that it began
+    paused: bool = False  # the user may be done
     cut: bool = False  # by a failure, so the user was not done
 
 
@@ -217,6 +218,9 @@ class Listening:
                     self._barged = time.perf_counter()
                     log_barge_in("speech", spoken.turn.noticed_after)
                 self._tell(spoken)  # the page stops the voice
+            if spoken.turn.paused and not spoken.paused:
+                spoken.transcription.pause(partial(self._tell_pause, spoken))
+            spoken.paused = spoken.turn.paused
             if not spoken.turn.over:
                 return
             self._work.put_nowait(partial(self._finish, spoken))
@@ -226,6 +230,10 @@ class Listening:
 
     def _tell(self, spoken: _Spoken) -> None:
         self._out.put_nowait(Heard(turn=spoken.number, text=spoken.text))
+
+    def _tell_pause(self, spoken: _Spoken, text: str) -> None:
+        if text and spoken_control(text) not in ("wait", "repeat"):  # these are no answers
+            self._out.put_nowait(Heard(turn=spoken.number, text=text, paused=True))
 
     async def _finish(self, spoken: _Spoken) -> None:
         try:

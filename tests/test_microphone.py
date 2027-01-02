@@ -352,3 +352,37 @@ def test_an_unexpected_failure_of_whisper_ends_nothing(
 
     fake_models(hear)
     talk(script)
+
+
+def test_a_pause_gives_the_text_that_the_answer_has_if_nothing_follows(
+    fake_models: Callable[[Any], None],
+) -> None:
+    def hear(heard: bytes, terms: str) -> Text:
+        words = loud(heard, terms).text
+        return Text("Hold on." if words in ("5", "8") else words, complete=words != "20")
+
+    async def script(page: Page) -> None:
+        await switched_on(page)
+        said: list[Heard] = []
+        for seconds in (1.5, 1, 0.2):  # the second pause comes after 3.3 s with the silences
+            page.take(sound(SPEECH, seconds))
+            page.take(sound(SILENCE, 1.5))
+            while not said or not said[-1].paused:
+                said.append(await page.heard(1))
+            page.take(sound(SILENCE, 0.5))  # that is told once
+            paused = said.pop()
+            said.clear()
+        page.take(EndTurn())
+        assert await page.next() == Heard(turn=1, text=paused.text, final=True)
+
+        # Neither a control that is no answer, nor a text that can lack something.
+        for turn, seconds in ((2, 0.5), (3, 1.7)):
+            page.take(sound(SPEECH, seconds))
+            page.take(sound(SILENCE, 1.5))
+            page.take(EndTurn())
+            while not (message := await page.next()).final:  # type: ignore[union-attr]
+                assert isinstance(message, Heard) and not message.paused
+            assert message.turn == turn  # type: ignore[union-attr]
+
+    fake_models(hear)
+    talk(script)
