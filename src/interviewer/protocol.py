@@ -107,6 +107,41 @@ class Audio(_Message):
     pcm: Annotated[bytes, EncodedBytes(encoder=_Samples)]
 
 
+class Microphone(_Message):
+    """From the page: the user switched it on or off. From the server: it is on and heard from now
+    on, or it is off although the user wanted it on. An ``Error`` before that says why."""
+
+    type: Literal["microphone"] = "microphone"
+    on: bool
+
+
+class Hold(_Message):
+    """From the page: while it is on, no silence ends the spoken answer."""
+
+    type: Literal["hold"] = "hold"
+    on: bool
+
+
+class EndTurn(_Message):
+    """From the page: the spoken answer is over now, without a silence."""
+
+    type: Literal["end_turn"] = "end_turn"
+
+
+class Heard(_Message):
+    """From the server: what was said into the microphone. It is no answer until the page sends it.
+
+    The first one of a turn comes when the user begins to speak, mostly without text. The last one
+    is ``final``, and comes for every turn, in their order.
+    """
+
+    type: Literal["heard"] = "heard"
+    turn: int  # the number of the spoken answer
+    text: str  # all of the turn so far
+    final: bool = False
+    complete: bool = True  # False: some of the final text can be missing
+
+
 class Interrupt(_Message):
     """From the page: stop the interviewer. From the server: play no more of the sound sent."""
 
@@ -130,8 +165,9 @@ class Error(_Message):
 
 
 ClientMessage = Annotated[
-    Start | Answer | Typing | Retry | Finish | Audio | Interrupt, Field(discriminator="type")
+    Start | Answer | Typing | Retry | Finish | Microphone | Audio | Hold | EndTurn | Interrupt,
+    Field(discriminator="type"),
 ]
-ServerMessage = Hello | State | Text | End | Audio | Interrupt | Note | Error
+ServerMessage = Hello | State | Text | End | Microphone | Heard | Audio | Interrupt | Note | Error
 
 client_message: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)

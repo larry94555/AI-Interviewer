@@ -3,6 +3,7 @@
 
 type Text = { type: "text"; text: string };
 type Audio = { type: "audio"; rate: number; pcm: string }; // pcm is base64
+type Microphone = { type: "microphone"; on: boolean };
 type Interrupt = { type: "interrupt" };
 
 export type State = {
@@ -13,12 +14,17 @@ export type State = {
   grace_seconds: number | null;
 };
 
+export type Heard = { type: "heard"; turn: number; text: string; final: boolean; complete: boolean };
+
 export type ClientMessage =
   | { type: "start"; content: string }
   | { type: "answer"; text: string; question: number }
   | { type: "typing"; question: number }
   | { type: "retry" }
   | { type: "finish" }
+  | Microphone
+  | { type: "hold"; on: boolean }
+  | { type: "end_turn" }
   | Audio
   | Interrupt;
 export type ServerMessage =
@@ -26,6 +32,8 @@ export type ServerMessage =
   | State
   | Text
   | { type: "end" }
+  | Microphone
+  | Heard
   | Audio
   | Interrupt
   | { type: "note"; message: string; interview: string | null }

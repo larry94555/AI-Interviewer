@@ -30,9 +30,11 @@ from test_regenerate import Writer, below, content_dir, workspace  # noqa: F401 
 from test_results import write_results
 from test_tree_edit import Json
 
+from interviewer import microphone
 from interviewer.model import ModelError
 from interviewer.pipeline import Pipeline
 from interviewer.server import HOST, new_server
+from interviewer.speech import Heard, Recognizer
 
 
 @pytest.fixture(scope="module")
@@ -843,3 +845,159 @@ def test_a_folder_that_was_not_edited_stays_exactly_as_it_is(
         changed = tomllib.loads(file.read_text("utf-8"))
         assert changed == {"data_dir": folder + "\u00a0", "max_topics": 40}
         assert Path(folder + "\u00a0").is_dir()
+
+
+# A microphone that is silent until the test says `speak(true)`.
+FAKE_MICROPHONE = """
+navigator.mediaDevices.getUserMedia = async () => {
+  const context = new AudioContext();
+  const voice = new GainNode(context, { gain: 0 });
+  const end = new MediaStreamAudioDestinationNode(context);
+  const tone = new OscillatorNode(context);
+  tone.connect(voice).connect(end);
+  tone.start();
+  window.speak = (on) => { voice.gain.value = on ? 1 : 0; };
+  window.unplug = () => end.stream.getTracks()[0].dispatchEvent(new Event("ended"));
+  return end.stream;
+};
+"""
+
+
+class Whisper:
+    """Hears what the test says."""
+
+    words = "a cash"
+    complete = True
+    talking = False  # the last sound that the app got was no silence
+
+    def chance(self, frame: bytes) -> float:
+        self.talking = any(frame)
+        return float(self.talking)
+
+    def hear(self, sound: bytes, terms: str) -> Heard:
+        return Heard(self.words, self.complete)
+
+
+@pytest.fixture
+def whisper(monkeypatch: pytest.MonkeyPatch) -> Whisper:
+    """To be asked for before ``page``. Only the keys end an answer, so no test depends on time."""
+    whisper = Whisper()
+    monkeypatch.setenv("INTERVIEWER_TURN_PAUSE_MS", "20000")
+    monkeypatch.setattr(microphone, "load_speech", lambda: Recognizer(whisper.hear))
+    monkeypatch.setattr(microphone, "load_vad", lambda: lambda: whisper.chance)
+    return whisper
+
+
+def listen(page: Page, file: Path, question: str = "Why?") -> Locator:
+    """Begin an interview and turn the microphone on. Gives the line that shows what is heard."""
+    set_reviewed(file, True)
+    page.add_init_script(FAKE_MICROPHONE)
+    page.reload()
+    open_interview(page).click()
+    expect(page.locator(".claude p")).to_have_text(question)
+    expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+    page.get_by_role("button", name="Turn on the microphone").click()
+    line = page.locator("#hearing")
+    expect(line).to_have_text("The microphone is on. Just speak.")
+    return line
+
+
+def speak(page: Page, whisper: Whisper, on: bool) -> None:
+    """Returns when the app has heard it, so that no sound is left that comes after a key."""
+    page.evaluate("on => speak(on)", on)
+    give_up = time.monotonic() + 20
+    while whisper.talking != on:
+        assert time.monotonic() < give_up
+        page.wait_for_timeout(20)
+
+
+ANSWERED = ["Met\nAnd how?"], ["Met\nAnd when?"], ["Met\nAnd who?"]
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_an_answer_is_spoken_corrected_and_sent(
+    whisper: Whisper, steps: Steps, page: Page, file: Path
+) -> None:
+    line = listen(page, file)
+    box = page.get_by_label("Your answer")
+    said = page.locator(".you p")
+    expect(box).to_be_focused()
+    speak(page, whisper, True)
+    expect(line).to_have_text("Hearing you: a cash")
+    speak(page, whisper, False)
+    page.keyboard.down("Control")
+    expect(line).to_have_text("Held open: a cash")
+    page.keyboard.up("Control")
+    expect(line).to_have_text("Hearing you: a cash")
+    expect(box).to_have_value("")
+    page.keyboard.press("Escape")
+    expect(box).to_have_value("a cash")
+    expect(line).to_have_text("The microphone is on. Just speak.")
+    expect(said).to_have_count(0)  # not before the user sends it
+
+    box.press("Backspace")
+    box.press_sequentially("che")
+    whisper.words = "is fast"  # what is said now comes after what is there
+    speak(page, whisper, True)
+    expect(line).to_have_text("Hearing you: is fast")
+    speak(page, whisper, False)
+    box.press("Enter")  # ends and sends it
+    expect(said).to_have_text("a casche is fast")
+    expect(box).to_have_value("")
+
+    expect(page.locator(".claude p").last).to_have_text("And how?")
+    expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+    page.get_by_label("Send what I say as soon as I stop").check()
+    whisper.words = "by itself"
+    speak(page, whisper, True)
+    expect(line).to_have_text("Hearing you: by itself")
+    speak(page, whisper, False)
+    page.keyboard.press("Escape")
+    expect(said.last).to_have_text("by itself")
+
+    expect(page.locator(".claude p").last).to_have_text("And when?")
+    expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+    whisper.complete = False
+    speak(page, whisper, True)
+    expect(line).to_contain_text("Hearing you")
+    speak(page, whisper, False)
+    page.keyboard.press("Escape")
+    expect(line).to_contain_text("can be missing")
+    expect(box).to_have_value("by itself")
+    expect(said).to_have_count(2)  # so it is not sent by itself
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"]]})])
+def test_the_microphone_ends_with_the_interview_or_when_it_is_lost(
+    whisper: Whisper, steps: Steps, page: Page, file: Path
+) -> None:
+    line = listen(page, file)
+    speak(page, whisper, True)
+    expect(line).to_have_text("Hearing you: a cash")
+    page.evaluate("unplug()")
+    expect(page.locator(".problem-note p")).to_contain_text("lost the microphone")
+    expect(page.get_by_label("Your answer")).to_have_value("a cash")  # what was said is kept
+    expect(line).to_be_hidden()
+    page.get_by_role("button", name="Turn on the microphone").click()
+    expect(line).to_have_text("The microphone is on. Just speak.")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="End the interview").click()
+    expect(page.locator(".note p")).to_contain_text("The interview is over.")
+    expect(
+        page.get_by_role("button", name="Turn on the microphone", include_hidden=True)
+    ).to_have_count(1)
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"]]})])
+def test_the_page_says_why_there_is_no_microphone(
+    whisper: Whisper, steps: Steps, page: Page, file: Path
+) -> None:
+    listen(page, file)
+    button = page.get_by_role("button", name="Turn off the microphone")
+    button.click()
+    page.evaluate(
+        "navigator.mediaDevices.getUserMedia = async () => { throw new Error('denied'); }; 0"
+    )
+    page.get_by_role("button", name="Turn on the microphone").click()
+    expect(page.locator(".problem-note p")).to_contain_text("the microphone: denied")
+    expect(page.get_by_role("button", name="Turn on the microphone")).to_be_enabled()

@@ -181,8 +181,8 @@ SETTINGS = {
     ),
     "turn_pause_ms": Setting(
         "How long you can be silent before a spoken answer counts as finished, in milliseconds. "
-        "Raise it if you are cut off while you think; lower it for faster replies. Interviews are "
-        "typed so far, so only the command `interviewer transcribe` uses it.",
+        "Raise it if you are cut off while you think; lower it for faster replies. A change "
+        "counts from the next time you turn on the microphone, also during an interview.",
         Settings.turn_pause_ms,
         limits=(300, 20_000),
         at_start=False,

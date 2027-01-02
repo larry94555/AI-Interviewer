@@ -3,6 +3,7 @@
 import { ask, explain } from "./api";
 import { element, find } from "./dom";
 import type { ClientMessage, ServerMessage, State } from "./protocol";
+import * as voice from "./voice";
 import { follow } from "./results";
 
 const TYPING_MS = 5000; // well below the silence after which the interview goes on
@@ -52,6 +53,7 @@ function show(now: State["state"], what = ""): void {
   start.disabled = !socket || !contents.value;
   send.disabled = state !== "listening";
   retry.hidden = state !== "failed";
+  if (state === "idle") voice.forget();
   status.textContent = what;
 }
 
@@ -66,7 +68,7 @@ function timeLeft(): string {
 
 /** Else the app takes a slow answer for silence. */
 function typing(): void {
-  if (state !== "listening" || !input.value.trim() || Date.now() - told < TYPING_MS) return;
+  if (state !== "listening" || !(input.value.trim() || voice.active()) || Date.now() - told < TYPING_MS) return;
   told = Date.now();
   tell({ type: "typing", question });
 }
@@ -126,6 +128,11 @@ export function receive(message: ServerMessage): void {
       change(() => said.append(". Claude grades it now, and its report opens here in a few minutes: see the page ", link, "."));
       follow(message.interview);
     }
+  } else if (message.type === "microphone") {
+    voice.switched(message.on);
+  } else if (message.type === "heard") {
+    voice.heard(message);
+    typing();
   } else if (message.type === "error") {
     add("problem-note", "App", message.message);
   }
@@ -144,8 +151,9 @@ begin.addEventListener("submit", (event) => {
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (state !== "listening" || voice.sendWhenOver(question)) return;
   const text = input.value.trim();
-  if (!text || state !== "listening") return;
+  if (!text) return;
   add("you", "You", text);
   turns.scrollTop = turns.scrollHeight;
   tell({ type: "answer", text, question });
@@ -162,6 +170,11 @@ finish.addEventListener("click", () => {
   if (confirm("End the interview now? You cannot go on with it later.")) tell({ type: "finish" });
 });
 
+voice.start({
+  tell,
+  toAnswer: () => (state === "listening" ? question : 0),
+  problem: (message) => void add("problem-note", "App", message),
+});
 input.addEventListener("input", typing);
 setInterval(tick, TYPING_MS);
 input.addEventListener("keydown", (event) => {
