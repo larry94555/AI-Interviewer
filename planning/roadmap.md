@@ -10,24 +10,24 @@ Ids like R12 are roadmap ids, **not** GitHub PR numbers. Items such as `SCORE-6`
 
 | # | Milestone (what can be demonstrated) | PRs | Count | % completed | Done | % of PRs |
 |---|---|---|---|---|---|---|
-| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 100% | 9 of 9 | 9.4% |
+| 1 | **[Claude access and the gates](#milestone-1-claude-access-and-the-gates).** A command streams a reply from Claude on Larry's plan, keeps one session open and cancels a running query; the terms reading for permitted use is recorded and a full interview's worth of calls has been run with its usage recorded. | R1 to R7 | 9 | 100% | 9 of 9 | 9.3% |
 | 2 | **[Scoring core](#milestone-2-scoring-core).** Given a topic tree and grades, the app computes level share weights and the Mastery Score by Larry's scoring rule, and his seven worked examples pass. | R8 to R10 | 3 | 100% | 3 of 3 | 3.1% |
 | 3 | **[Topic estimates and Accuracy](#milestone-3-topic-estimates-and-accuracy).** From the questions asked so far, each reached topic gets its estimate and its confidence, and the Accuracy Score is computed exactly. | R11 to R13 | 3 | 100% | 3 of 3 | 3.1% |
-| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.4% |
+| 4 | **[Tier 0 harness](#milestone-4-tier-0-harness).** Thousands of simulated interviews run in minutes; a report shows per profile bias, error and Accuracy calibration, and the M0 harness exit is decided. | R15 to R23 | 9 | 100% | 9 of 9 | 9.3% |
 | 5 | **[Voice spike and M0 results](#milestone-5-voice-spike-and-m0-results).** A prototype voice loop on Larry's laptop speaks, listens and can be interrupted, with latencies measured; M0 results and decisions are recorded. | R24 to R27 | 5 | 100% | 5 of 5 | 5.2% |
-| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 8 | 100% | 8 of 8 | 8.3% |
-| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 6 | 100% | 6 of 6 | 6.3% |
+| 6 | **[Content to topic tree](#milestone-6-content-to-topic-tree).** Point the app at a repository or a folder of Markdown and get a cached `topics.json` with claims, source pointers and proposed level shares. | R28 to R32 | 8 | 100% | 8 of 8 | 8.2% |
+| 7 | **[Browser app shell](#milestone-7-browser-app-shell).** Open `localhost` in the browser, review and edit the topic tree, change the settings, and chat with Claude by typing. | R33 to R36a | 6 | 100% | 6 of 6 | 6.2% |
 | 8 | **[Typed interview](#milestone-8-typed-interview).** A typed 30 minute interview runs end to end in the browser, steered by the policy and the live model, with the transcript and policy log saved. | R37 to R41 | 5 | 100% | 5 of 5 | 5.2% |
-| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 100% | 7 of 7 | 7.3% |
-| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 100% | 6 of 6 | 6.3% |
-| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the first real typed interview on a repository meets the M1 exit criteria. | R54 to R56 | 5 | 80% | 4 of 5 | 5.2% |
-| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65a | 10 | 20% | 2 of 10 | 10.4% |
-| 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree. | R66 to R69 | 5 | 0% | 0 of 5 | 5.2% |
-| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.3% |
-| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.3% |
-| | **Total** | | **96** | **69.8%** | **67 of 96** | **100%** |
+| 9 | **[Final grading and scoring gate](#milestone-9-final-grading-and-scoring-gate).** After the interview the grader and the gate produce `scores.json` with Mastery and Accuracy, or list exactly which records failed and why. | R42 to R48 | 7 | 100% | 7 of 7 | 7.2% |
+| 10 | **[Audit files and report](#milestone-10-audit-files-and-report).** The audit CSV files open in a spreadsheet whose formulas reproduce the reported scores exactly, beside `transcript.html` and `report.md`. | R49 to R53a | 6 | 100% | 6 of 6 | 6.2% |
+| 11 | **[Tier 1 answers and M1 exit](#milestone-11-tier-1-answers-and-m1-exit).** Controlled LLM answers are graded and scored in the harness, and the M1 exit criteria that need no typed interview are measured with the real Claude; the others wait for R69a. | R54 to R56 | 5 | 80% | 4 of 5 | 5.2% |
+| 12 | **[Voice interview](#milestone-12-voice-interview).** A spoken interview: answers are transcribed into the chat, the interviewer speaks in a natural voice and stops at once when interrupted, and the latency targets are measured. | R57 to R65a | 10 | 20% | 2 of 10 | 10.3% |
+| 13 | **[More content formats](#milestone-13-more-content-formats).** A PDF, a Word file, slides, a web site and a recorded talk each produce a usable topic tree, and Larry does a typed interview on a real topic. | R66 to R69a | 6 | 0% | 0 of 6 | 6.2% |
+| 14 | **[Comparisons](#milestone-14-comparisons).** A comparison report confirms or replaces each default (policy, Accuracy method, unasked claims, level shares, provisional grading) on evidence. | R70 to R75 | 7 | 0% | 0 of 7 | 7.2% |
+| 15 | **[Validation and release](#milestone-15-validation-and-release).** Larry reviews an interview, overrides a grade and sees the scores rerun; the time estimate is shown; the quality targets are measured and reported; the terms are re-checked for release. | R76 to R85 | 8 | 0% | 0 of 8 | 8.2% |
+| | **Total** | | **97** | **69.1%** | **67 of 97** | **100%** |
 
-Sizes: 27 Simple, 69 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
+Sizes: 28 Simple, 69 Medium, no Large or Very large. Percentages are rounded to one decimal. A PR counts as done when it is merged into `main`.
 
 ## How sizes were judged
 
@@ -83,6 +83,7 @@ The statistical PRs (R11, R13, R18, R21) and the real time voice PRs (R58, R59, 
 | R40 | **Decided** 2026-12-14 (Larry): target Accuracy 90 by default, set in `interviewer.toml`, to be lowered if interviews run too long. |
 | R40 | **Decided** 2026-12-14 (Larry): an interview stops at the time budget, or earlier only when every topic it can still reach is covered to the target Accuracy. Accuracy alone never stops it. Rejected: stopping as soon as Accuracy reaches the target, which would leave unreached topics at 0. |
 | R46 | **Decided** 2026-12-30 (Larry): after a crash of the app, the person can confirm that the interview is over, so that its scores can become final (GATE-S8). Rejected: leaving the scores of such an interview provisional for good, although every answer before the crash is saved. |
+| R56 | **Decided** 2027-01-01 (Larry): Milestone 11 closes without the typed interview by Larry, which he does later on a topic that he wants to learn (R69a). Until then its exit criteria stay open. Rejected: doing it now on this project's own code, because his time should go into topics that he needs to learn. |
 
 ## Milestone 1: Claude access and the gates
 
@@ -579,7 +580,7 @@ The audit makes every number checkable by hand in a spreadsheet. The automated s
 
 ## Milestone 11: Tier 1 answers and M1 exit
 
-Realistic answers with known outcomes test the real grader and the whole scoring path, and the M1 exit is checked on a real typed interview.
+Realistic answers with known outcomes test the real grader and the whole scoring path, and the M1 exit is checked as far as it needs no typed interview: that one is R69a, on a topic that Larry wants to learn (Larry, 2027-01-01).
 
 **Milestone test:** a Tier 1 run and the model role check complete on this project's repository, and `planning/m1-results.md` records the M1 exit.
 
@@ -611,8 +612,9 @@ Realistic answers with known outcomes test the real grader and the whole scoring
 
 ### R56. M1 exit run (Simple)
 - Records the tables of the model role check (R55b), and changes the default model of a role that falls short, if the check chose another. Where it is not settled, that is recorded as a gap and not as a confirmed default.
-- Larry does a typed 30 minute interview on a repository; results recorded in `planning/m1-results.md`: both scores, exchanges in 30 minutes (T-15), time to results (T-17), and the Tier 1 results against the 7.1 targets or the gaps named.
-- **Can show:** `planning/m1-results.md` shows the M1 exit criteria, each pass or fail, with the audit files of the run.
+- A Tier 1 interview with the real Claude on this project's repository; its results are recorded in `planning/m1-results.md` against the 7.1 targets, or the gaps named.
+- The typed 30 minute interview by Larry moved to R69a (Larry, 2027-01-01). Its criteria stay open in `planning/m1-results.md`.
+- **Can show:** `planning/m1-results.md` shows the M1 exit criteria, each pass, fail, a named gap or open until R69a.
 - **Progress:** the measuring is built in [PR #73](https://github.com/larry94555/ai-interviewer/pull/73), the results are open: [PR #74](https://github.com/larry94555/ai-interviewer/pull/74) and [PR #78](https://github.com/larry94555/ai-interviewer/pull/78) were merged before Larry's runs were done, so another PR records them. `interviewer measure interview` (`src/interviewer/measure.py`) prints what a finished interview shows about each exit criterion, as a table for `planning/m1-results.md`: both scores, the files, the scores worked out again from the grades, the numbers of the audit files added up, the answers in 30 minutes (T-15) and the time to the results (T-17). Silences are shown but do not count as answers, a retry by the user does not count for T-17 (`pipeline.done` and `pipeline.failed` now have `automatic`), and the formulas themselves (T-5) are tried in a spreadsheet by hand (Codex's review). `interviewer harness interview` now also prints what T-2 covers and the bands of T-3 (Codex's review). T-15 is only judged if the interview ran its full 30 minutes *(default)*. Log line: `measure.interview`. `planning/m1-results.md` has every criterion, all marked open. **Left, and only possible with Larry's plan:** the model role check (R55b), one typed 30 minute interview and the Tier 1 interviews; then the results are recorded, and the default model of a role is changed if the check chose another.
 
 ## Milestone 12: Voice interview
@@ -683,7 +685,7 @@ Voice in the real app, built on the measurements from R24 and R25: speech in and
 
 The routine part of ingest: each format is normalized into Markdown or a timestamped transcript with anchors, and then goes through the topic modeler unchanged.
 
-**Milestone test:** one session ingests a PDF, a Word file, slides, an HTML file, a web site, an audio file and a video, and each produces a usable tree.
+**Milestone test:** one session ingests a PDF, a Word file, slides, an HTML file, a web site, an audio file and a video, and each produces a usable tree. Larry does a typed interview on one that he wants to learn (R69a).
 
 ### R66. PDF and Word (Medium) · item INGEST-4 (part 1)
 - MarkItDown converts each to Markdown with page anchors that source pointers can use.
@@ -707,6 +709,12 @@ The routine part of ingest: each format is normalized into Markdown or a timesta
 - `ffmpeg` (bundled through `imageio-ffmpeg` *(default)*) extracts the audio; the same Whisper model transcribes it into a timestamped transcript.
 - Source pointers are timestamps.
 - **Can show:** ingesting an audio recording and, separately, a video produces a timestamped transcript and a tree whose claims point at times in each (T-20).
+
+### R69a. Typed interview on a real topic (Simple)
+- Split off from R56 on 2027-01-01, as Larry asked: he does the typed interview on something that he wants to learn, and not on this project's own code.
+- Larry does a typed 30 minute interview; `interviewer measure interview` and the formulas in a spreadsheet give the results, recorded in `planning/m1-results.md`: both scores, the files, exchanges in 30 minutes (T-15), time to results (T-17) and the audit files in a spreadsheet (T-5).
+- It can be done earlier, as soon as Larry names a topic in a format that the app reads: code, Markdown and text files today, and the other formats with this milestone.
+- **Can show:** `planning/m1-results.md` shows each criterion of the typed interview as pass or fail.
 
 ## Milestone 14: Comparisons
 
