@@ -39,6 +39,7 @@ addopts = "--strict-markers"
 filterwarnings = ["error::pytest.PytestUnhandledThreadExceptionWarning"]
 markers = [
     "manual: needs Claude or a microphone; run by hand on Larry's laptop, never by check.bat",
+    "alone: fails when the computer is busy, because it limits the time something takes; check.bat runs it after the others",
 ]
 
 [tool.coverage.run]

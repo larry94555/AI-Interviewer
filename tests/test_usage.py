@@ -170,6 +170,7 @@ def another_run_holds(calls_file: Path) -> Iterator[sqlite3.Connection]:
         yield other
 
 
+@pytest.mark.alone
 def test_waiting_for_another_run_does_not_hold_up_the_event_loop(tmp_path: Path) -> None:
     client, _ = capped(tmp_path, "")
 
