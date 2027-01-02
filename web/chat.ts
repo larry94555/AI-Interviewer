@@ -81,7 +81,7 @@ function playing(): void {
 
 function tick(): void {
   typing();
-  if (speaker.playing()) playing();
+  if (speaker.active()) playing();
   if (state === "listening" && status.textContent !== timeLeft()) status.textContent = timeLeft();
 }
 
@@ -141,6 +141,8 @@ export function receive(message: ServerMessage): void {
     voice.switched(message.on);
   } else if (message.type === "voice") {
     speaker.switched(message.on);
+  } else if (message.type === "speech") {
+    speaker.speech(message.on);
   } else if (message.type === "audio") {
     speaker.play(message);
   } else if (message.type === "interrupt") {
@@ -185,13 +187,16 @@ finish.addEventListener("click", () => {
   if (confirm("End the interview now? You cannot go on with it later.")) tell({ type: "finish" });
 });
 
+const problem = (message: string) => void add("problem-note", "App", message);
+
 voice.start({
   tell,
+  toAnswer: () => (state === "listening" ? question : 0),
   // While the voice speaks, the question is not complete, and the microphone may hear the voice.
-  toAnswer: () => (state === "listening" && !speaker.playing() ? question : 0),
-  problem: (message) => void add("problem-note", "App", message),
+  maySendItself: () => !speaker.active(),
+  problem,
 });
-speaker.start(tell, playing);
+speaker.start({ tell, done: playing, problem });
 input.addEventListener("input", typing);
 setInterval(tick, TYPING_MS);
 input.addEventListener("keydown", (event) => {

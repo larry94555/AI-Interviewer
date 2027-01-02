@@ -5,6 +5,7 @@ type Text = { type: "text"; text: string };
 export type Audio = { type: "audio"; rate: number; pcm: string }; // pcm is base64
 type Microphone = { type: "microphone"; on: boolean };
 type Voice = { type: "voice"; on: boolean };
+type Speech = { type: "speech"; on: boolean };
 type Interrupt = { type: "interrupt" };
 
 export type State = {
@@ -38,6 +39,7 @@ export type ServerMessage =
   | Microphone
   | Heard
   | Voice
+  | Speech
   | Audio
   | Interrupt
   | { type: "note"; message: string; interview: string | null }

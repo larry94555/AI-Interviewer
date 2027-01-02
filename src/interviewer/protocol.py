@@ -65,8 +65,8 @@ class Typing(_Message):
 
 
 class Playing(_Message):
-    """From the page, every few seconds while the voice still speaks, and when it is done: the user
-    needs no time to think before that."""
+    """From the page, every few seconds until the voice has said all (``Speech``), and then once
+    more: the user needs no time to think before that."""
 
     type: Literal["playing"] = "playing"
     question: int  # as in ``Answer``
@@ -128,6 +128,14 @@ class Voice(_Message):
     ready, or it is off although the user wanted it. An ``Error`` before that says why."""
 
     type: Literal["voice"] = "voice"
+    on: bool
+
+
+class Speech(_Message):
+    """From the server: the voice will say something, also if its sound takes a while, or all the
+    sound of it is sent. ``Interrupt`` ends it too."""
+
+    type: Literal["speech"] = "speech"
     on: bool
 
 
@@ -196,7 +204,18 @@ ClientMessage = Annotated[
     Field(discriminator="type"),
 ]
 ServerMessage = (
-    Hello | State | Text | End | Microphone | Heard | Voice | Audio | Interrupt | Note | Error
+    Hello
+    | State
+    | Text
+    | End
+    | Microphone
+    | Heard
+    | Voice
+    | Speech
+    | Audio
+    | Interrupt
+    | Note
+    | Error
 )
 
 client_message: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)

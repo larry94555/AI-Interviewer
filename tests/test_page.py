@@ -31,6 +31,7 @@ from test_results import write_results
 from test_tree_edit import Json
 
 from interviewer import microphone, server, speech
+from interviewer.controller import LiveInterview
 from interviewer.model import ModelError
 from interviewer.pipeline import Pipeline
 from interviewer.server import HOST, new_server
@@ -1208,6 +1209,142 @@ def test_what_the_microphone_hears_while_the_voice_speaks_is_not_sent_by_itself(
     page.keyboard.press("Escape")
     expect(page.get_by_label("Your answer")).to_have_value("a cash")
     expect(page.locator(".you p")).to_have_count(0)
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Why?"], *ANSWERED]})])
+def test_enter_sends_what_was_said_while_the_voice_speaks(
+    whisper: Whisper, spoken: list[str], steps: Steps, page: Page, file: Path
+) -> None:
+    page.get_by_role("link", name="Interview").click()
+    page.get_by_label("Speak the questions aloud").check()
+    hearing = listen(page, file)
+    expect(page.locator("#voice-state")).to_have_text("Speaking…")
+    speak(page, whisper, True)
+    expect(hearing).to_have_text("Hearing you: a cash")
+    speak(page, whisper, False)
+    page.get_by_label("Your answer").press("Enter")
+    expect(page.locator(".you p")).to_have_text("a cash")
+    until_said(page, spoken, "Why?", "And how?")
+
+
+@pytest.mark.parametrize("writer", [FakeModelClient({"interviewer": [["Bye? ", "Why?"]]})])
+def test_waiting_for_the_sound_is_no_silence_and_no_answer(
+    whisper: Whisper,
+    steps: Steps,
+    page: Page,
+    file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    may_speak = {"Bye?": threading.Event(), "Why?": threading.Event()}
+    playing = threading.Semaphore(0)  # the silence began again
+
+    def speak_slowly(sentence: str) -> tuple[bytes, int]:
+        assert may_speak[sentence].wait(30)
+        return bytes(2), 8000
+
+    def waits_on() -> None:
+        """The page tells the app to wait on, as it does every 5 seconds."""
+        while playing.acquire(blocking=False):
+            pass
+        page.clock.run_for(6000)
+        assert playing.acquire(timeout=20)
+
+    monkeypatch.setattr(server, "load_voice", lambda folder: speak_slowly)
+    monkeypatch.setattr(LiveInterview, "playing", lambda *_: playing.release())
+    set_reviewed(file, True)
+    page.clock.install()
+    page.add_init_script(FAKE_MICROPHONE)
+    page.reload()
+    start = open_interview(page)
+    line = page.locator("#voice-state")
+    page.get_by_label("Speak the questions aloud").check()
+    expect(line).to_have_text("The voice is on.")
+    # How many sounds were played to their end.
+    page.evaluate("""() => {
+        window.played = 0;
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...from) {
+            this.addEventListener("ended", () => window.played++);
+            start.apply(this, from);
+        };
+    }""")
+    start.click()
+    send = page.get_by_role("button", name="Send", exact=True)
+    expect(send).to_be_enabled()
+    expect(line).to_have_text("Speaking…")  # before the first sound
+    waits_on()
+    may_speak["Bye?"].set()
+    page.wait_for_function("window.played === 1")
+    expect(line).to_have_text("Speaking…")  # between two
+    waits_on()
+
+    page.get_by_role("button", name="Turn on the microphone").click()
+    hearing = page.locator("#hearing")
+    expect(hearing).to_have_text("The microphone is on. Just speak.")
+    page.get_by_label("Send what I say as soon as I stop").check()
+    speak(page, whisper, True)
+    expect(hearing).to_have_text("Hearing you: a cash")
+    speak(page, whisper, False)
+    page.keyboard.press("Escape")
+    expect(page.get_by_label("Your answer")).to_have_value("a cash")
+    expect(page.locator(".you p")).to_have_count(0)
+
+    while playing.acquire(blocking=False):
+        pass
+    may_speak["Why?"].set()
+    expect(line).to_have_text("The voice is on.")
+    assert playing.acquire(timeout=20)  # the time to think begins now
+
+
+@pytest.mark.parametrize(
+    ("broken", "why", "writer"),
+    [
+        (
+            "window.AudioContext = class { constructor() { throw new Error('no device'); } };",
+            "no",
+            FakeModelClient({"interviewer": [["Why?"], *ANSWERED]}),
+        ),
+        (
+            "AudioBufferSourceNode.prototype.start = () => { throw new Error('no start'); };",
+            "no",
+            FakeModelClient({"interviewer": [["Why?"], *ANSWERED]}),
+        ),
+        # It waits for ever, as without a loudspeaker.
+        (
+            "Object.defineProperty(AudioContext.prototype, 'currentTime', { value: 0 });",
+            "it does",
+            FakeModelClient({"interviewer": [["Why?"], *ANSWERED]}),
+        ),
+    ],
+)
+def test_the_interview_goes_on_when_the_browser_cannot_play_the_voice(
+    spoken: list[str], steps: Steps, page: Page, file: Path, broken: str, why: str
+) -> None:
+    set_reviewed(file, True)
+    page.clock.install()
+    page.add_init_script(broken)
+    page.reload()
+    start = open_interview(page)
+    box = page.get_by_label("Speak the questions aloud")
+    box.check()
+    expect(page.locator("#voice-state")).to_have_text("The voice is on.")
+    start.click()
+    until_said(page, spoken, "Why?")
+    problem = page.locator(".problem-note p")
+    if why == "it does":
+        expect(page.locator("#voice-state")).to_have_text("Speaking…")
+        give_up = time.monotonic() + 20
+        while not problem.count():  # the sound can still be on its way to the page
+            assert time.monotonic() < give_up
+            page.clock.run_for(6000)
+    expect(problem).to_contain_text(f"The voice is off: the browser cannot play its sound: {why}")
+    expect(box).not_to_be_checked()
+    expect(page.locator("#voice-state")).to_have_text("")
+    expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+    page.get_by_label("Your answer").fill("It is quick.")
+    page.get_by_label("Your answer").press("Enter")
+    expect(page.locator(".claude p").last).to_have_text("And how?")
+    assert spoken == ["Why?"]
 
 
 def test_the_page_says_why_there_is_no_voice(page: Page, monkeypatch: pytest.MonkeyPatch) -> None:

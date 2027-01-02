@@ -23,7 +23,17 @@ import numpy
 from interviewer.full_speed import set_full_speed
 from interviewer.jobs import Once
 from interviewer.logs import log_event
-from interviewer.protocol import Audio, End, Error, Interrupt, ServerMessage, State, Text, Voice
+from interviewer.protocol import (
+    Audio,
+    End,
+    Error,
+    Interrupt,
+    ServerMessage,
+    Speech,
+    State,
+    Text,
+    Voice,
+)
 
 VOICE = "af_heart"
 URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
@@ -128,7 +138,7 @@ def _spoken(sentences: list[str]) -> list[str]:
 
 @dataclass(frozen=True)
 class _Sentence:
-    text: str
+    text: str  # empty after the last one
     number: int  # in what Claude says at once
     began: float  # when the first of that text came
     turn: int  # of ``Speaking``
@@ -149,7 +159,7 @@ class Speaking:
         # What to say, one after the other, each with its wish. None: only get ready.
         self._queue: asyncio.Queue[tuple[int, _Sentence | None]] = asyncio.Queue()
         self._turn = 0  # ``stop`` raises it: what belongs to an earlier one is not said any more
-        self._sent = False  # the page has sound of this turn
+        self._speaking = False  # the page was told so in this turn
         self._sentences = Sentences()
         self._complete = True  # the text that Claude is writing
         self._number = 0
@@ -169,29 +179,37 @@ class Speaking:
         if isinstance(message, Text):
             if self._complete:
                 self._complete, self._number, self._began = False, 0, time.perf_counter()
-            self._say(self._sentences.feed(message.text))
+            await self._say(self._sentences.feed(message.text))
         elif isinstance(message, End):
             self._complete = True
-            self._say(self._sentences.rest())
+            await self._say(self._sentences.rest())
+            if self._number:
+                self._put("")
         elif isinstance(message, State) and (
             # The last words of an interview are still said after its end.
             message.state == "busy" or (message.state == "idle" and not self._complete)
         ):
             await self.stop()
 
-    def _say(self, sentences: list[str]) -> None:
+    async def _say(self, sentences: list[str]) -> None:
         for sentence in sentences if self._on else []:
             self._number += 1
-            made = _Sentence(sentence, self._number, self._began, self._turn)
-            self._queue.put_nowait((self._wish, made))
+            self._put(sentence)
+            if self._number == 1:  # before the page can hear that the user may answer
+                self._speaking = True
+                await self._send(Speech(on=True))
+
+    def _put(self, sentence: str) -> None:
+        made = _Sentence(sentence, self._number, self._began, self._turn)
+        self._queue.put_nowait((self._wish, made))
 
     async def stop(self) -> None:
         """Say nothing more of what came until now."""
         self._turn += 1
         self._sentences = Sentences()
         self._complete = True
-        if self._sent:
-            self._sent = False
+        if self._speaking:
+            self._speaking = False
             await self._send(Interrupt())
 
     async def run(self) -> None:
@@ -199,6 +217,9 @@ class Speaking:
         while True:
             wish, sentence = await self._queue.get()
             if wish != self._wish or (sentence and sentence.turn != self._turn):
+                continue
+            if sentence and not sentence.text:
+                await self._send(Speech(on=False))
                 continue
             try:
                 speak = await self._voice.get()
@@ -209,7 +230,6 @@ class Speaking:
             if wish != self._wish:
                 continue
             if made and sentence and sentence.turn == self._turn:
-                self._sent = True
                 await self._send(made)
                 if sentence.number == 1:
                     seconds = round(time.perf_counter() - sentence.began, 3)

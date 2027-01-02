@@ -1,4 +1,4 @@
-// Built from web/*.ts by "npm run build": do not edit. Sources: f6a70bd4a9e075da2048dd0ad0d5b6c7eec0777b5b7820566ece85536da9b733
+// Built from web/*.ts by "npm run build": do not edit. Sources: e298ed8fc061adca653eecc652a4180b6a7754125ce876fbbb26c5d11be94dd3
 
 // api.ts
 var Refused = class extends Error {
@@ -202,70 +202,97 @@ setInterval(() => {
 var box = find("#voice");
 var line = find("#voice-state");
 var KEY = "voice";
-var tell;
-var done;
+var CHECK_MS = 5e3;
+var chat2;
 var ready = false;
+var coming = false;
 var context = null;
 var free = 0;
+var clock = -1;
 var sounds = /* @__PURE__ */ new Set();
-var playing = () => sounds.size > 0;
+var active = () => coming || sounds.size > 0;
 function show2() {
   if (!box.checked) line.textContent = "";
   else if (!ready) line.textContent = "The voice starts. The first time, the app downloads it, about 350 MB\u2026";
-  else line.textContent = playing() ? "Speaking\u2026" : "The voice is on.";
+  else line.textContent = active() ? "Speaking\u2026" : "The voice is on.";
+}
+function change(work) {
+  const before = active();
+  work();
+  if (before && !active()) chat2.done();
+  show2();
+}
+function speech(on) {
+  change(() => coming = on && box.checked);
 }
 function play(audio) {
-  const bytes = Uint8Array.from(atob(audio.pcm), (character) => character.charCodeAt(0));
-  const samples = Float32Array.from(new Int16Array(bytes.buffer), (sample) => sample / 32768);
-  context ??= new AudioContext();
-  const buffer = context.createBuffer(1, samples.length, audio.rate);
-  buffer.copyToChannel(samples, 0);
-  const sound = new AudioBufferSourceNode(context, { buffer });
-  sound.connect(context.destination);
-  sound.onended = () => {
-    if (!sounds.delete(sound) || playing()) return;
-    done();
+  if (!box.checked) return;
+  try {
+    const bytes = Uint8Array.from(atob(audio.pcm), (character) => character.charCodeAt(0));
+    const samples = Float32Array.from(new Int16Array(bytes.buffer), (sample) => sample / 32768);
+    context ??= new AudioContext();
+    const buffer = context.createBuffer(1, samples.length, audio.rate);
+    buffer.copyToChannel(samples, 0);
+    const sound = new AudioBufferSourceNode(context, { buffer });
+    sound.connect(context.destination);
+    sound.onended = () => change(() => sounds.delete(sound));
+    const from = Math.max(context.currentTime, free);
+    sound.start(from);
+    free = from + buffer.duration;
+    sounds.add(sound);
     show2();
-  };
-  const from = Math.max(context.currentTime, free);
-  free = from + buffer.duration;
-  sounds.add(sound);
-  sound.start(from);
-  show2();
+  } catch (error) {
+    fail(error.message);
+  }
 }
 function stop() {
-  for (const sound of sounds) sound.stop();
-  sounds.clear();
-  free = 0;
-  show2();
+  change(() => {
+    for (const sound of sounds) sound.stop();
+    sounds.clear();
+    coming = false;
+    free = 0;
+  });
+}
+function fail(why) {
+  chat2.tell({ type: "voice", on: false });
+  switched(false);
+  void context?.close();
+  context = null;
+  chat2.problem(`The voice is off: the browser cannot play its sound: ${why}`);
+}
+function check() {
+  const before = clock;
+  clock = context?.currentTime ?? -1;
+  if (sounds.size > 0 && clock === before) fail("it does not go on");
 }
 function switched(on) {
   ready = on;
   if (!on) {
     box.checked = false;
     localStorage.removeItem(KEY);
+    stop();
   }
   show2();
 }
 function connected() {
-  if (box.checked) tell({ type: "voice", on: true });
+  if (box.checked) chat2.tell({ type: "voice", on: true });
   show2();
 }
 function disconnected() {
   ready = false;
   stop();
 }
-function start(send2, whenDone) {
-  tell = send2;
-  done = whenDone;
+function start(now) {
+  chat2 = now;
   box.checked = localStorage.getItem(KEY) === "on";
   box.addEventListener("change", () => {
-    if (box.checked) localStorage.setItem(KEY, "on");
-    else localStorage.removeItem(KEY);
+    chat2.tell({ type: "voice", on: box.checked });
+    if (!box.checked) return switched(false);
+    localStorage.setItem(KEY, "on");
     ready = false;
-    tell({ type: "voice", on: box.checked });
     show2();
   });
+  setInterval(check, CHECK_MS);
 }
 
 // microphone.ts
@@ -317,7 +344,7 @@ var button = find("#microphone");
 var line2 = find("#hearing");
 var keys = find("#speaking");
 var sendSpoken = find("#send-spoken");
-var chat2;
+var chat3;
 var state = "off";
 var attempt = 0;
 var close = () => {
@@ -326,45 +353,45 @@ var turn = 0;
 var text = "";
 var held = false;
 var sendFor = 0;
-var check = false;
+var check2 = false;
 function show3(now = state) {
   state = now;
   button.textContent = state === "off" ? "Turn on the microphone" : "Turn off the microphone";
   button.disabled = state === "starting";
   keys.hidden = state !== "on";
-  line2.hidden = state === "off" && !turn && !check;
+  line2.hidden = state === "off" && !turn && !check2;
   if (state === "starting") {
     line2.textContent = "The microphone starts. The first time, the app downloads Whisper, about 150 MB\u2026";
   } else if (turn) {
     line2.textContent = `${held ? "Held open" : "Hearing you"}: ${text || "\u2026"}`;
-  } else if (check) {
+  } else if (check2) {
     line2.textContent = "Some of what you said can be missing. Please check the text before you send it.";
   } else {
     line2.textContent = held ? "Held open." : "The microphone is on. Just speak.";
   }
 }
-var active = () => turn > 0 || held;
+var active2 = () => turn > 0 || held;
 async function turnOn() {
   const mine = ++attempt;
   show3("starting");
   let ready2 = false;
   try {
     const opened = await open(
-      (pcm) => state === "on" && chat2.tell({ type: "audio", rate: RATE, pcm }),
+      (pcm) => state === "on" && chat3.tell({ type: "audio", rate: RATE, pcm }),
       () => {
         if (!ready2) return;
         stop2();
-        chat2.problem("The browser lost the microphone, so it is off.");
+        chat3.problem("The browser lost the microphone, so it is off.");
       }
     );
     if (mine !== attempt) return opened();
     ready2 = true;
     close = opened;
-    chat2.tell({ type: "microphone", on: true });
+    chat3.tell({ type: "microphone", on: true });
   } catch (error) {
     if (mine !== attempt) return;
     show3("off");
-    chat2.problem(`The browser does not give the app the microphone: ${error.message}. Look at the microphone icon in the address bar, and at the privacy settings of Windows.`);
+    chat3.problem(`The browser does not give the app the microphone: ${error.message}. Look at the microphone icon in the address bar, and at the privacy settings of Windows.`);
   }
 }
 function switched2(on) {
@@ -382,27 +409,27 @@ function stop2() {
   close = () => {
   };
   hold(false);
-  chat2.tell({ type: "microphone", on: false });
+  chat3.tell({ type: "microphone", on: false });
   show3("off");
 }
 function forget() {
   stop2();
   turn = sendFor = 0;
-  check = false;
+  check2 = false;
   show3();
 }
 function hold(on) {
   if (held === on) return;
   held = on;
-  chat2.tell({ type: "hold", on });
+  chat3.tell({ type: "hold", on });
   show3();
 }
 function heard(message4) {
   if (form.hidden) return;
   if (!message4.final) {
     if (message4.turn < turn) return;
-    const mayArm = state === "on" && message4.turn > turn && sendSpoken.checked;
-    if (mayArm && !input.value.trim()) sendFor ||= chat2.toAnswer();
+    const mayArm = state === "on" && message4.turn > turn && sendSpoken.checked && chat3.maySendItself();
+    if (mayArm && !input.value.trim()) sendFor ||= chat3.toAnswer();
     turn = message4.turn;
     text = message4.text;
     show3();
@@ -410,35 +437,35 @@ function heard(message4) {
   }
   if (message4.text) input.value = [input.value.trimEnd(), message4.text].filter(Boolean).join(" ");
   if (!message4.complete) {
-    check = true;
+    check2 = true;
     sendFor = 0;
   }
   if (message4.turn === turn) {
     turn = 0;
-    const send2 = sendFor && sendFor === chat2.toAnswer();
+    const send2 = sendFor && sendFor === chat3.toAnswer();
     sendFor = 0;
     if (send2) form.requestSubmit();
   }
   show3();
 }
 function sendWhenOver(question2) {
-  check = false;
+  check2 = false;
   if (turn) {
     sendFor = question2;
-    chat2.tell({ type: "end_turn" });
+    chat3.tell({ type: "end_turn" });
   }
   show3();
   return turn > 0;
 }
 function start2(now) {
-  chat2 = now;
+  chat3 = now;
   button.addEventListener("click", () => state === "on" ? stop2() : void turnOn());
   input.addEventListener("input", () => sendFor = 0);
   const mine = () => state === "on" && input.checkVisibility();
   addEventListener("keydown", (event) => {
     if (!mine() || event.isComposing) return;
     if (event.key === "Control") hold(true);
-    else if (event.key === "Escape") chat2.tell({ type: "end_turn" });
+    else if (event.key === "Escape") chat3.tell({ type: "end_turn" });
   });
   addEventListener("keyup", (event) => event.key === "Control" && hold(false));
   addEventListener("blur", () => hold(false));
@@ -458,27 +485,27 @@ var finish = find("#finish");
 var status = find("#chat-state");
 var socket = null;
 var state2 = "idle";
-var speech = null;
+var speech2 = null;
 var question = 0;
 var timeUp = 0;
 var grace = 0;
 var told = 0;
-function change(work) {
+function change2(work) {
   const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
   work();
   if (atEnd) turns.scrollTop = turns.scrollHeight;
 }
 function add(who, name, text2) {
   const said = element("p", {}, text2);
-  change(() => turns.append(element("div", { className: `turn ${who}` }, element("h3", {}, name), said)));
+  change2(() => turns.append(element("div", { className: `turn ${who}` }, element("h3", {}, name), said)));
   return said;
 }
-var tell2 = (message4) => socket?.send(JSON.stringify(message4));
+var tell = (message4) => socket?.send(JSON.stringify(message4));
 function show4(now, what = "") {
   state2 = now;
   if (state2 === "idle" || state2 === "busy") {
-    speech?.previousElementSibling.append(" (interrupted)");
-    speech = null;
+    speech2?.previousElementSibling.append(" (interrupted)");
+    speech2 = null;
   }
   begin.hidden = state2 !== "idle";
   form2.hidden = state2 === "idle";
@@ -497,16 +524,16 @@ function timeLeft() {
   return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left.`;
 }
 function typing() {
-  if (state2 !== "listening" || !(input2.value.trim() || active()) || Date.now() - told < TYPING_MS) return;
+  if (state2 !== "listening" || !(input2.value.trim() || active2()) || Date.now() - told < TYPING_MS) return;
   told = Date.now();
-  tell2({ type: "typing", question });
+  tell({ type: "typing", question });
 }
-function playing2() {
-  if (state2 === "listening") tell2({ type: "playing", question });
+function playing() {
+  if (state2 === "listening") tell({ type: "playing", question });
 }
 function tick() {
   typing();
-  if (playing()) playing2();
+  if (active()) playing();
   if (state2 === "listening" && status.textContent !== timeLeft()) status.textContent = timeLeft();
 }
 async function loadContents() {
@@ -547,21 +574,23 @@ function receive(message4) {
     }
     if (message4.state === "idle") void loadContents();
   } else if (message4.type === "text") {
-    speech ??= add("claude", "Interviewer", "");
-    change(() => speech.append(message4.text));
+    speech2 ??= add("claude", "Interviewer", "");
+    change2(() => speech2.append(message4.text));
   } else if (message4.type === "end") {
-    speech = null;
+    speech2 = null;
   } else if (message4.type === "note") {
     const said = add("note", "App", message4.message);
     if (message4.interview) {
       const link = element("a", { href: "#results-page" }, "Results");
-      change(() => said.append(". Claude grades it now, and its report opens here in a few minutes: see the page ", link, "."));
+      change2(() => said.append(". Claude grades it now, and its report opens here in a few minutes: see the page ", link, "."));
       follow(message4.interview);
     }
   } else if (message4.type === "microphone") {
     switched2(message4.on);
   } else if (message4.type === "voice") {
     switched(message4.on);
+  } else if (message4.type === "speech") {
+    speech(message4.on);
   } else if (message4.type === "audio") {
     play(message4);
   } else if (message4.type === "interrupt") {
@@ -578,7 +607,7 @@ begin.addEventListener("submit", (event) => {
   if (!socket || state2 !== "idle" || !contents.value) return;
   turns.replaceChildren();
   follow("");
-  tell2({ type: "start", content: contents.value });
+  tell({ type: "start", content: contents.value });
   show4("busy", "The interview starts\u2026");
   input2.value = "";
   input2.focus();
@@ -590,25 +619,27 @@ form2.addEventListener("submit", (event) => {
   if (!text2) return;
   add("you", "You", text2);
   turns.scrollTop = turns.scrollHeight;
-  tell2({ type: "answer", text: text2, question });
+  tell({ type: "answer", text: text2, question });
   show4("busy", "Claude is thinking\u2026");
   input2.value = "";
   input2.focus();
 });
 retry.addEventListener("click", () => {
-  tell2({ type: "retry" });
+  tell({ type: "retry" });
   show4("busy", "Trying again\u2026");
 });
 finish.addEventListener("click", () => {
-  if (confirm("End the interview now? You cannot go on with it later.")) tell2({ type: "finish" });
+  if (confirm("End the interview now? You cannot go on with it later.")) tell({ type: "finish" });
 });
+var problem = (message4) => void add("problem-note", "App", message4);
 start2({
-  tell: tell2,
+  tell,
+  toAnswer: () => state2 === "listening" ? question : 0,
   // While the voice speaks, the question is not complete, and the microphone may hear the voice.
-  toAnswer: () => state2 === "listening" && !playing() ? question : 0,
-  problem: (message4) => void add("problem-note", "App", message4)
+  maySendItself: () => !active(),
+  problem
 });
-start(tell2, playing2);
+start({ tell, done: playing, problem });
 input2.addEventListener("input", typing);
 setInterval(tick, TYPING_MS);
 input2.addEventListener("keydown", (event) => {
@@ -677,7 +708,7 @@ function show5(view2) {
   waiting.textContent = `The running app still uses the old value of ${view2.waiting.join(", ")}. To use the new one, press Ctrl+C in the console and start interviewer serve again. Other commands use it at once, when run in the same folder.`;
   touch();
 }
-async function request(work, done2) {
+async function request(work, done) {
   const mine = ++visit2;
   fields.disabled = save.disabled = discard.disabled = true;
   message2.textContent = "";
@@ -685,7 +716,7 @@ async function request(work, done2) {
     const view2 = await work();
     if (mine !== visit2) return;
     show5(view2);
-    state3.textContent = done2;
+    state3.textContent = done;
   } catch (error) {
     if (mine !== visit2) return;
     touch();
@@ -733,23 +764,23 @@ var address = () => `/trees/${encodeURIComponent(picker.value)}`;
 function button2(text2, label, onclick) {
   return element("button", { type: "button", textContent: text2, ariaLabel: label, onclick });
 }
-function field(input3, label, put, problem) {
-  const check2 = () => input3.setCustomValidity(problem(input3.value));
+function field(input3, label, put, problem2) {
+  const check3 = () => input3.setCustomValidity(problem2(input3.value));
   input3.ariaLabel = label;
   input3.addEventListener("input", () => {
     put(input3.value);
-    check2();
+    check3();
     touch2();
   });
-  check2();
+  check3();
   return input3;
 }
 var blank = (value) => value.trim() ? "" : "Write something here.";
 var share = (value) => Number(value) > 0 && Number(value) <= 100 ? "" : "Must be more than 0 and at most 100.";
 var line3 = (value) => Number.isInteger(Number(value)) && Number(value) > 0 ? "" : "Must be a line number.";
-function number(value, label, put, problem = share) {
+function number(value, label, put, problem2 = share) {
   const input3 = element("input", { type: "number", step: "any", value: String(value ?? "") });
-  return field(input3, label, (text2) => put(Number(text2)), problem);
+  return field(input3, label, (text2) => put(Number(text2)), problem2);
 }
 function touch2(isChanged = true) {
   changed2 = isChanged;
@@ -899,8 +930,8 @@ function show6(now) {
   tree = structuredClone(now.tree);
   draw();
   touch2(false);
-  const problems = view.problems.map((problem) => `
-  ${problem}`).join("");
+  const problems = view.problems.map((problem2) => `
+  ${problem2}`).join("");
   message3.textContent = problems && `This topic tree breaks some rules. Correct these first:${problems}`;
 }
 async function load2(written) {

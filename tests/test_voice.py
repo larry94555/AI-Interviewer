@@ -21,7 +21,17 @@ from fastapi.testclient import TestClient
 
 from interviewer import server, speech, voice
 from interviewer.jobs import Once
-from interviewer.protocol import Audio, End, Error, Interrupt, ServerMessage, State, Text, Voice
+from interviewer.protocol import (
+    Audio,
+    End,
+    Error,
+    Interrupt,
+    ServerMessage,
+    Speech,
+    State,
+    Text,
+    Voice,
+)
 from interviewer.voice import Sentences, Speak, Speaking, VoiceError
 
 # Of the user, before the tests get a home of their own: both are downloaded once and then kept.
@@ -78,8 +88,14 @@ class Page:
     """Stands in for the page: what it gets from the voice."""
 
     def __init__(self, load: Callable[[], Speak]) -> None:
-        self.got: asyncio.Queue[ServerMessage] = asyncio.Queue()
-        self.speaking = Speaking(Once(load), self.got.put)
+        self.got: asyncio.Queue[ServerMessage] = asyncio.Queue()  # without ``Speech``
+        self.all: list[ServerMessage] = []
+        self.speaking = Speaking(Once(load), self._get)
+
+    async def _get(self, message: ServerMessage) -> None:
+        self.all.append(message)
+        if not isinstance(message, Speech):
+            self.got.put_nowait(message)
 
     async def next(self) -> ServerMessage:
         return await asyncio.wait_for(self.got.get(), 20)
@@ -156,6 +172,35 @@ def test_what_is_over_is_not_said_any_more() -> None:
     talk(script, lambda: slow)
 
 
+def test_the_page_knows_that_sound_comes_until_all_of_it_is_sent() -> None:
+    may_speak = threading.Event()
+    begins, ends = Speech(on=True), Speech(on=False)
+
+    def slow(sentence: str) -> tuple[bytes, int]:
+        assert may_speak.wait(20)
+        return fake_speak(sentence)
+
+    async def script(page: Page) -> None:
+        await switched_on(page)
+        await page.follow(BUSY, "... ", End())  # nothing to say
+        page.all.clear()
+        await page.follow(BUSY, "One. Two.", End())
+        assert page.all == [begins]  # although there is no sound yet
+        may_speak.set()
+        await page.next()
+        await page.next()
+        while page.all[-1] != ends:
+            await asyncio.sleep(0.01)
+        assert page.all == [begins, audio("One."), audio("Two."), ends]
+
+        may_speak.clear()
+        await page.follow(BUSY, "Three.", End(), BUSY)  # stopped before there is any sound
+        assert page.all[4:] == [Interrupt(), begins, Interrupt()]
+        may_speak.set()
+
+    talk(script, lambda: slow)
+
+
 def test_the_last_words_are_said_but_not_a_sentence_that_was_broken_off() -> None:
     async def script(page: Page) -> None:
         await switched_on(page)
@@ -188,11 +233,13 @@ def test_a_failure_only_switches_the_voice_off(events: pytest.LogCaptureFixture)
         loads[:] = [VoiceError("no download"), broken]
         await page.speaking.switch(True)
         await page.follow(BUSY, "It is not tried again for this.", End())
+        assert await page.next() == Interrupt()  # nothing comes that the page could wait for
         assert await page.next() == Error(message="The voice is off: no download")
         assert await page.next() == Voice(on=False)
         await switched_on(page)
         await page.follow("Secret.", End())
         failed = Error(message="The voice is off: Kokoro failed. The log says more")
+        assert await page.next() == Interrupt()
         assert await page.next() == failed
         assert await page.next() == Voice(on=False)
         assert page.got.empty() and not loads
